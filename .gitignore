@@ -35,3 +35,17 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### macOS ###
+.DS_Store
+
+### Logs ###
+*.log
+
+### Secrets ###
+.env
+.env.*
+!.env.example
+application-secret.properties
+application-*.properties
+!application.properties
