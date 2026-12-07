@@ -1,6 +1,8 @@
 package com.slop.orot.global.jwt;
 
 import com.slop.orot.domain.member.entity.Role;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -41,5 +43,49 @@ public class JwtProvider {
                 .signWith(secretKey)
                 .compact();
     }
+
+    /**
+     * 토큰의 서명과 만료 시간을 검증
+     *
+     * @param token JWT 문자열
+     * @return 유효하면 true, 위조/만료/형식 오류이면 false
+     * */
+    public boolean validateToken(String token) {
+        try {
+            parseClaims(token);
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * 토큰에서 회원 ID 꺼냄
+     *
+     * @param token 검증된 JWT 문자열
+     * @return 회원 ID
+     * */
+    public Long getMemberId(String token) {
+        return Long.valueOf(parseClaims(token).getSubject());
+    }
+
+    /**
+     * 토큰에서 회원 역할을 꺼냄
+     *
+     * @param token 검증된 JWT 문자열
+     * @return 회원 역할
+     * */
+    public Role getRole(String token) {
+        return Role.valueOf(parseClaims(token).get("role", String.class));
+    }
+
+    private Claims parseClaims(String token) {
+        return Jwts.parser()
+                .verifyWith(secretKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+    }
+
 
 }
