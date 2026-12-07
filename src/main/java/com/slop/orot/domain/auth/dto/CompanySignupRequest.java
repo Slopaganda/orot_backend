@@ -1,0 +1,33 @@
+package com.slop.orot.domain.auth.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+public record CompanySignupRequest (
+        @NotBlank(message = "이메일은 필수입니다.")
+        @Email(message = "이메일 형식이 올바르지 않습니다.")
+        @Size(max=100, message = "이메일은 100자 이하여야 합니다.")
+        String email,
+
+
+        @NotBlank(message = "비밀번호는 필수입니다.")
+        @Size(max = 72, message = "비밀번호는 72자여야 합니다.")
+        @Pattern(regexp = "^(?=.*[A-Za-z])(?=.*\\d).{8,}$",
+                message = "비밀번호는 영문과 숫자를 포함해 8자 이상이어야 합니다.")
+        String password,
+
+        @NotBlank(message = "회사명은 필수입니다.")
+        @Size(max = 50, message = "회사명은 50자여야 합니다.")
+        String companyName,
+
+        @NotBlank(message = "사업자등록번호는 필수입니다.")
+        @Pattern(regexp = "^\\d{10}$", message = "사업자등록번호는 하이픈 없이 숫자 10자리여야 합니다.")
+        String businessNumber,
+
+        @Size(max = 30, message = "업종은 30자 이하여야 합니다.")
+        String industry,
+
+        String introduction
+        ) { }
