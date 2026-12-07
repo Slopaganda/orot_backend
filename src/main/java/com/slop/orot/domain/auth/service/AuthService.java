@@ -2,6 +2,7 @@ package com.slop.orot.domain.auth.service;
 
 import com.slop.orot.domain.auth.dto.CompanySignupRequest;
 import com.slop.orot.domain.auth.dto.LoginRequest;
+import com.slop.orot.domain.auth.dto.LoginResponse;
 import com.slop.orot.domain.auth.dto.UserSignupRequest;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.repository.CompanyRepository;
@@ -13,6 +14,7 @@ import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
+import com.slop.orot.global.jwt.JwtProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final CompanyRepository companyRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtProvider jwtProvider;
 
     /**
      * 개인 회원가입을 처리한다.
@@ -106,11 +109,11 @@ public class AuthService {
      * 이메일 없음, 비밀번호 불일치 같은 에러로 응답해 가입여부 노출되지 않게 처리
      *
      * @param loginRequest 이메일, 비밀번호가 담긴 로그인 요청
-     * @return 로그인한 회원의 memberId
+     * @return 발급된 Access Token이 담긴 로그인 응답
      * @throws BusinessException 이메일 or 비밀번호가 올바르지 않거나, 비활성화된 계정일 때
      * */
     @Transactional(readOnly = true)
-    public Long login(LoginRequest loginRequest) {
+    public LoginResponse login(LoginRequest loginRequest) {
         Member member = memberRepository.findByEmail(loginRequest.email())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
 
@@ -123,7 +126,9 @@ public class AuthService {
             throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
         }
 
-        return member.getMemberId();
+        String accessToken = jwtProvider.createAccessToken(member.getMemberId(), member.getRole());
+
+        return new LoginResponse(accessToken);
     }
 
 }
