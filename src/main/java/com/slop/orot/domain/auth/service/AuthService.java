@@ -1,10 +1,12 @@
 package com.slop.orot.domain.auth.service;
 
 import com.slop.orot.domain.auth.dto.CompanySignupRequest;
+import com.slop.orot.domain.auth.dto.LoginRequest;
 import com.slop.orot.domain.auth.dto.UserSignupRequest;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.repository.CompanyRepository;
 import com.slop.orot.domain.member.entity.Member;
+import com.slop.orot.domain.member.entity.MemberStatus;
 import com.slop.orot.domain.member.entity.Role;
 import com.slop.orot.domain.member.repository.MemberRepository;
 import com.slop.orot.domain.user.entity.User;
@@ -29,7 +31,7 @@ public class AuthService {
      * 개인 회원가입을 처리한다.
      * 이메일과 닉네임 중복을 확인한 뒤 Member와 User를 함께 저장한다.
      *
-     * @param userSignupRequest 이메일, 비밀번호, 닉네임이 담김 가입 요청
+     * @param userSignupRequest 이메일, 비밀번호, 닉네임이 담긴 가입 요청
      * @return 생성된 회원의 memberId
      * @throws BusinessException 이메일 또는 닉네임이 이미 사용 중 일때
      * */
@@ -97,4 +99,31 @@ public class AuthService {
 
         return member.getMemberId();
     }
+
+    /**
+     * 로그인 처리 로직
+     * 이메일로 회원을 조회하고 비밀번호와 계정 상태를 차례로 검증
+     * 이메일 없음, 비밀번호 불일치 같은 에러로 응답해 가입여부 노출되지 않게 처리
+     *
+     * @param loginRequest 이메일, 비밀번호가 담긴 로그인 요청
+     * @return 로그인한 회원의 memberId
+     * @throws BusinessException 이메일 or 비밀번호가 올바르지 않거나, 비활성화된 계정일 때
+     * */
+    @Transactional(readOnly = true)
+    public Long login(LoginRequest loginRequest) {
+        Member member = memberRepository.findByEmail(loginRequest.email())
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
+
+        if (!passwordEncoder.matches(loginRequest.password(), member.getPassword())) {
+            throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
+        }
+
+        // 비밀번호 검증 후 상태를 확인해야 이메일 존재 여부가 노출되지 않음.
+        if (member.getStatus() != MemberStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
+        }
+
+        return member.getMemberId();
+    }
+
 }
