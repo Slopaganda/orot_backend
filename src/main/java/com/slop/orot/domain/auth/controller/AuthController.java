@@ -1,6 +1,7 @@
 package com.slop.orot.domain.auth.controller;
 
 import com.slop.orot.domain.auth.dto.CompanySignupRequest;
+import com.slop.orot.domain.auth.dto.LoginRequest;
 import com.slop.orot.domain.auth.dto.UserSignupRequest;
 import com.slop.orot.domain.auth.service.AuthService;
 import jakarta.validation.Valid;
@@ -43,5 +44,16 @@ public class AuthController {
         Long companyId = authService.signupCompany(companySignupRequest);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(companyId);
+    }
+
+    /**
+     * 로그인 API
+     *
+     * @param LoginRequest 이메일, 비밀번호 담긴 로그인 요청
+     * @return 로그인한 회원의 memberId
+     * */
+    @PostMapping("/login")
+    public ResponseEntity<Long> login(@Valid @RequestBody LoginRequest loginRequest) {
+        return ResponseEntity.ok(authService.login(loginRequest));
     }
 }
