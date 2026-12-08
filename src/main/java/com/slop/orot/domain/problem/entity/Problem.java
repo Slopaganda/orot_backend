@@ -1,0 +1,81 @@
+package com.slop.orot.domain.problem.entity;
+
+import com.slop.orot.domain.company.entity.Company;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.time.LocalDateTime;
+import java.util.HashSet;
+import java.util.Set;
+
+@Getter
+@Entity
+@Table(name = "tbl_problem")
+@EntityListeners(AuditingEntityListener.class)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Problem {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long problemId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "company_id", nullable = false)
+    private Company company;
+
+    @Column(nullable = false, length = 200)
+    private String title;
+
+    // 임시 저장 때는 null 가능, 게시 시 필수
+    @Column(columnDefinition = "TEXT")
+    private String situation;
+
+    // 임시 저장 때는 null 가능, 게시 시 필수
+    @Column(columnDefinition = "TEXT")
+    private String requirement;
+
+    // 임시 저장 때는 null 가능, 게시 시 필수
+    @Column(columnDefinition = "TEXT")
+    private String criteria;
+
+    // 풀이 제한 시간(분). 없으면 공개 문제, 있으면 비공개 문제
+    private Integer timeLimitMinutes;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ProblemStatus status;
+
+    @Column
+    private LocalDateTime deadlineAt;
+
+    // 실제로 게시된 시각. DRAFT 상태에서는 null
+    private LocalDateTime publishedAt;
+
+    @LastModifiedDate
+    @Column(nullable = false)
+    private LocalDateTime updatedAt;
+
+    // AI가 추출하고 기업이 확정한 기술 키워드 (컬렉션 타입)
+    @ElementCollection
+    @CollectionTable(name = "tbl_problem_tag", joinColumns = @JoinColumn(name = "problem_id"))
+    @Column(name = "tag_name", nullable = false, length = 30)
+    private Set<String> tags = new HashSet<>();
+
+    @Builder
+    private Problem(Company company, String title, String situation, String requirement,
+                    String criteria, LocalDateTime deadlineAt, Integer timeLimitMinutes) {
+        this.company = company;
+        this.title = title;
+        this.situation = situation;
+        this.requirement = requirement;
+        this.criteria = criteria;
+        this.deadlineAt = deadlineAt;
+        this.timeLimitMinutes = timeLimitMinutes;
+        this.status = ProblemStatus.DRAFT;
+    }
+}
