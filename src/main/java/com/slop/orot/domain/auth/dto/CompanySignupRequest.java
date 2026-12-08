@@ -5,6 +5,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import org.hibernate.validator.constraints.CodePointLength;
 
 public record CompanySignupRequest (
         @NotBlank(message = "이메일은 필수입니다.")
@@ -30,6 +31,6 @@ public record CompanySignupRequest (
         @Size(max = 30, message = "업종은 30자 이하여야 합니다.")
         String industry,
 
-        @Size(max = 1000, message = "기업 소개는 1000자 이하여야 합니다.")
+        @CodePointLength(max = 1000, message = "기업 소개는 1000자 이하여야 합니다.")
         String introduction
         ) { }
