@@ -30,5 +30,6 @@ public record CompanySignupRequest (
         @Size(max = 30, message = "업종은 30자 이하여야 합니다.")
         String industry,
 
+        @Size(max = 1000, message = "기업 소개는 1000자 이하여야 합니다.")
         String introduction
         ) { }
