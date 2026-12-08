@@ -70,6 +70,16 @@ public class JwtAuthenticationFilterTest {
     }
 
     @Test
+    @DisplayName("Bearer 스킴은 대소문자를 구분하지 않는다")
+    void lowercaseBearer_returns200() throws Exception {
+        String token = jwtProvider.createAccessToken(1L, Role.USER);
+
+        mockMvc.perform(get("/test/protected")
+                        .header("Authorization", "bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("만료된 토큰이면 401")
     void expiredToken_returns401() throws Exception {
         // TODO: new JwtProvider(SECRET, -1000L)로 이미 만료된 토큰 생성
