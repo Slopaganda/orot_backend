@@ -11,5 +11,15 @@ services:                                   # 띄울 컨테이너 목록의 시�
     volumes:
       - postgres_data:/var/lib/postgresql/data  # 보관함 : 컨테이너 안 데이터 폴더
 
+  redis:
+    image: redis:7
+    container_name: orot_redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD}"] # 접속 비밀번호를 설정해서 실행
+    volumes:
+      - redis_data:/data                    # 보관함 : 컨테이너 안 데이터 폴더
+
 volumes:                                    # 위에서 쓴 보관함 이름 선언
   postgres_data:
+  redis_data:
