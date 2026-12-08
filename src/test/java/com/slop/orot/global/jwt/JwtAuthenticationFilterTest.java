@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.core.Authentication;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.security.Provider;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(JwtAuthenticationFilterTest.TestController.class)
@@ -102,6 +104,18 @@ public class JwtAuthenticationFilterTest {
                 .andExpect(status().isForbidden());
     }
 
+    @Test
+    @DisplayName("토큰의 회원 ID와 역할이 인증 정보에 그대로 담긴다")
+    void validToken_setsPrincipalAndRole() throws Exception {
+        String token = jwtProvider.createAccessToken(42L, Role.USER);
+
+        mockMvc.perform(get("/test/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(content().string("42:[ROLE_USER]"));
+    }
+
+
     @TestConfiguration
     @EnableMethodSecurity
     static class MethodSecurityConfig { }
@@ -118,6 +132,11 @@ public class JwtAuthenticationFilterTest {
         @PreAuthorize("hasRole('ADMIN')")
         String adminApi() {
             return "admin";
+        }
+
+        @GetMapping("/test/me")
+        String me(Authentication authentication) {
+            return authentication.getPrincipal() + ":" + authentication.getAuthorities();
         }
     }
 }
