@@ -1,4 +1,7 @@
 {
+  "enabledPlugins": {
+    "garlic@garlic-team": true
+  },
   "extraKnownMarketplaces": {
     "garlic-team": {
       "source": {
@@ -6,8 +9,5 @@
         "repo": "pbs3839-afk/garlic"
       }
     }
-  },
-  "enabledPlugins": {
-    "garlic@garlic-team": true
   }
 }
