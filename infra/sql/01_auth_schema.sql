@@ -40,9 +40,3 @@ SELECT table_name FROM information_schema.tables
 WHERE table_schema = 'public' ORDER BY table_name;
 
 
-INSERT INTO tbl_member (email, password, role)
-VALUES ('test@test.com', 'x', 'HACKER');
-
-TRUNCATE tbl_member RESTART IDENTITY CASCADE;
-
-SELECT count(*) FROM tbl_member;
