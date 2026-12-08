@@ -1,0 +1,31 @@
+# 에디터 자동 완성과 오타 검사용 (동작에는 영향 없음)
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# 리뷰, 요약, 답변을 한국어로 작성 (기본값 en-US)
+language: ko-KR
+
+# 리뷰 말투 지정 (최대 250자)
+tone_instructions: "친절한 선배 개발자처럼 왜 문제인지와 고치는 방법을 함께 짧게 설명해 주세요."
+
+reviews:
+  # 리뷰 강도: quiet(최소) / chill(중요한 것 위주, 기본값) / assertive(꼼꼼하게)
+  profile: chill
+
+  # 리뷰 끝에 붙는 짧은 시 끄기
+  poem: false
+
+  auto_review:
+    # PR을 열거나 커밋을 추가하면 자동으로 리뷰
+    enabled: true
+
+    # Draft(작업 중) PR은 리뷰하지 않음
+    drafts: false
+
+    # 기본 브랜치 외에 자동 리뷰할 대상 브랜치 (정규식)
+    # ^dev$ = 정확히 "dev"로 가는 PR만 (develop 등은 제외)
+    base_branches:
+      - "^dev$"
+
+chat:
+  # PR 댓글에 @coderabbitai로 질문하면 답변
+  auto_reply: true
