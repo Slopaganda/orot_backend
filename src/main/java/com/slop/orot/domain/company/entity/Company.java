@@ -45,10 +45,12 @@ public class Company {
     private LocalDateTime processedAt;
 
     @Builder
-    private Company(Member member, String companyName, String businessNumber) {
+    private Company(Member member, String companyName, String businessNumber, String industry, String introduction) {
         this.member = member;
         this.companyName = companyName;
         this.businessNumber = businessNumber;
         this.processStatus = CompanyStatus.PENDING;
+        this.introduction = introduction;
+        this.industry = industry;
     }
 }
