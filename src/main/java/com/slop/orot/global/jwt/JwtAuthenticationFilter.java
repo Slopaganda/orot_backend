@@ -34,7 +34,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         String token = resolveToken(request);
 
-        if(token != null && jwtProvider.validateToken(token)) {
+        // Refresh Token에는 role이 없어 getRole에서 예외가 나므로, 인증에는 Access Token만 사용
+        if(token != null && jwtProvider.validateToken(token) && !jwtProvider.isRefreshToken(token)) {
             try {
                 Long memberId = jwtProvider.getMemberId(token);
                 Role role = jwtProvider.getRole(token);

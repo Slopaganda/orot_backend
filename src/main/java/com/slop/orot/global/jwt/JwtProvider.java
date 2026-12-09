@@ -11,17 +11,21 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
 import java.util.Date;
+import java.util.UUID;
 
 @Component
 public class JwtProvider {
 
     private final SecretKey secretKey;
     private final long accessExpirationMs;
+    private final long refreshExpirationMs;
 
     public JwtProvider(@Value("${jwt.secret}") String secret,
-                       @Value("${jwt.access-expiration-ms}") long accessExpirationMs) {
+                       @Value("${jwt.access-expiration-ms}") long accessExpirationMs,
+                       @Value("${jwt.refresh-expiration-ms}") long refreshExpirationMs) {
         this.secretKey = Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
         this.accessExpirationMs = accessExpirationMs;
+        this.refreshExpirationMs = refreshExpirationMs;
     }
 
     /**
@@ -87,5 +91,36 @@ public class JwtProvider {
                 .getPayload();
     }
 
+    /**
+     * Refresh Token 발급
+     * 토큰에는 회원 ID(subject)와 종류(type)만 담기며, role은 안담김
+     * Access Token 재발급 때 DB에서 최신 역할을 다시 조회하기 위함
+     * jti(고유 번호)를 넣어 같은 초에 발급해도 토큰이 서로 달라지게 한다.
+     *
+     * @param memberId 토큰 주인의 회원 ID
+     * @return 서명된 Refresh Token 문자열
+     * */
+    public String createRefreshToken(Long memberId) {
+        Date now = new Date();
 
+        return Jwts.builder()
+                .subject(String.valueOf(memberId))
+                .claim("type", "refresh")
+                .id(UUID.randomUUID().toString())
+                .issuedAt(now)
+                .expiration(new Date(now.getTime() + refreshExpirationMs))
+                .signWith(secretKey)
+                .compact();
+    }
+
+    /**
+     * 토큰이 Refresh Token인지 확인
+     * Refresh Token을 Access Token 자리에 넣어 API를 호출하는 것을 막을 때 사용
+     *
+     * @param token 검증된 JWT 문자열
+     * @return Refresh Token이면 true, Access Token이면 false
+     * */
+    public boolean isRefreshToken(String token) {
+        return "refresh".equals(parseClaims(token).get("type", String.class));
+    }
 }
