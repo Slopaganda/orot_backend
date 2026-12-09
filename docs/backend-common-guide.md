@@ -57,6 +57,8 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 ## 3. 로컬 실행
 
   1. `infra/local/.env.example`을 복사해 `infra/local/.env`를 만들고 값을 채운다.
+     - DB 이름·계정은 `application.properties`의 `spring.datasource.url`, `username`과 같아야 한다.
+     - `POSTGRES_PASSWORD`는 `application-secret.properties`의 `spring.datasource.password`와 같아야 한다.
   2. `infra/local` 폴더에서 PostgreSQL과 Redis를 띄운다.
 
   ```bash
@@ -66,6 +68,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
   3. `infra/sql/`의 SQL 파일을 **번호 순서대로** 실행한다. (`01_auth` → `02_problem` → …) `<DB계정>`, `<DB이름>`은 `.env`에 적은 값이다.
 
   ```bash
+  cd ../..
   docker exec -i orot_postgres psql -U <DB계정> -d <DB이름> < infra/sql/01_auth_schema.sql
   ```
 
