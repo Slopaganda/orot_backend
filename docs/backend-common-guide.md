@@ -1,6 +1,6 @@
 # Orot 백엔드 공통문서
 
-2026년 12월 9일 · @또비 · 기준: `dev` 브랜치(#11까지 머지)
+2026년 12월 9일 · @또비 · 기준: `dev` 브랜치(#16까지 머지) + Refresh Token 작업(#17)
 
 > 이 문서는 **지금 코드가 지키는 약속**을 적는다. 코드와 문서가 다르면 코드가 기준이고, 문서를 고친다.
 > **(제안)** 표시가 붙은 항목은 팀 확정 전이다. 회의에서 정해지면 표시를 지운다.
@@ -42,7 +42,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 | 언어·프레임워크 | **Java 25, Spring Boot 4.2.0**, Gradle | |
 | 웹·보안 | Spring Web MVC, Spring Security, JWT(jjwt 0.13.0) | 세션 없음(STATELESS) |
 | DB | **PostgreSQL 17** (Docker `pgvector/pgvector:pg17`) | JPA `ddl-auto=validate` |
-| 캐시 | **Redis 7** | Refresh Token, 이메일 인증번호 저장용 (의존성만 추가됨) |
+| 캐시 | **Redis 7** | Refresh Token 저장에 사용 중. 이메일 인증번호 저장용으로도 쓸 예정 |
 | 기타 | Lombok, Bean Validation | |
 | 코드 리뷰 | CodeRabbit | `dev`로 가는 PR 자동 리뷰(한국어) |
 
@@ -95,13 +95,14 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 ```
 com.slop.orot
 ├── domain                 # 기능별 폴더. 담당 단위 = 폴더 하나
-│   ├── auth               # 가입, 로그인 (controller / service / dto)
+│   ├── auth               # 가입, 로그인, 재발급, 로그아웃 (controller / service / repository / dto)
 │   ├── member             # 공통 계정(이메일·비밀번호·역할·상태)
 │   ├── user               # 참여자 프로필(닉네임, 동의 여부)
 │   ├── company            # 기업 정보, 승인 상태
 │   ├── field              # 분야 (tbl_field)
 │   ├── problem            # 기업 문제, 분야·태그 연결
-│   └── practice           # AI 연습 문제 (feature/practice-entity, 머지 전)
+│   ├── practice           # AI 연습 문제
+│   └── submission         # 풀이 제출 (엔티티만 있음, 테이블 SQL 없음)
 ├── global
 │   ├── config             # SecurityConfig, JpaConfig
 │   ├── jwt                # JwtProvider, JwtAuthenticationFilter
@@ -111,7 +112,7 @@ com.slop.orot
 └── infra                  # (예정) ai, storage
 ```
 
-앞으로 추가할 도메인: `submission`(풀이), `evaluation`(AI 평가), `contact`(연락처 요청), `notification`(알림). 이름은 이걸로 통일한다.
+앞으로 추가할 도메인: `evaluation`(AI 평가), `contact`(연락처 요청), `notification`(알림). 이름은 이걸로 통일한다.
 
 ### 계층 규칙
 
@@ -131,8 +132,9 @@ com.slop.orot
 | Base URL | `/api` (예: `/api/auth/login`) |
 | URL 이름 | 복수형, 소문자, 단어 구분은 `-` **(제안)** |
 | 인증 | `Authorization: Bearer {accessToken}` |
-| 인증 없이 열린 경로 | `/api/auth/**` (나머지는 전부 로그인 필요) |
-| 토큰 | Access Token 30분. 안에 `memberId`(subject)와 `role`이 들어 있음 |
+| 인증 없이 열린 경로 | `/api/auth/**` 중 `/api/auth/logout`만 빼고 (나머지는 전부 로그인 필요) |
+| Access Token | 30분. 안에 `memberId`(subject)와 `role`이 들어 있음 |
+| Refresh Token | 14일(**임시값**, 회의에서 확정). `memberId`, `type=refresh`, `jti`가 들어 있고 `role`은 없음. Redis에 `RT:{memberId}` 키로 회원당 1개 저장. API 인증에는 쓸 수 없고 `/api/auth/reissue`에서만 쓴다 |
 | 로그인한 회원 ID | 컨트롤러 파라미터에 `@AuthenticationPrincipal Long memberId`로 꺼낸다 |
 | 역할 검사 | Spring Security 권한 이름은 `ROLE_USER`, `ROLE_COMPANY`, `ROLE_ADMIN` |
 | 시간 | `LocalDateTime` 사용. 한국 시간 기준 (배포 서버 시간대 설정은 6장 할 일 참고) |
@@ -141,7 +143,7 @@ com.slop.orot
 ### 응답 형식 (현재 코드 기준)
 
 ```
-성공 (예: 로그인)  →  { "accessToken": "eyJhbGciOi..." }
+성공 (예: 로그인)  →  { "accessToken": "eyJhbGciOi...", "refreshToken": "eyJhbGciOi..." }
 실패              →  { "code": "DUPLICATE_EMAIL", "message": "이미 사용 중인 이메일입니다." }
 ```
 
@@ -163,6 +165,7 @@ com.slop.orot
 | 400 | `INVALID_INPUT` | `@Valid` 검증 실패. message에는 실패한 필드 하나의 에러 메시지가 들어감 |
 | 401 | `UNAUTHORIZED` | 토큰 없음·만료·위조 |
 | 401 | `INVALID_CREDENTIALS` | 이메일 또는 비밀번호 불일치 (어느 쪽인지 알려주지 않음) |
+| 401 | `INVALID_REFRESH_TOKEN` | 재발급 실패. 토큰 위조·만료·로그아웃·이미 교체된 토큰 모두 같은 코드 (원인을 알려주지 않음) |
 | 403 | `ACCESS_DENIED` | 역할 부족, 남의 자원 |
 | 403 | `INACTIVE_MEMBER` | 탈퇴·비활성 계정 |
 | 409 | `DUPLICATE_EMAIL` / `DUPLICATE_NICKNAME` / `DUPLICATE_BUSINESS_NUMBER` | 가입 중복 |
@@ -193,11 +196,12 @@ com.slop.orot
 | `MemberStatus` | `ACTIVE`, `INACTIVE` | member |
 | `CompanyStatus` | `PENDING`, `APPROVED`, `REJECTED` (가입 직후 PENDING) | company |
 | `ProblemStatus` | `DRAFT`, `OPEN`, `CLOSED`, `CANCELED`, `HIDDEN` | problem |
-| `Difficulty` | `BEGINNER`, `INTERMEDIATE`, `ADVANCED` | practice (머지 전) |
-| `PracticeProblemStatus` | `NEEDS_CHECK`, `PUBLISHED` | practice (머지 전) |
-| `PracticeSubmissionStatus` | `EVALUATING`, `DONE`, `FAILED` | practice (머지 전) |
-| `CriteriaType` | `FIND`, `JUDGE` | practice (머지 전) |
-| `Verdict` | `MET`(1), `PARTIAL`(0.5), `NONE`(0) | practice (머지 전) |
+| `Difficulty` | `BEGINNER`, `INTERMEDIATE`, `ADVANCED` | practice |
+| `PracticeProblemStatus` | `NEEDS_CHECK`, `PUBLISHED` | practice |
+| `PracticeSubmissionStatus` | `EVALUATING`, `DONE`, `FAILED` | practice |
+| `CriteriaType` | `FIND`, `JUDGE` | practice |
+| `Verdict` | `MET`(1), `PARTIAL`(0.5), `NONE`(0) | practice |
+| `SubmissionStatus` | `DRAFT`, `SUBMITTED`, `EVALUATING`, `FAILED`, `PASSED`, `EXPIRED`, `CANCELED` | submission |
 
 - **철자는 `CANCELED`** (L 하나)로 통일한다.
 - **분야는 Enum이 아니라 `tbl_field` 테이블**이다. 값: 백엔드, 프론트엔드, 데이터, AI, DevOps, 보안
@@ -210,19 +214,32 @@ com.slop.orot
 |---|---|---|
 | `01_auth_schema.sql` | `tbl_member`, `tbl_user`, `tbl_company` | member 1 : 1 user 또는 company. 이메일·닉네임·사업자번호(숫자 10자리) 유니크 |
 | `02_problem_schema.sql` | `tbl_field`, `tbl_problem`, `tbl_problem_field`, `tbl_problem_tag` | company 1 : N problem. DRAFT일 때만 상황·요구사항·평가기준·마감일이 비어 있어도 됨 |
-| `03_practice_schema.sql` (머지 전) | `tbl_practice_problem`, `_criteria`, `_submission`, `_score` | 연습 문제 배점 합계 **10점**. 다시 풀기는 새 행 |
+| `03_practice_schema.sql` | `tbl_practice_problem`, `_criteria`, `_submission`, `_score` | 연습 문제 배점 합계 **10점**. 다시 풀기는 새 행 |
 
-**아직 없는 테이블 (만들 사람이 SQL 번호를 이어서 추가):** 풀이(`tbl_submission`), 풀이 첨부파일, AI 평가 결과, 연락처 요청, 알림
+**엔티티는 있는데 SQL이 없는 테이블:** `tbl_submission`, `tbl_submission_file`. `ddl-auto=validate`라서 SQL을 추가하기 전에는 서버와 `contextLoads` 테스트가 `missing table`로 실패한다. 담당자가 `04_xxx.sql`로 추가할 예정이다.
+
+**아직 없는 테이블 (만들 사람이 SQL 번호를 이어서 추가):** AI 평가 결과, 연락처 요청, 알림
 
 ---
 
 ## 9. 핵심 흐름 요약
 
-**가입·로그인 (구현됨)**
+**가입·로그인·재발급·로그아웃 (구현됨)**
 - `POST /api/auth/signup/user` 참여자 가입 (이메일, 비밀번호, 닉네임) → 201 + 회원 ID
 - `POST /api/auth/signup/company` 기업 가입 (이메일, 비밀번호, 회사명, 사업자번호, 업종, 소개) → 201 + 회원 ID, 상태 `PENDING`
-- `POST /api/auth/login` → 200 + `{ accessToken }`
+- `POST /api/auth/login` (`{ email, password }`) → 200 + `{ accessToken, refreshToken }`
+- `POST /api/auth/reissue` (`{ refreshToken }`) → 200 + `{ accessToken, refreshToken }`. 실패하면 401 `INVALID_REFRESH_TOKEN`
+- `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204. 로그인한 회원만 호출할 수 있다
 - 비밀번호: 영문+숫자 8자 이상, UTF-8 72바이트 이하, BCrypt로 저장
+
+**Refresh Token 규칙**
+- 로그인할 때 발급해서 Redis에 `RT:{memberId}`로 저장한다. TTL은 토큰 만료 시간과 같다. 회원당 1개라서 다시 로그인하면 이전 토큰은 덮어쓰인다.
+- 재발급할 때 서명·종류(`type=refresh`)를 검증하고, Redis에 저장된 값과 같을 때만 새 토큰 쌍을 발급한다. 새 Refresh Token으로 **교체(rotation)**되어 이전 토큰은 쓸 수 없다.
+- 확인과 교체는 Redis Lua 스크립트로 한 번에 처리한다. 로그아웃이나 동시 재발급과 겹쳐도 폐기된 토큰이 되살아나지 않는다.
+- 로그아웃하면 Redis에서 삭제한다. 이미 발급된 Access Token은 만료(30분)까지 유효하다. (12장 참고)
+- 필터는 Refresh Token으로 API 인증을 하지 않는다. Refresh Token을 `Authorization` 헤더에 넣으면 401이다.
+
+**아직 없는 인증 기능:** 회원 탈퇴, 이메일 인증번호, 기업 승인(ADMIN)
 
 **문제 출제:** DRAFT로 임시 저장 → 분야·태그 확정 → 게시하면 OPEN. 마감일은 현재 + 24시간 이후. 승인된 기업만 게시할 수 있다.
 
@@ -287,7 +304,7 @@ com.slop.orot
 - [ ] **참여자 이메일 동의 기본값:** 지금은 가입하면 `is_agreed = true`로 저장된다. 블라인드 원칙상 기본값은 `false`로 두고 제출할 때 본인이 체크하게 할지
 - [ ] **기업 문제 평가 기준:** 지금은 `criteria` 자유 서술 한 칸이다. 항목별 배점(합계 100점)으로 나눌지
 - [ ] **ProblemStatus에 평가 단계 추가:** 마감 후 `EVALUATING`, `COMPLETED`가 필요한지
-- [ ] **Refresh Token:** 만료 시간과 재발급 API 경로
+- [ ] **Refresh Token:** 만료 시간과 재발급 API 경로. 지금 구현은 만료 14일(임시값), `POST /api/auth/reissue`
 - [ ] **다중 기기 로그인:** Refresh Token을 회원당 1개만 저장할지(현재 구현), 기기별로 여러 개 저장할지
 - [ ] **기존 DB에 스키마 변경 반영 방식:** 엔티티를 바꿀 때 볼륨을 지우고 SQL을 다시 실행할지(현재 제안), `ALTER` 같은 변경 SQL을 따로 만들지
 - [ ] **승인 전(PENDING) 기업의 로그인:** 지금은 로그인을 허용하고 문제 게시만 막는다고 해석해서 구현했다. 이대로 갈지
@@ -295,3 +312,7 @@ com.slop.orot
 - [ ] **외부 LLM 선택**과 로컬 LLM 실행 방식 (Ollama 또는 LM Studio)
 - [ ] 담당자 최종 확정 (USER, SUB, EVAL), (제안) 항목 확정
 - [ ] **로그아웃 후 Access Token 처리:** 만료(30분)까지 그대로 허용할지, Redis 차단 목록으로 즉시 무효화할지
+- [ ] **Redis 장애·복구 시 Refresh Token 처리:** 스냅샷 복구로 폐기된 토큰이 되살아나는 경우를 어떻게 다룰지 (운영 Redis 영속성 정책과 함께 결정)
+- [ ] **Refresh Token 전달 방식:** 지금은 응답 본문으로 내려준다. 보안을 위해 `HttpOnly`·`Secure`·`SameSite=Strict` 쿠키로 옮기고 Access Token은 프론트 메모리에만 둘지 (프론트와 함께). 바꾸면 `login`·`reissue`·`logout` 응답 형식과 CORS(`allowCredentials`)가 같이 바뀐다
+- [ ] **로그인 응답에 역할(role) 포함 여부:** 프론트가 로그인 직후 참여자·기업 화면을 나누려면 필요하다
+- [ ] **Access Token 수명:** 지금 30분을 줄일지 (예: 15분)
