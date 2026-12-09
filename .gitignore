@@ -36,5 +36,19 @@ out/
 ### VS Code ###
 .vscode/
 
-# Claude Code 개인 설정
-.claude/settings.local.json
+### macOS ###
+.DS_Store
+
+### Logs ###
+*.log
+
+### Secrets ###
+.env
+.env.*
+!.env.example
+application-secret.properties
+application-*.properties
+!application.properties
+
+### Claude Code ###
+.claude/
