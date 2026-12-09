@@ -51,4 +51,4 @@ application-*.properties
 !application.properties
 
 ### Claude Code ###
-.claude/
+.claude/settings.local.json
