@@ -53,7 +53,7 @@ CREATE TABLE tbl_practice_submission (
   practice_submission_id  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   practice_problem_id     BIGINT       NOT NULL REFERENCES tbl_practice_problem (practice_problem_id),
   user_id                 BIGINT       NOT NULL REFERENCES tbl_user (user_id),
-  content                 TEXT         NOT NULL CHECK (btrim(content) <> ''),
+  content                 TEXT         NOT NULL CHECK (content ~ '[^[:space:]]'),
   status                  VARCHAR(20)  NOT NULL DEFAULT 'EVALUATING'
                           CHECK (status IN ('EVALUATING', 'DONE', 'FAILED')),
   total_score             NUMERIC(3,1) CHECK (total_score BETWEEN 0 AND 10),
