@@ -10,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -68,5 +69,19 @@ public class AuthController {
     @PostMapping("/reissue")
     public ResponseEntity<LoginResponse> reissue(@Valid @RequestBody ReissueRequest reissueRequest) {
         return ResponseEntity.ok(authService.reissue(reissueRequest.refreshToken()));
+    }
+
+    /**
+     * 로그아웃 API
+     * 로그인한 회원의 Refresh Token을 삭제
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @return 본문 없는 204 응답
+     * */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@AuthenticationPrincipal Long memberId) {
+        authService.logout(memberId);
+
+        return ResponseEntity.noContent().build();
     }
 }

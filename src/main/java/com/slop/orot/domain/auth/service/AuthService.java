@@ -185,4 +185,14 @@ public class AuthService {
 
         return new LoginResponse(newAccessToken, newRefreshToken);
     }
+
+    /**
+     * 로그아웃 처리
+     * Redis에 저장된 Refresh Token을 삭제해 더 이상 재발급 할 수 없게 한다.
+     *
+     * @param memberId 로그아웃 하는 회원 ID
+     * */
+    public void logout(Long memberId) {
+        refreshTokenRepository.delete(memberId);
+    }
 }

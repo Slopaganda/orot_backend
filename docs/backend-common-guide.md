@@ -294,3 +294,4 @@ com.slop.orot
 - [ ] **6장 공통 설정 할 일**의 담당자
 - [ ] **외부 LLM 선택**과 로컬 LLM 실행 방식 (Ollama 또는 LM Studio)
 - [ ] 담당자 최종 확정 (USER, SUB, EVAL), (제안) 항목 확정
+- [ ] **로그아웃 후 Access Token 처리:** 만료(30분)까지 그대로 허용할지, Redis 차단 목록으로 즉시 무효화할지
