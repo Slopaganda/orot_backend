@@ -181,8 +181,9 @@ public class AuthService {
         String newAccessToken = jwtProvider.createAccessToken(memberId, member.getRole());
         String newRefreshToken = jwtProvider.createRefreshToken(memberId);
 
-        refreshTokenRepository.save(memberId, newRefreshToken);
-
+        if (!refreshTokenRepository.rotate(memberId, refreshToken, newRefreshToken)) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
         return new LoginResponse(newAccessToken, newRefreshToken);
     }
 
