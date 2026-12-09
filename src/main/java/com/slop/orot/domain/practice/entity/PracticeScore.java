@@ -51,11 +51,25 @@ public class PracticeScore {
     @Builder
     private PracticeScore(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
                           Verdict verdict, Integer score, List<ConditionCheck> checks, String reason) {
+        // DB는 풀이와 평가 기준이 같은 문제에 속하는지 확인하지 않는다
+        if (!isSameProblem(practiceSubmission.getPracticeProblem(), practiceCriteria.getPracticeProblem())) {
+            throw new IllegalArgumentException("풀이한 문제의 평가 기준으로만 채점할 수 있습니다.");
+        }
         this.practiceSubmission = practiceSubmission;
         this.practiceCriteria = practiceCriteria;
         this.verdict = verdict;
         this.score = score;
         this.checks = checks == null ? null : List.copyOf(checks);
         this.reason = reason;
+    }
+
+    // 저장 전 객체는 id가 없어 같은 인스턴스인지로 비교한다
+    private static boolean isSameProblem(PracticeProblem a, PracticeProblem b) {
+        if (a == b) {
+            return true;
+        }
+        return a != null && b != null
+                && a.getPracticeProblemId() != null
+                && a.getPracticeProblemId().equals(b.getPracticeProblemId());
     }
 }

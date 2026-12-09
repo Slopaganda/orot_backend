@@ -1,3 +1,6 @@
+-- 한 번에 적용한다. 중간에 실패하면 전부 취소되어 다시 실행할 수 있다
+BEGIN;
+
 CREATE TABLE tbl_practice_problem (
   practice_problem_id  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   field_id             BIGINT       NOT NULL REFERENCES tbl_field (field_id),
@@ -97,3 +100,5 @@ COMMENT ON COLUMN tbl_practice_score.verdict IS '판정, FIND 항목은 MET, NON
 COMMENT ON COLUMN tbl_practice_score.score IS 'JUDGE는 배점 × 충족 수 ÷ 조건 수(반올림), FIND는 배점 또는 0. 서버 코드가 계산한다';
 COMMENT ON COLUMN tbl_practice_score.checks IS 'JUDGE 항목의 조건별 결과 [{"no":1,"met":true,"evidence":["답안 인용"]}], 평가 기준 conditions와 개수·순서가 같다, FIND면 NULL';
 COMMENT ON COLUMN tbl_practice_score.reason IS '판정 근거, 참여자에게 공개';
+
+COMMIT;
