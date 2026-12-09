@@ -14,7 +14,7 @@ Java 25, Spring Boot 4.2, Spring Security + JWT, JPA, PostgreSQL 17, Redis 7. �
 ## 꼭 지킬 규칙
 
 - `ddl-auto=validate`라서 JPA가 테이블을 만들지 않는다. **엔티티를 추가·변경하면 `infra/sql/0N_xxx.sql`도 같이 고친다.** 새 테이블은 다음 번호로 새 SQL 파일을 만든다.
-- 이미 만들어진 DB는 SQL 파일을 고쳐도 바뀌지 않는다. 로컬은 `infra/local`에서 `docker compose down -v`로 볼륨을 지운 뒤 `up -d`와 SQL 실행을 다시 한다. (DB·Redis 데이터가 모두 지워진다.)
+- 이미 만들어진 DB는 SQL 파일을 고쳐도 바뀌지 않는다. 로컬은 `infra/local`에서 `docker compose down -v`로 볼륨을 지운 뒤 `up -d`와 SQL 실행을 다시 한다. (DB·Redis 데이터가 모두 지워진다.) (제안)
 - Entity를 응답으로 직접 반환하지 않는다. 요청·응답은 도메인의 `dto` 폴더에 `record`로 만든다.
 - 비즈니스 로직은 Service에 둔다. Controller는 `@Valid` 검증과 응답 반환만 한다.
 - 실패는 `throw new BusinessException(ErrorCode.XXX)`로 던진다. 새 에러는 `ErrorCode` enum에 추가한다.
