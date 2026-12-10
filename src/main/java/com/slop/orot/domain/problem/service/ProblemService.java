@@ -2,7 +2,6 @@ package com.slop.orot.domain.problem.service;
 
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.entity.CompanyStatus;
-import com.slop.orot.domain.company.repository.CompanyRepository;
 import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.field.repository.FieldRepository;
 import com.slop.orot.domain.problem.dto.ProblemCreateRequest;
@@ -30,7 +29,6 @@ import java.util.List;
 public class ProblemService {
 
     private final ProblemRepository problemRepository;
-    private final CompanyRepository companyRepository;
     private final FieldRepository fieldRepository;
     private final ProblemFieldRepository problemFieldRepository;
 
@@ -47,7 +45,7 @@ public class ProblemService {
     @Transactional
     public ProblemCreateResponse createProblem(Long memberId, ProblemCreateRequest request) {
         // 로그인한 회원의 기업 정보 조회
-        Company company = companyRepository.findByMemberMemberId(memberId)
+        Company company = problemRepository.findCompanyByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
         // 승인(APPROVED)된 기업만 출제 가능
@@ -80,7 +78,7 @@ public class ProblemService {
     @Transactional
     public ProblemUpdateResponse updateProblem(Long memberId, Long problemId, ProblemUpdateRequest request) {
         // 로그인한 회원의 기업 정보 조회
-        Company company = companyRepository.findByMemberMemberId(memberId)
+        Company company = problemRepository.findCompanyByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
         // 수정할 문제 조회
@@ -137,7 +135,7 @@ public class ProblemService {
         // 최신 값을 먼저 수정(임시 저장)으로 반영한다.
         updateProblem(memberId, problemId, request);
 
-        Company company = companyRepository.findByMemberMemberId(memberId).orElseThrow();
+        Company company = problemRepository.findCompanyByMemberId(memberId).orElseThrow();
         Problem problem = problemRepository.findById(problemId).orElseThrow();
 
         // 승인(APPROVED)된 기업만 게시 가능
