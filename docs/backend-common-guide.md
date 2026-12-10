@@ -1,6 +1,6 @@
 # Orot 백엔드 공통문서
 
-2026년 12월 9일 · @또비 · 기준: `dev` 브랜치(#16까지 머지) + Refresh Token 작업(#17)
+2026년 12월 10일 · @또비 · 기준: `dev` 브랜치(#17까지 머지) + CORS(#19) + Refresh Token 쿠키 전환
 
 > 이 문서는 **지금 코드가 지키는 약속**을 적는다. 코드와 문서가 다르면 코드가 기준이고, 문서를 고친다.
 > **(제안)** 표시가 붙은 항목은 팀 확정 전이다. 회의에서 정해지면 표시를 지운다.
@@ -95,7 +95,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 ```
 com.slop.orot
 ├── domain                 # 기능별 폴더. 담당 단위 = 폴더 하나
-│   ├── auth               # 가입, 로그인, 재발급, 로그아웃 (controller / service / repository / dto)
+│   ├── auth               # 가입, 로그인, 재발급, 로그아웃 (controller / service / repository / dto / support)
 │   ├── member             # 공통 계정(이메일·비밀번호·역할·상태)
 │   ├── user               # 참여자 프로필(닉네임, 동의 여부)
 │   ├── company            # 기업 정보, 승인 상태
@@ -133,8 +133,8 @@ com.slop.orot
 | URL 이름 | 복수형, 소문자, 단어 구분은 `-` **(제안)** |
 | 인증 | `Authorization: Bearer {accessToken}` |
 | 인증 없이 열린 경로 | `/api/auth/**` 중 `/api/auth/logout`만 빼고 (나머지는 전부 로그인 필요) |
-| Access Token | 30분. 안에 `memberId`(subject)와 `role`이 들어 있음 |
-| Refresh Token | 14일(**임시값**, 회의에서 확정). `memberId`, `type=refresh`, `jti`가 들어 있고 `role`은 없음. Redis에 `RT:{memberId}` 키로 회원당 1개 저장. API 인증에는 쓸 수 없고 `/api/auth/reissue`에서만 쓴다 |
+| Access Token | 15분. 안에 `memberId`(subject)와 `role`이 들어 있음. 프론트는 메모리에만 보관한다 |
+| Refresh Token | 14일(**임시값**, 회의에서 확정). `HttpOnly`·`Secure`·`SameSite=Strict` 쿠키(`refresh_token`, 경로 `/api/auth`)로 전달. `memberId`, `type=refresh`, `jti`가 들어 있고 `role`은 없음. Redis에 `RT:{memberId}` 키로 회원당 1개 저장. API 인증에는 쓸 수 없고 `/api/auth/reissue`에서만 쓴다 |
 | 로그인한 회원 ID | 컨트롤러 파라미터에 `@AuthenticationPrincipal Long memberId`로 꺼낸다 |
 | 역할 검사 | Spring Security 권한 이름은 `ROLE_USER`, `ROLE_COMPANY`, `ROLE_ADMIN` |
 | 시간 | `LocalDateTime` 사용. 한국 시간 기준 (배포 서버 시간대 설정은 6장 할 일 참고) |
@@ -143,7 +143,7 @@ com.slop.orot
 ### 응답 형식 (현재 코드 기준)
 
 ```
-성공 (예: 로그인)  →  { "accessToken": "eyJhbGciOi...", "refreshToken": "eyJhbGciOi..." }
+성공 (예: 로그인)  →  { "accessToken": "eyJhbGciOi...", "role": "USER" }
 실패              →  { "code": "DUPLICATE_EMAIL", "message": "이미 사용 중인 이메일입니다." }
 ```
 
@@ -180,7 +180,8 @@ com.slop.orot
 
 | 할 일 | 안 하면 생기는 문제 |
 |---|---|
-| **CORS 설정** (`SecurityConfig`) | 프론트(`localhost:5173`)에서 백엔드를 부르면 브라우저가 요청을 막는다 |
+| **배포 환경변수 `CORS_ALLOWED_ORIGINS`** | 기본값이 `http://localhost:5173`이라 배포된 프론트의 요청을 브라우저가 막는다 |
+| **프론트·백엔드 배포 도메인 맞추기** | 쿠키가 `SameSite=Strict`라서 도메인이 아예 다르면 전송되지 않아 재발급이 안 된다 |
 | **500·잘못된 JSON 에러 핸들러** (`GlobalExceptionHandler`) | 에러 응답 모양이 두 가지가 돼서 프론트가 따로 처리해야 한다 |
 | **DB 유니크 충돌을 409로 변환** (`GlobalExceptionHandler`) | 두 사람이 같은 이메일로 동시에 가입하면 중복 검사를 둘 다 통과하고, DB가 막으면서 409가 아니라 500이 나간다 |
 | **배포 서버 시간대 Asia/Seoul** | AWS 서버는 보통 UTC라서 마감 시각 판단이 9시간 어긋난다 |
@@ -227,9 +228,9 @@ com.slop.orot
 **가입·로그인·재발급·로그아웃 (구현됨)**
 - `POST /api/auth/signup/user` 참여자 가입 (이메일, 비밀번호, 닉네임) → 201 + 회원 ID
 - `POST /api/auth/signup/company` 기업 가입 (이메일, 비밀번호, 회사명, 사업자번호, 업종, 소개) → 201 + 회원 ID, 상태 `PENDING`
-- `POST /api/auth/login` (`{ email, password }`) → 200 + `{ accessToken, refreshToken }`
-- `POST /api/auth/reissue` (`{ refreshToken }`) → 200 + `{ accessToken, refreshToken }`. 실패하면 401 `INVALID_REFRESH_TOKEN`
-- `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204. 로그인한 회원만 호출할 수 있다
+- `POST /api/auth/login` (`{ email, password }`) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키
+- `POST /api/auth/reissue` (본문 없음, `refresh_token` 쿠키 필요) → 200 + `{ accessToken, role }` + 새 `refresh_token` 쿠키. 실패하면 401 `INVALID_REFRESH_TOKEN`
+- `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204 + 쿠키 삭제. 로그인한 회원만 호출할 수 있다
 - 비밀번호: 영문+숫자 8자 이상, UTF-8 72바이트 이하, BCrypt로 저장
 
 **Refresh Token 규칙**
@@ -311,8 +312,6 @@ com.slop.orot
 - [ ] **6장 공통 설정 할 일**의 담당자
 - [ ] **외부 LLM 선택**과 로컬 LLM 실행 방식 (Ollama 또는 LM Studio)
 - [ ] 담당자 최종 확정 (USER, SUB, EVAL), (제안) 항목 확정
-- [ ] **로그아웃 후 Access Token 처리:** 만료(30분)까지 그대로 허용할지, Redis 차단 목록으로 즉시 무효화할지
+- [ ] **로그아웃 후 Access Token 처리:** 만료(15분)까지 그대로 허용할지, Redis 차단 목록으로 즉시 무효화할지
 - [ ] **Redis 장애·복구 시 Refresh Token 처리:** 스냅샷 복구로 폐기된 토큰이 되살아나는 경우를 어떻게 다룰지 (운영 Redis 영속성 정책과 함께 결정)
-- [ ] **Refresh Token 전달 방식:** 지금은 응답 본문으로 내려준다. 보안을 위해 `HttpOnly`·`Secure`·`SameSite=Strict` 쿠키로 옮기고 Access Token은 프론트 메모리에만 둘지 (프론트와 함께). 바꾸면 `login`·`reissue`·`logout` 응답 형식과 CORS(`allowCredentials`)가 같이 바뀐다
-- [ ] **로그인 응답에 역할(role) 포함 여부:** 프론트가 로그인 직후 참여자·기업 화면을 나누려면 필요하다
-- [ ] **Access Token 수명:** 지금 30분을 줄일지 (예: 15분)
+
