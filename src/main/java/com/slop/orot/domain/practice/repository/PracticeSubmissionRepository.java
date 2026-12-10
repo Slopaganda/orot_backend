@@ -1,7 +1,69 @@
 package com.slop.orot.domain.practice.repository;
 
+import com.slop.orot.domain.practice.entity.Difficulty;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
 
 public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubmission, Long> {
+
+    /**
+     * 풀이 단건 조회
+     * 응답에 문제와 분야 이름이 필요하고 본인 풀이인지도 확인해야 해서 문제, 분야, 참여자를 함께 읽어 온다.
+     *
+     * @param practiceSubmissionId 조회할 풀이 ID
+     * @return 풀이, 없으면 빈 Optional
+     * */
+    @Query("""
+            select s
+            from PracticeSubmission s
+            join fetch s.practiceProblem p
+            join fetch p.field
+            join fetch s.user
+            where s.practiceSubmissionId = :practiceSubmissionId
+            """)
+    Optional<PracticeSubmission> findWithProblemById(@Param("practiceSubmissionId") Long practiceSubmissionId);
+
+    /**
+     * 참여자의 풀이 이력을 최신순으로 한 페이지 조회
+     * 분야, 난이도, 통과 여부는 null이면 걸러 내지 않는다.
+     * 통과 여부로 거르면 아직 채점이 끝나지 않은 풀이는 빠진다.
+     *
+     * @param userId 참여자 ID
+     * @param fieldId 분야 ID, null이면 전체
+     * @param difficulty 난이도, null이면 전체
+     * @param passed 통과 여부, null이면 전체
+     * @param pageable 페이지 번호와 크기
+     * @return 문제와 분야가 함께 담긴 풀이 한 페이지
+     * */
+    @Query(value = """
+            select s
+            from PracticeSubmission s
+            join fetch s.practiceProblem p
+            join fetch p.field f
+            where s.user.userId = :userId
+              and (:fieldId is null or f.fieldId = :fieldId)
+              and (:difficulty is null or p.difficulty = :difficulty)
+              and (:passed is null or s.passed = :passed)
+            order by s.createdAt desc, s.practiceSubmissionId desc
+            """,
+            countQuery = """
+            select count(s)
+            from PracticeSubmission s
+            join s.practiceProblem p
+            where s.user.userId = :userId
+              and (:fieldId is null or p.field.fieldId = :fieldId)
+              and (:difficulty is null or p.difficulty = :difficulty)
+              and (:passed is null or s.passed = :passed)
+            """)
+    Page<PracticeSubmission> findPageByUserId(@Param("userId") Long userId,
+                                              @Param("fieldId") Long fieldId,
+                                              @Param("difficulty") Difficulty difficulty,
+                                              @Param("passed") Boolean passed,
+                                              Pageable pageable);
 }

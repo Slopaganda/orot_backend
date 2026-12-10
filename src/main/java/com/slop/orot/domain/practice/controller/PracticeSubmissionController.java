@@ -1,13 +1,19 @@
 package com.slop.orot.domain.practice.controller;
 
+import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateResponse;
+import com.slop.orot.domain.practice.dto.PracticeSubmissionDetailResponse;
+import com.slop.orot.domain.practice.dto.PracticeSubmissionListRequest;
+import com.slop.orot.domain.practice.dto.PracticeSubmissionListResponse;
 import com.slop.orot.domain.practice.service.PracticeSubmissionService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,5 +45,58 @@ public class PracticeSubmissionController {
                 practiceSubmissionService.submit(memberId, practiceProblemId, practiceSubmissionCreateRequest);
 
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(practiceSubmissionCreateResponse);
+    }
+
+    /**
+     * 연습 풀이 이력 목록 조회 API
+     * 본인의 풀이만 최신순으로 조회
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param practiceSubmissionListRequest 분야, 난이도, 통과 여부, 페이지 번호·크기가 담긴 쿼리 파라미터
+     * @return 풀이 요약 목록과 페이지 정보가 담긴 응답
+     * */
+    @GetMapping("/submissions")
+    public ResponseEntity<PracticeSubmissionListResponse> getList(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @ModelAttribute PracticeSubmissionListRequest practiceSubmissionListRequest) {
+        PracticeSubmissionListResponse practiceSubmissionListResponse =
+                practiceSubmissionService.getList(memberId, practiceSubmissionListRequest);
+
+        return ResponseEntity.ok(practiceSubmissionListResponse);
+    }
+
+    /**
+     * 연습 풀이 이력 상세 조회 API
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param practiceSubmissionId 조회할 풀이 ID
+     * @return 문제, 제출한 답안, 평가 결과가 담긴 응답
+     * */
+    @GetMapping("/submissions/{practiceSubmissionId}")
+    public ResponseEntity<PracticeSubmissionDetailResponse> get(
+            @AuthenticationPrincipal Long memberId,
+            @PathVariable Long practiceSubmissionId) {
+        PracticeSubmissionDetailResponse practiceSubmissionDetailResponse =
+                practiceSubmissionService.get(memberId, practiceSubmissionId);
+
+        return ResponseEntity.ok(practiceSubmissionDetailResponse);
+    }
+
+    /**
+     * 연습 풀이 평가 결과 조회 API
+     * 제출한 뒤 채점이 끝났는지 확인할 때도 사용
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param practiceSubmissionId 조회할 풀이 ID
+     * @return 상태, 총점, 통과 여부, 항목별 결과가 담긴 응답 (채점 전이면 상태만)
+     * */
+    @GetMapping("/submissions/{practiceSubmissionId}/evaluation")
+    public ResponseEntity<PracticeEvaluationResponse> getEvaluation(
+            @AuthenticationPrincipal Long memberId,
+            @PathVariable Long practiceSubmissionId) {
+        PracticeEvaluationResponse practiceEvaluationResponse =
+                practiceSubmissionService.getEvaluation(memberId, practiceSubmissionId);
+
+        return ResponseEntity.ok(practiceEvaluationResponse);
     }
 }
