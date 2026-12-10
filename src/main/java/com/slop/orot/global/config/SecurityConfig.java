@@ -4,8 +4,10 @@ import com.slop.orot.global.exception.SecurityExceptionHandler;
 import com.slop.orot.global.jwt.JwtAuthenticationFilter;
 import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -13,6 +15,11 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
 
 @Configuration
 @RequiredArgsConstructor
@@ -21,14 +28,36 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final SecurityExceptionHandler securityExceptionHandler;
 
+    /**
+     * 비밀번호 암호화 도구
+     * 가입할 때 비밀번호를 BCrypt 해시로 바꾸고, 로그인할 때 입력값이 해시와 맞는지 비교한다.
+     * 해시는 원래 값으로 되돌릴 수 없어, DB가 유출돼도 비밀번호가 바로 드러나지 않는다.
+     *
+     * @return BCrypt 방식의 비밀번호 인코더
+     * */
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * 보안 규칙 설정
+     * 요청이 컨트롤러에 도착하기 전에 거치는 검문소로, 아래 규칙을 적용한다.
+     *
+     * - CORS: corsConfigurationSource Bean의 규칙을 사용
+     * - CSRF: Access Token을 Authorization 헤더로 받으므로 끔
+     * - 세션: 로그인 상태를 서버 세션에 저장하지 않음(STATELESS)
+     * - 예외: 인증 실패(401)와 권한 부족(403) 응답은 SecurityExceptionHandler가 처리
+     * - 권한: 로그아웃을 제외한 /api/auth/**는 누구나, 나머지는 로그인한 회원만 접근
+     * - JWT 필터: 요청의 Access Token을 확인해 인증 정보를 등록
+     *
+     * @param http 보안 규칙을 조립하는 객체
+     * @return 완성된 보안 필터 체인
+     * */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
+                .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -41,5 +70,30 @@ public class SecurityConfig {
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    /**
+     * CORS 허용 규칙
+     * 브라우저는 다른 출처(프로토콜, 주소, 포트 중 하나라도 다른 곳)의 응답을 기본으로 차단한다.
+     * 프론트 서버가 /api/** 를 호출할 수 있도록 허용할 출처, 메서드, 헤더를 정한다.
+     * allowCredentials(true)는 Refresh Token 쿠키를 주고받기 위해 필요하다.
+     *
+     * @param allowedOrigins 허용할 프론트 주소 목록 (application.properties의 cors.allowed-origins)
+     * @return /api/** 경로에 적용할 CORS 규칙
+     * */
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(@Value("${cors.allowed-origins}") List<String> allowedOrigins) {
+        CorsConfiguration configuration = new CorsConfiguration();
+
+        configuration.setAllowedOrigins(allowedOrigins);
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE"));
+
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", configuration);
+
+        return source;
     }
 }

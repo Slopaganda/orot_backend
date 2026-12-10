@@ -1,3 +1,5 @@
 package com.slop.orot.domain.auth.dto;
 
-public record LoginResponse(String accessToken, String refreshToken) { }
+import com.slop.orot.domain.member.entity.Role;
+
+public record LoginResponse(String accessToken, Role role) { }
