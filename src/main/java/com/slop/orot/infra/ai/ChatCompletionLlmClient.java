@@ -2,12 +2,14 @@ package com.slop.orot.infra.ai;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -22,6 +24,7 @@ import java.util.Map;
  * 답변의 모양은 response_format(json_schema)으로 정해 준다.
  * LM Studio, Ollama, 외부 LLM이 모두 같은 형식을 받으므로 주소와 모델 이름만 설정으로 바꾸면 된다.
  * */
+@Slf4j
 @Component
 public class ChatCompletionLlmClient implements LlmClient {
 
@@ -29,6 +32,7 @@ public class ChatCompletionLlmClient implements LlmClient {
     private static final String FINISH_REASON_LENGTH = "length";
     private static final String RESPONSE_FORMAT_TYPE = "json_schema";
     private static final String RESPONSE_SCHEMA_NAME = "response";
+    private static final int MAX_LOGGED_BODY_LENGTH = 1000;
 
     private final RestClient restClient;
     private final JsonMapper jsonMapper;
@@ -76,9 +80,12 @@ public class ChatCompletionLlmClient implements LlmClient {
 
         Choice choice = response.choices().get(0);
 
+        // 입력이 모델의 컨텍스트 한도에 가까운지 운영 중에 알 수 있도록 토큰 수를 남긴다.
+        log.info("LLM 답변을 받았습니다. model={}, finishReason={}, {}", model, choice.finishReason(), usageOf(response));
+
         // 최대 토큰에서 끊긴 답변은 형식이 깨져 있으므로 쓰지 않는다.
         if (FINISH_REASON_LENGTH.equals(choice.finishReason())) {
-            throw new LlmException("LLM 답변이 최대 길이에서 잘렸습니다.");
+            throw new LlmException("LLM 답변이 최대 길이에서 잘렸습니다. " + usageOf(response));
         }
 
         String answer = answerOf(choice.message());
@@ -88,6 +95,15 @@ public class ChatCompletionLlmClient implements LlmClient {
         }
 
         return answer;
+    }
+
+    private String usageOf(ChatCompletionResponse response) {
+        Usage usage = response.usage();
+        if (usage == null) {
+            return "usage=없음";
+        }
+
+        return "promptTokens=" + usage.promptTokens() + ", completionTokens=" + usage.completionTokens();
     }
 
     // 답변 전에 생각 단계를 거치는 모델(qwen4 등)은 모양을 정해 주면 답을 content가 아니라 reasoning_content에 쓴다.
@@ -124,8 +140,22 @@ public class ChatCompletionLlmClient implements LlmClient {
                 throw new LlmTimeoutException("LLM이 정해진 시간 안에 답하지 않았습니다.", e);
             }
 
+            // 컨텍스트 한도 초과처럼 LLM 서버가 거절한 이유는 응답 본문에만 있어서 함께 남긴다.
+            if (e instanceof RestClientResponseException responseException) {
+                throw new LlmException("LLM 호출에 실패했습니다. status=" + responseException.getStatusCode().value()
+                        + ", body=" + abbreviate(responseException.getResponseBodyAsString()), e);
+            }
+
             throw new LlmException("LLM 호출에 실패했습니다.", e);
         }
+    }
+
+    private static String abbreviate(String text) {
+        if (text == null || text.length() <= MAX_LOGGED_BODY_LENGTH) {
+            return text;
+        }
+
+        return text.substring(0, MAX_LOGGED_BODY_LENGTH) + "...(" + text.length() + "자)";
     }
 
     // 연결 시간 초과와 응답 시간 초과는 모두 HttpTimeoutException으로 온다.
@@ -155,7 +185,11 @@ public class ChatCompletionLlmClient implements LlmClient {
     record JsonSchemaFormat(String name, boolean strict, Map<String, Object> schema) { }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record ChatCompletionResponse(List<Choice> choices) { }
+    record ChatCompletionResponse(List<Choice> choices, Usage usage) { }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Usage(@JsonProperty("prompt_tokens") Integer promptTokens,
+                 @JsonProperty("completion_tokens") Integer completionTokens) { }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Choice(ResponseMessage message, @JsonProperty("finish_reason") String finishReason) { }

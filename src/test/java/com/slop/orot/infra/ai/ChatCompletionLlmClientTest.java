@@ -110,11 +110,13 @@ class ChatCompletionLlmClientTest {
     @DisplayName("답변이 최대 길이에서 잘렸으면 실패다")
     void complete_truncated_throws() {
         responseBody = """
-                {"choices":[{"message":{"role":"assistant","content":"{\\"items\\":["},"finish_reason":"length"}]}
+                {"choices":[{"message":{"role":"assistant","content":"{\\"items\\":["},"finish_reason":"length"}],
+                 "usage":{"prompt_tokens":5518,"completion_tokens":2674}}
                 """;
 
         assertThatThrownBy(() -> clientWithTimeout(5).complete("지시문", "입력", SCHEMA))
-                .isInstanceOf(LlmException.class);
+                .isInstanceOf(LlmException.class)
+                .hasMessageContaining("promptTokens=5518");
     }
 
     @Test
@@ -134,6 +136,8 @@ class ChatCompletionLlmClientTest {
 
         assertThatThrownBy(() -> clientWithTimeout(5).complete("지시문", "입력", SCHEMA))
                 .isInstanceOf(LlmException.class)
+                .hasMessageContaining("status=500")
+                .hasMessageContaining("model crashed")
                 .isNotInstanceOf(LlmTimeoutException.class);
     }
 

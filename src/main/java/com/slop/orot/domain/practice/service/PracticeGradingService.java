@@ -26,6 +26,8 @@ import java.util.Map;
 @Service
 public class PracticeGradingService {
 
+    private static final int MAX_LOGGED_ANSWER_LENGTH = 2000;
+
     private final PracticeSubmissionRepository practiceSubmissionRepository;
     private final PracticeCriteriaRepository practiceCriteriaRepository;
     private final PracticeGradingPromptBuilder practiceGradingPromptBuilder;
@@ -111,8 +113,9 @@ public class PracticeGradingService {
         RuntimeException lastFailure = null;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            String content = null;
             try {
-                String content = llmClient.complete(systemPrompt, userPrompt, responseSchema);
+                content = llmClient.complete(systemPrompt, userPrompt, responseSchema);
                 PracticeGradingResult practiceGradingResult = practiceGradingResponseFormat.parse(content);
 
                 practiceScoringService.score(practiceSubmissionId,
@@ -124,12 +127,21 @@ public class PracticeGradingService {
                 throw e;
             } catch (LlmException | IllegalArgumentException e) {
                 lastFailure = e;
-                log.warn("연습 풀이 채점 시도가 실패했습니다. practiceSubmissionId={}, 시도={}/{}, 이유={}",
-                        practiceSubmissionId, attempt, maxAttempts, e.getMessage());
+                // 답변을 받고도 실패했으면 왜 맞지 않았는지 볼 수 있게 답변 원문을 남긴다.
+                log.warn("연습 풀이 채점 시도가 실패했습니다. practiceSubmissionId={}, 시도={}/{}, 이유={}, 답변={}",
+                        practiceSubmissionId, attempt, maxAttempts, e.getMessage(), abbreviate(content));
             }
         }
 
         throw lastFailure;
+    }
+
+    private static String abbreviate(String text) {
+        if (text == null || text.length() <= MAX_LOGGED_ANSWER_LENGTH) {
+            return text;
+        }
+
+        return text.substring(0, MAX_LOGGED_ANSWER_LENGTH) + "...(" + text.length() + "자)";
     }
 
     // 실패 기록까지 실패해도(풀이가 없거나 그사이 채점이 끝난 경우) 채점 스레드가 죽지 않게 한다.
