@@ -201,7 +201,7 @@ com.slop.orot
 | `PracticeProblemStatus` | `NEEDS_CHECK`, `PUBLISHED` | practice |
 | `PracticeSubmissionStatus` | `EVALUATING`, `DONE`, `FAILED` | practice |
 | `CriteriaType` | `FIND`, `JUDGE` | practice |
-| `Verdict` | `MET`(1), `PARTIAL`(0.5), `NONE`(0) | practice |
+| `Verdict` | `MET`, `PARTIAL`, `NONE` (표시용. 점수 계산에는 쓰지 않음) | practice |
 | `SubmissionStatus` | `DRAFT`, `SUBMITTED`, `EVALUATING`, `FAILED`, `PASSED`, `EXPIRED`, `CANCELED` | submission |
 
 - **철자는 `CANCELED`** (L 하나)로 통일한다.
@@ -215,7 +215,7 @@ com.slop.orot
 |---|---|---|
 | `01_auth_schema.sql` | `tbl_member`, `tbl_user`, `tbl_company` | member 1 : 1 user 또는 company. 이메일·닉네임·사업자번호(숫자 10자리) 유니크 |
 | `02_problem_schema.sql` | `tbl_field`, `tbl_problem`, `tbl_problem_field`, `tbl_problem_tag` | company 1 : N problem. DRAFT일 때만 상황·요구사항·평가기준·마감일이 비어 있어도 됨 |
-| `03_practice_schema.sql` | `tbl_practice_problem`, `_criteria`, `_submission`, `_score` | 연습 문제 배점 합계 **10점**. 다시 풀기는 새 행 |
+| `03_practice_schema.sql` | `tbl_practice_problem`, `_criteria`, `_submission`, `_score` | 연습 문제 배점 합계 **100점**. 다시 풀기는 새 행 |
 
 **엔티티는 있는데 SQL이 없는 테이블:** `tbl_submission`, `tbl_submission_file`. `ddl-auto=validate`라서 SQL을 추가하기 전에는 서버와 `contextLoads` 테스트가 `missing table`로 실패한다. 담당자가 `04_xxx.sql`로 추가할 예정이다.
 
@@ -250,7 +250,7 @@ com.slop.orot
 
 **연락처 요청:** 기업이 요청하면 서버가 동의 여부를 확인하고, 동의했을 때만 이메일을 준다. 참여자에게 알림이 간다.
 
-**AI 연습 문제:** 관리자가 미리 생성해 둔다. LLM은 항목별로 충족·부분·없음만 판정하고, 점수는 코드가 `Verdict 값 × 배점`으로 계산한다.
+**AI 연습 문제:** 관리자가 미리 생성해 둔다. LLM은 판단 항목(`JUDGE`)의 조건마다 충족 여부만 판정하고, 점수는 코드가 `배점 × 충족한 조건 수 ÷ 조건 수`(반올림)로 계산한다. 정답 값을 찾는 항목(`FIND`)은 배점 또는 0점이다.
 
 ---
 
