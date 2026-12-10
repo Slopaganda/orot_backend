@@ -19,6 +19,7 @@ import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeScore;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
+import com.slop.orot.domain.practice.event.PracticeGradingRequestedEvent;
 import com.slop.orot.domain.practice.entity.Verdict;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
@@ -39,6 +40,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.RecordComponent;
@@ -81,11 +83,14 @@ class PracticeSubmissionServiceTest {
     @Mock
     private PracticeProblemService practiceProblemService;
 
+    @Mock
+    private ApplicationEventPublisher applicationEventPublisher;
+
     @InjectMocks
     private PracticeSubmissionService practiceSubmissionService;
 
     @Test
-    @DisplayName("제출하면 평가 중 상태로 저장하고 ID를 돌려준다")
+    @DisplayName("제출하면 평가 중 상태로 저장하고 ID를 돌려주며 채점 시작을 알린다")
     void submit_savesAsEvaluating() {
         User user = User.builder().nickname("범수").build();
         PracticeProblem problem = problemOf(Difficulty.BEGINNER);
@@ -109,6 +114,7 @@ class PracticeSubmissionServiceTest {
         assertThat(captor.getValue().getPracticeProblem()).isSameAs(problem);
         assertThat(captor.getValue().getContent()).isEqualTo("## 원인\n인덱스가 없다");
         assertThat(captor.getValue().getTotalScore()).isNull();
+        verify(applicationEventPublisher).publishEvent(new PracticeGradingRequestedEvent(31L));
         assertThat(captor.getValue().getPassed()).isNull();
     }
 
@@ -121,6 +127,7 @@ class PracticeSubmissionServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.ACCESS_DENIED);
         verify(practiceSubmissionRepository, never()).save(any());
+        verify(applicationEventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test

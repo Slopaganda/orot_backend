@@ -14,6 +14,7 @@ import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeScore;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
+import com.slop.orot.domain.practice.event.PracticeGradingRequestedEvent;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
@@ -22,6 +23,7 @@ import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -40,10 +42,12 @@ public class PracticeSubmissionService {
     private final PracticeScoreRepository practiceScoreRepository;
     private final UserRepository userRepository;
     private final PracticeProblemService practiceProblemService;
+    private final ApplicationEventPublisher applicationEventPublisher;
 
     /**
      * 연습 문제 풀이 제출을 처리한다.
      * 참여자와 문제를 확인한 뒤 평가 중(EVALUATING) 상태로 저장한다.
+     * 채점은 저장이 끝난 뒤에 따로 시작되므로, 이 요청은 채점을 기다리지 않고 응답한다.
      * 답안은 문제 난이도에 정해진 최대 글자 수까지만 받는다.
      * 같은 문제를 다시 풀어도 이전 풀이를 고치지 않고 새 제출 건을 만든다.
      *
@@ -74,6 +78,9 @@ public class PracticeSubmissionService {
                 .content(practiceSubmissionCreateRequest.content())
                 .build();
         practiceSubmissionRepository.save(practiceSubmission);
+
+        // 이 트랜잭션이 커밋된 뒤에 채점이 시작된다.
+        applicationEventPublisher.publishEvent(new PracticeGradingRequestedEvent(practiceSubmission.getPracticeSubmissionId()));
 
         return new PracticeSubmissionCreateResponse(
                 practiceSubmission.getPracticeSubmissionId(), practiceSubmission.getStatus());

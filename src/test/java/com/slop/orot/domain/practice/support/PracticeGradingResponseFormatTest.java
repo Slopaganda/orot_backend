@@ -1,0 +1,180 @@
+package com.slop.orot.domain.practice.support;
+
+import com.slop.orot.domain.practice.dto.PracticeGradingResult;
+import com.slop.orot.domain.practice.dto.PracticeJudgment;
+import com.slop.orot.domain.practice.entity.ConditionCheck;
+import com.slop.orot.domain.practice.entity.CriteriaType;
+import com.slop.orot.domain.practice.entity.PracticeCriteria;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class PracticeGradingResponseFormatTest {
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+    private final PracticeGradingResponseFormat practiceGradingResponseFormat =
+            new PracticeGradingResponseFormat(jsonMapper);
+
+    @Test
+    @DisplayName("스키마는 따져 보는 칸, 평가 항목, 총평을 이 순서로 모두 내게 하고 다른 값은 막는다")
+    @SuppressWarnings("unchecked")
+    void schema_requiresAnalysisItemsAndSummaryInOrder() {
+        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()));
+
+        assertThat(schema.get("type")).isEqualTo("object");
+        assertThat(schema.get("additionalProperties")).isEqualTo(false);
+        assertThat((List<String>) schema.get("required")).containsExactly("analysis", "item_1", "item_2", "summary");
+        assertThat(((Map<String, Object>) schema.get("properties")).keySet())
+                .containsExactly("analysis", "item_1", "item_2", "summary");
+    }
+
+    @Test
+    @DisplayName("FIND 항목은 met과 reason을, JUDGE 항목은 조건 수만큼의 check와 reason을 내게 한다")
+    @SuppressWarnings("unchecked")
+    void schema_itemsFollowCriteriaType() {
+        Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
+                .schema(List.of(findCriteria(), judgeCriteria())).get("properties");
+
+        Map<String, Object> find = (Map<String, Object>) properties.get("item_1");
+        assertThat((List<String>) find.get("required")).containsExactly("met", "reason");
+        assertThat(find.get("additionalProperties")).isEqualTo(false);
+
+        Map<String, Object> judge = (Map<String, Object>) properties.get("item_2");
+        assertThat((List<String>) judge.get("required")).containsExactly("check_1", "check_2", "reason");
+
+        Map<String, Object> check = (Map<String, Object>) ((Map<String, Object>) judge.get("properties")).get("check_1");
+        assertThat((List<String>) check.get("required")).containsExactly("met", "evidence");
+        assertThat(((Map<String, Object>) check.get("properties")).get("evidence"))
+                .isEqualTo(Map.of("type", "array", "items", Map.of("type", "string")));
+    }
+
+    @Test
+    @DisplayName("판정 이유와 총평은 줄임표나 짧은 글, JSON을 깨뜨리는 글자를 받지 않는다")
+    @SuppressWarnings("unchecked")
+    void schema_textPatternRejectsPlaceholders() {
+        Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
+                .schema(List.of(findCriteria())).get("properties");
+        Map<String, Object> summary = (Map<String, Object>) properties.get("summary");
+        Map<String, Object> reason = (Map<String, Object>)
+                ((Map<String, Object>) ((Map<String, Object>) properties.get("item_1")).get("properties")).get("reason");
+        Pattern pattern = Pattern.compile((String) summary.get("pattern"));
+
+        assertThat(reason).isEqualTo(summary);
+        assertThat(pattern.matcher("가장 느린 구간을 정확히 찾았어요.").matches()).isTrue();
+        assertThat(pattern.matcher("'3020 ms'라고 답안에 적었어요.").matches()).isTrue();
+        assertThat(pattern.matcher("...").matches()).isFalse();
+        assertThat(pattern.matcher("... 나중에 채울게요.").matches()).isFalse();
+        assertThat(pattern.matcher("좋아요.").matches()).isFalse();
+        assertThat(pattern.matcher("답안에 \"3020\"이라고 적었어요.").matches()).isFalse();
+        assertThat(pattern.matcher("첫 줄이에요.\n둘째 줄이에요.").matches()).isFalse();
+    }
+
+    @Test
+    @DisplayName("스키마는 JSON으로 바꿔 보낼 수 있다")
+    void schema_serializesToJson() {
+        String json = jsonMapper.writeValueAsString(
+                practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria())));
+
+        assertThat(json).startsWith("{\"type\":\"object\",\"properties\":{\"analysis\":{\"type\":\"string\"},\"item_1\":");
+    }
+
+    @Test
+    @DisplayName("FIND 항목은 met을, JUDGE 항목은 조건별 결과를 읽고 총평을 함께 돌려준다")
+    void parse_readsItemsAndSummary() {
+        PracticeGradingResult result = practiceGradingResponseFormat.parse("""
+                {"analysis":"조건 1은 충족, 조건 2는 언급 없음.",
+                 "item_1":{"met":true,"reason":"지연 구간을 찾았어요."},
+                 "item_2":{"check_1":{"met":true,"evidence":["원인은 인덱스가 없어서다."]},
+                           "check_2":{"met":false,"evidence":[]},
+                           "reason":"원인만 적었어요."},
+                 "summary":"원인은 잘 찾았어요."}
+                """);
+
+        assertThat(result.summary()).isEqualTo("원인은 잘 찾았어요.");
+        assertThat(result.practiceJudgments()).containsExactly(
+                new PracticeJudgment(1L, true, null, "지연 구간을 찾았어요."),
+                new PracticeJudgment(2L, false, List.of(
+                        new ConditionCheck(1, true, List.of("원인은 인덱스가 없어서다.")),
+                        new ConditionCheck(2, false, List.of())), "원인만 적었어요."));
+    }
+
+    @Test
+    @DisplayName("JSON 앞뒤에 다른 글이 붙어 있어도 읽고, 빠진 인용은 빈 목록으로 읽는다")
+    void parse_ignoresTextAroundJsonAndFillsMissingEvidence() {
+        PracticeGradingResult result = practiceGradingResponseFormat.parse("""
+                채점 결과입니다.
+                ```json
+                {"item_2":{"check_1":{"met":false},"reason":"부족해요."},"summary":"다시 살펴봐요."}
+                ```
+                """);
+
+        assertThat(result.practiceJudgments()).containsExactly(
+                new PracticeJudgment(2L, false, List.of(new ConditionCheck(1, false, List.of())), "부족해요."));
+        assertThat(result.summary()).isEqualTo("다시 살펴봐요.");
+    }
+
+    @Test
+    @DisplayName("총평이 없으면 총평을 비워 돌려준다")
+    void parse_missingSummary_returnsNullSummary() {
+        PracticeGradingResult result = practiceGradingResponseFormat.parse(
+                "{\"item_1\":{\"met\":true,\"reason\":\"찾았어요.\"}}");
+
+        assertThat(result.summary()).isNull();
+    }
+
+    @Test
+    @DisplayName("JSON이 아니면 읽지 않는다")
+    void parse_notJson_throws() {
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse("이 답안은 채점할 수 없습니다."))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse("{\"item_1\":{\"met\":true,"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("항목별 판정이 없거나 항목 ID, 조건 번호를 읽을 수 없으면 읽지 않는다")
+    void parse_missingRequiredValues_throws() {
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse("{\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                "{\"item_x\":{\"met\":true,\"reason\":\"근거\"},\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                "{\"item_2\":{\"check_a\":{\"met\":true,\"evidence\":[]},\"reason\":\"근거\"},\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static PracticeCriteria findCriteria() {
+        PracticeCriteria criteria = PracticeCriteria.builder()
+                .itemType(CriteriaType.FIND)
+                .item("가장 큰 지연 구간의 시간을 찾았는가")
+                .expectedValue("3020")
+                .maxScore(40)
+                .build();
+        ReflectionTestUtils.setField(criteria, "practiceCriteriaId", 1L);
+
+        return criteria;
+    }
+
+    private static PracticeCriteria judgeCriteria() {
+        PracticeCriteria criteria = PracticeCriteria.builder()
+                .itemType(CriteriaType.JUDGE)
+                .item("원인과 해결 방법을 설명했는가")
+                .conditions(List.of("원인을 말한다", "해결 방법을 제안한다"))
+                .maxScore(60)
+                .build();
+        ReflectionTestUtils.setField(criteria, "practiceCriteriaId", 2L);
+
+        return criteria;
+    }
+}
