@@ -2,6 +2,7 @@ package com.slop.orot.domain.practice.service;
 
 import com.slop.orot.domain.practice.dto.PracticeConditionCheckResponse;
 import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
+import com.slop.orot.domain.practice.dto.PracticeRegradeResponse;
 import com.slop.orot.domain.practice.dto.PracticeScoreResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateResponse;
@@ -84,6 +85,42 @@ public class PracticeSubmissionService {
 
         return new PracticeSubmissionCreateResponse(
                 practiceSubmission.getPracticeSubmissionId(), practiceSubmission.getStatus());
+    }
+
+    /**
+     * 채점에 실패한 풀이의 다시 채점 요청을 처리한다.
+     * 답안은 그대로 두고 상태만 평가 중(EVALUATING)으로 되돌린 뒤, 제출 때와 같은 방법으로 채점을 시작한다.
+     * 같은 풀이에 요청이 겹쳐도 채점이 한 번만 시작되도록 풀이를 잠그고 읽는다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param practiceSubmissionId 다시 채점할 풀이 ID
+     * @return 풀이 ID와 상태(EVALUATING)가 담긴 응답
+     * @throws BusinessException 참여자가 아니거나, 풀이가 없거나, 본인의 풀이가 아니거나, 채점에 실패한 풀이가 아닐 때
+     *
+     */
+    @Transactional
+    public PracticeRegradeResponse regrade(Long memberId, Long practiceSubmissionId) {
+        User user = userRepository.findByMember_MemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
+
+        PracticeSubmission practiceSubmission = practiceSubmissionRepository.findByIdForUpdate(practiceSubmissionId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_SUBMISSION_NOT_FOUND));
+
+        if (!practiceSubmission.getUser().getUserId().equals(user.getUserId())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        // 평가 중이거나 채점이 끝난 풀이는 다시 채점하지 않는다.
+        if (practiceSubmission.getStatus() != PracticeSubmissionStatus.FAILED) {
+            throw new BusinessException(ErrorCode.PRACTICE_REGRADE_NOT_ALLOWED);
+        }
+
+        practiceSubmission.retryEvaluation();
+
+        // 이 트랜잭션이 커밋된 뒤에 채점이 시작된다.
+        applicationEventPublisher.publishEvent(new PracticeGradingRequestedEvent(practiceSubmissionId));
+
+        return new PracticeRegradeResponse(practiceSubmissionId, practiceSubmission.getStatus());
     }
 
     /**

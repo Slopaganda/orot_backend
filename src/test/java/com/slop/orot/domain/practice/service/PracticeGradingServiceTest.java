@@ -249,6 +249,48 @@ class PracticeGradingServiceTest {
         verify(llmClient, never()).complete(any(), any(), any());
     }
 
+    @Test
+    @DisplayName("평가 중에 멈춰 있는 풀이를 제출 순서대로 모두 채점한다")
+    void resumeUnfinished_gradesAllEvaluating() {
+        given(practiceSubmissionRepository.findIdsByStatus(PracticeSubmissionStatus.EVALUATING))
+                .willReturn(List.of(SUBMISSION_ID, 32L));
+        givenSubmissionAndCriteria();
+        given(practiceSubmissionRepository.findWithProblemById(32L)).willReturn(Optional.of(submission));
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+
+        practiceGradingService.resumeUnfinished();
+
+        InOrder inOrder = inOrder(practiceScoringService);
+        inOrder.verify(practiceScoringService).score(eq(SUBMISSION_ID), any(), any());
+        inOrder.verify(practiceScoringService).score(eq(32L), any(), any());
+    }
+
+    @Test
+    @DisplayName("멈춰 있는 풀이 하나가 실패해도 나머지는 계속 채점한다")
+    void resumeUnfinished_oneFails_continues() {
+        given(practiceSubmissionRepository.findIdsByStatus(PracticeSubmissionStatus.EVALUATING))
+                .willReturn(List.of(30L, SUBMISSION_ID));
+        given(practiceSubmissionRepository.findWithProblemById(30L)).willReturn(Optional.empty());
+        givenSubmissionAndCriteria();
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+
+        practiceGradingService.resumeUnfinished();
+
+        verify(practiceScoringService).fail(30L);
+        verify(practiceScoringService).score(eq(SUBMISSION_ID), any(), any());
+    }
+
+    @Test
+    @DisplayName("평가 중에 멈춰 있는 풀이가 없으면 아무것도 하지 않는다")
+    void resumeUnfinished_none_doesNothing() {
+        given(practiceSubmissionRepository.findIdsByStatus(PracticeSubmissionStatus.EVALUATING)).willReturn(List.of());
+
+        practiceGradingService.resumeUnfinished();
+
+        verify(practiceSubmissionRepository, never()).findWithProblemById(any());
+        verify(llmClient, never()).complete(any(), any(), any());
+    }
+
     private void givenSubmissionAndCriteria() {
         PracticeCriteria find = PracticeCriteria.builder()
                 .practiceProblem(problem)

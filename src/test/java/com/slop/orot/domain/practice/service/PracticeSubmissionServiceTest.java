@@ -4,6 +4,7 @@ import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.practice.dto.PracticeConditionCheckResponse;
 import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
 import com.slop.orot.domain.practice.dto.PracticeProblemResponse;
+import com.slop.orot.domain.practice.dto.PracticeRegradeResponse;
 import com.slop.orot.domain.practice.dto.PracticeScoreResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateResponse;
@@ -394,6 +395,74 @@ class PracticeSubmissionServiceTest {
     }
 
     @Test
+    @DisplayName("채점에 실패한 본인 풀이를 다시 채점하면 평가 중으로 되돌리고 채점 시작을 알린다")
+    void regrade_failedSubmission_returnsToEvaluating() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenLockedSubmission(USER_ID, PracticeSubmissionStatus.FAILED);
+
+        PracticeRegradeResponse response = practiceSubmissionService.regrade(MEMBER_ID, SUBMISSION_ID);
+
+        assertThat(response).isEqualTo(new PracticeRegradeResponse(SUBMISSION_ID, PracticeSubmissionStatus.EVALUATING));
+        assertThat(submission.getStatus()).isEqualTo(PracticeSubmissionStatus.EVALUATING);
+        assertThat(submission.getContent()).isEqualTo("인덱스가 없다. 3020ms가 걸린다.");
+        verify(applicationEventPublisher).publishEvent(new PracticeGradingRequestedEvent(SUBMISSION_ID));
+    }
+
+    @Test
+    @DisplayName("평가 중이거나 채점이 끝난 풀이를 다시 채점하면 PRACTICE_REGRADE_NOT_ALLOWED이고 채점을 시작하지 않는다")
+    void regrade_notFailed_throwsNotAllowed() {
+        givenUser(USER_ID);
+
+        for (PracticeSubmissionStatus status
+                : List.of(PracticeSubmissionStatus.EVALUATING, PracticeSubmissionStatus.DONE)) {
+            PracticeSubmission submission = givenLockedSubmission(USER_ID, status);
+
+            assertThatThrownBy(() -> practiceSubmissionService.regrade(MEMBER_ID, SUBMISSION_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_REGRADE_NOT_ALLOWED);
+            assertThat(submission.getStatus()).isEqualTo(status);
+        }
+
+        verify(applicationEventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    @DisplayName("다른 참여자의 풀이를 다시 채점하면 ACCESS_DENIED이고 상태를 바꾸지 않는다")
+    void regrade_othersSubmission_throwsAccessDenied() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenLockedSubmission(OTHER_USER_ID, PracticeSubmissionStatus.FAILED);
+
+        assertThatThrownBy(() -> practiceSubmissionService.regrade(MEMBER_ID, SUBMISSION_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.ACCESS_DENIED);
+        assertThat(submission.getStatus()).isEqualTo(PracticeSubmissionStatus.FAILED);
+        verify(applicationEventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    @DisplayName("없는 풀이를 다시 채점하면 PRACTICE_SUBMISSION_NOT_FOUND")
+    void regrade_missing_throwsNotFound() {
+        givenUser(USER_ID);
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> practiceSubmissionService.regrade(MEMBER_ID, SUBMISSION_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_SUBMISSION_NOT_FOUND);
+        verify(applicationEventPublisher, never()).publishEvent(any(Object.class));
+    }
+
+    @Test
+    @DisplayName("참여자가 아니면 다시 채점은 ACCESS_DENIED이고 풀이를 읽지 않는다")
+    void regrade_notUser_throwsAccessDenied() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> practiceSubmissionService.regrade(MEMBER_ID, SUBMISSION_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.ACCESS_DENIED);
+        verify(practiceSubmissionRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
     @DisplayName("평가 결과 응답에는 찾기 항목의 정답 값과 출제 의도가 없다")
     void evaluationResponse_hasNoHiddenFields() {
         assertThat(componentNames(PracticeScoreResponse.class))
@@ -411,6 +480,12 @@ class PracticeSubmissionServiceTest {
     private PracticeSubmission givenSubmission(Long ownerUserId, PracticeSubmissionStatus status) {
         PracticeSubmission submission = submissionOf(ownerUserId, status);
         given(practiceSubmissionRepository.findWithProblemById(SUBMISSION_ID)).willReturn(Optional.of(submission));
+        return submission;
+    }
+
+    private PracticeSubmission givenLockedSubmission(Long ownerUserId, PracticeSubmissionStatus status) {
+        PracticeSubmission submission = submissionOf(ownerUserId, status);
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.of(submission));
         return submission;
     }
 

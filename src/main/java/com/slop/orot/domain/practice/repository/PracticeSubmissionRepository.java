@@ -2,6 +2,7 @@ package com.slop.orot.domain.practice.repository;
 
 import com.slop.orot.domain.practice.entity.Difficulty;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
+import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubmission, Long> {
@@ -68,6 +70,21 @@ public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubm
                                               @Param("difficulty") Difficulty difficulty,
                                               @Param("passed") Boolean passed,
                                               Pageable pageable);
+
+    /**
+     * 주어진 상태에 있는 풀이의 ID를 제출 순서대로 조회
+     * 서버가 켜질 때 평가 중(EVALUATING)에 멈춰 있는 풀이를 찾는 데 쓴다.
+     *
+     * @param status 찾을 상태
+     * @return 풀이 ID 목록, 없으면 빈 목록
+     * */
+    @Query("""
+            select s.practiceSubmissionId
+            from PracticeSubmission s
+            where s.status = :status
+            order by s.practiceSubmissionId asc
+            """)
+    List<Long> findIdsByStatus(@Param("status") PracticeSubmissionStatus status);
 
     /**
      * 채점할 풀이를 잠그고 조회

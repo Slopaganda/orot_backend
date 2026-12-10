@@ -78,6 +78,15 @@ public class PracticeSubmission {
         this.status = PracticeSubmissionStatus.FAILED;
     }
 
+    // 채점에 실패한 풀이를 다시 평가 중으로 되돌린다. 답안은 바꾸지 않는다
+    public void retryEvaluation() {
+        if (this.status != PracticeSubmissionStatus.FAILED) {
+            throw new IllegalStateException("채점에 실패한 풀이만 다시 채점할 수 있습니다.");
+        }
+
+        this.status = PracticeSubmissionStatus.EVALUATING;
+    }
+
     // 실패한 풀이는 다시 채점할 수 있지만, 끝난 채점 결과는 덮어쓰지 않는다
     private void validateNotDone() {
         if (this.status == PracticeSubmissionStatus.DONE) {

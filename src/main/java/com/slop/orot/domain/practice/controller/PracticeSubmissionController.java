@@ -1,6 +1,7 @@
 package com.slop.orot.domain.practice.controller;
 
 import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
+import com.slop.orot.domain.practice.dto.PracticeRegradeResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionDetailResponse;
@@ -98,5 +99,24 @@ public class PracticeSubmissionController {
                 practiceSubmissionService.getEvaluation(memberId, practiceSubmissionId);
 
         return ResponseEntity.ok(practiceEvaluationResponse);
+    }
+
+    /**
+     * 연습 풀이 다시 채점 API
+     * 채점에 실패한(FAILED) 본인 풀이만 요청 가능하며, 답안은 다시 받지 않고 저장된 답안을 채점
+     * 채점은 요청 뒤에 따로 진행되므로 202로 응답
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param practiceSubmissionId 다시 채점할 풀이 ID
+     * @return 풀이 ID와 상태(EVALUATING)가 담긴 응답
+     * */
+    @PostMapping("/submissions/{practiceSubmissionId}/regrade")
+    public ResponseEntity<PracticeRegradeResponse> regrade(
+            @AuthenticationPrincipal Long memberId,
+            @PathVariable Long practiceSubmissionId) {
+        PracticeRegradeResponse practiceRegradeResponse =
+                practiceSubmissionService.regrade(memberId, practiceSubmissionId);
+
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(practiceRegradeResponse);
     }
 }

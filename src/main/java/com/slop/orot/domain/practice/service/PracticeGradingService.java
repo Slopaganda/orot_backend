@@ -87,6 +87,24 @@ public class PracticeGradingService {
         }
     }
 
+    /**
+     * 평가 중(EVALUATING)에 멈춰 있는 풀이를 제출 순서대로 모두 채점한다.
+     * 채점을 기다리는 줄은 서버 메모리에만 있어서, 서버가 꺼지면 기다리던 풀이가 평가 중인 채로 남는다.
+     * 서버가 켜질 때 이 메서드를 불러 그 풀이들을 다시 채점한다.
+     * 서버가 한 대일 때만 맞다. 여러 대면 다른 서버가 채점하고 있는 풀이도 함께 집는다.
+     * */
+    public void resumeUnfinished() {
+        List<Long> practiceSubmissionIds =
+                practiceSubmissionRepository.findIdsByStatus(PracticeSubmissionStatus.EVALUATING);
+
+        if (practiceSubmissionIds.isEmpty()) {
+            return;
+        }
+
+        log.info("평가 중에 멈춰 있던 연습 풀이 {}건을 다시 채점합니다.", practiceSubmissionIds.size());
+        practiceSubmissionIds.forEach(this::grade);
+    }
+
     // LLM 호출은 가끔 실패하고, 같은 입력에도 평가 항목과 맞지 않는 답이 올 수 있어 그런 실패는 다시 받아 본다.
     private void judgeAndScore(Long practiceSubmissionId, String systemPrompt, String userPrompt,
                                Map<String, Object> responseSchema) {
