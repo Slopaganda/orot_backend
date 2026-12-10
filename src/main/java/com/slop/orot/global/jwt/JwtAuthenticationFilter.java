@@ -29,19 +29,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
      * 요청 헤더의 Bearer 토큰을 검증하고, 유효하면 인증 정보를 SecurityContext에 저장
      * 토큰이 없거나 유효하지 않으면 인증 정보 없이 다음 필터로 넘기며, 거절 응답은 Security 설정이 처리
      * */
-
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         String token = resolveToken(request);
 
+        // Refresh Token에는 role이 없어 getRole에서 예외가 나므로, 인증에는 Access Token만 사용
         if(token != null && jwtProvider.validateToken(token)) {
             try {
-                Long memberId = jwtProvider.getMemberId(token);
-                Role role = jwtProvider.getRole(token);
+                if (!jwtProvider.isRefreshToken(token)) {
+                    Long memberId = jwtProvider.getMemberId(token);
+                    Role role = jwtProvider.getRole(token);
 
-                UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(memberId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())));
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(memberId, null, List.of(new SimpleGrantedAuthority("ROLE_" + role.name())));
 
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             } catch (JwtException | IllegalArgumentException e) {
                 SecurityContextHolder.clearContext();
             }

@@ -17,8 +17,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.security.Provider;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -28,7 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         JwtProvider.class, JwtAuthenticationFilterTest.TestController.class})
 @TestPropertySource(properties = {
         "jwt.secret=dGVzdC1zZWNyZXQta2V5LWZvci1qd3QtdGVzdGluZy0wMTIzNDU2Nzg5",
-        "jwt.access-expiration-ms=1800000"
+        "jwt.access-expiration-ms=1800000",
+        "jwt.refresh-expiration-ms=1209600000"
 })
 public class JwtAuthenticationFilterTest {
 
@@ -52,7 +51,7 @@ public class JwtAuthenticationFilterTest {
     @DisplayName("다른 키로 서명된 위조 토큰이면 401")
     void forgedToken_returns401() throws Exception {
         // TODO: new JwtProvider(OTHER_SECRET, 1800000L)로 토큰을 만들어 Bearer 헤더로 전송
-        String token = new JwtProvider(OTHER_SECRET, 1800000L)
+        String token = new JwtProvider(OTHER_SECRET, 1800000L, 1209600000L)
                 .createAccessToken(1L, Role.USER);
 
         mockMvc.perform(get("/test/protected")
@@ -85,7 +84,7 @@ public class JwtAuthenticationFilterTest {
     @DisplayName("만료된 토큰이면 401")
     void expiredToken_returns401() throws Exception {
         // TODO: new JwtProvider(SECRET, -1000L)로 이미 만료된 토큰 생성
-        String token = new JwtProvider(SECRET, -1000L)
+        String token = new JwtProvider(SECRET, -1000L, 1209600000L)
                 .createAccessToken(1L, Role.USER);
 
         mockMvc.perform(get("/test/protected")
@@ -113,6 +112,16 @@ public class JwtAuthenticationFilterTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(content().string("42:[ROLE_USER]"));
+    }
+
+    @Test
+    @DisplayName("Refresh Token으로는 인증할 수 없다(401)")
+    void refreshToken_returns401() throws Exception {
+        String refreshToken = jwtProvider.createRefreshToken(1L);
+
+        mockMvc.perform(get("/test/protected")
+                        .header("Authorization", "Bearer " + refreshToken))
+                .andExpect(status().isUnauthorized());
     }
 
 

@@ -4,6 +4,7 @@ import com.slop.orot.domain.auth.dto.CompanySignupRequest;
 import com.slop.orot.domain.auth.dto.LoginRequest;
 import com.slop.orot.domain.auth.dto.LoginResponse;
 import com.slop.orot.domain.auth.dto.UserSignupRequest;
+import com.slop.orot.domain.auth.repository.RefreshTokenRepository;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.repository.CompanyRepository;
 import com.slop.orot.domain.member.entity.Member;
@@ -29,6 +30,7 @@ public class AuthService {
     private final CompanyRepository companyRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
+    private final RefreshTokenRepository refreshTokenRepository;
 
     /**
      * 개인 회원가입을 처리한다.
@@ -37,7 +39,8 @@ public class AuthService {
      * @param userSignupRequest 이메일, 비밀번호, 닉네임이 담긴 가입 요청
      * @return 생성된 회원의 memberId
      * @throws BusinessException 이메일 또는 닉네임이 이미 사용 중 일때
-     * */
+     *
+     */
 
     @Transactional
     public Long signupUser(UserSignupRequest userSignupRequest) {
@@ -73,10 +76,11 @@ public class AuthService {
      * @param companySignupRequest 이메일, 비밀번호, 회사 정보가 담긴 가입요청
      * @return 생성된 회원의 memberId
      * @throws BusinessException 이메일 또는 사업자등록번호가 이미 사용 중일 때
-     * */
+     *
+     */
     @Transactional
     public Long signupCompany(CompanySignupRequest companySignupRequest) {
-        if(memberRepository.existsByEmail(companySignupRequest.email())) {
+        if (memberRepository.existsByEmail(companySignupRequest.email())) {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
 
@@ -109,9 +113,10 @@ public class AuthService {
      * 이메일 없음, 비밀번호 불일치 같은 에러로 응답해 가입여부 노출되지 않게 처리
      *
      * @param loginRequest 이메일, 비밀번호가 담긴 로그인 요청
-     * @return 발급된 Access Token이 담긴 로그인 응답
+     * @return 발급된 Access Token과 Refresh Token이 담긴 로그인 응답
      * @throws BusinessException 이메일 or 비밀번호가 올바르지 않거나, 비활성화된 계정일 때
-     * */
+     *
+     */
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest loginRequest) {
         Member member = memberRepository.findByEmail(loginRequest.email())
@@ -127,8 +132,68 @@ public class AuthService {
         }
 
         String accessToken = jwtProvider.createAccessToken(member.getMemberId(), member.getRole());
+        String refreshToken = jwtProvider.createRefreshToken(member.getMemberId());
 
-        return new LoginResponse(accessToken);
+        refreshTokenRepository.save(member.getMemberId(), refreshToken);
+
+        return new LoginResponse(accessToken, refreshToken);
     }
 
+    /**
+     * Access Token 재발급 및 검증 로직
+     * Refresh Token이 유효하고 Redis에 저장된 값과 같을때만 새 토큰을 발급
+     * 새 Refresh Token으로 교체(rotation)해서 이전 토큰은 더 쓸 수 없게 함
+     *
+     * @param refreshToken 클라이언트가 가진 Refresh Token
+     * @return 새로 발급된 Access Token과 Refresh Token이 담긴 응답
+     * @throws BusinessException 토큰이 유효하지 않거나 저장된 값과 다르거나, 비활성화 된 계정일 때
+     *
+     */
+    @Transactional(readOnly = true)
+    public LoginResponse reissue(String refreshToken) {
+
+        // 1. Refresh Token이 진짜인지 검증
+        if (!jwtProvider.validateToken(refreshToken) || !jwtProvider.isRefreshToken(refreshToken)) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+
+        // 2. 토큰에서 누구 것인지 꺼내기
+        Long memberId = jwtProvider.getMemberId(refreshToken);
+
+        // 3. 서버가 기억하는 토큰 찾기(Redis에서 RT:{memberId} key 값을 꺼낸다)
+        String savedToken = refreshTokenRepository.findByMemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+
+        // 4. 꺼내온 토큰 검증
+        if (!savedToken.equals(refreshToken)) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+
+        // 5. 회원 토큰이 지금도 유효한지 확인하기
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN));
+
+        if (member.getStatus() != MemberStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
+        }
+
+        // 6. 새 토큰 발급 및 교체
+        String newAccessToken = jwtProvider.createAccessToken(memberId, member.getRole());
+        String newRefreshToken = jwtProvider.createRefreshToken(memberId);
+
+        if (!refreshTokenRepository.rotate(memberId, refreshToken, newRefreshToken)) {
+            throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
+        }
+        return new LoginResponse(newAccessToken, newRefreshToken);
+    }
+
+    /**
+     * 로그아웃 처리
+     * Redis에 저장된 Refresh Token을 삭제해 더 이상 재발급 할 수 없게 한다.
+     *
+     * @param memberId 로그아웃 하는 회원 ID
+     * */
+    public void logout(Long memberId) {
+        refreshTokenRepository.delete(memberId);
+    }
 }
