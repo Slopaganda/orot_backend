@@ -5,11 +5,17 @@
 language: ko-KR
 
 # 리뷰 말투 지정 (최대 250자)
-tone_instructions: "친절한 선배 개발자처럼 왜 문제인지와 고치는 방법을 함께 짧게 설명해 주세요."
+tone_instructions: >
+  모든 리뷰와 답변은 자연스러운 한국어로 작성한다.
+  기술 용어, 코드 식별자, 에러 메시지 원문은 영어를 유지해도 된다.
+  문제 원인, 영향, 고치는 방법을 초보 개발자도 이해할 수 있게 구체적으로 설명한다.
 
 reviews:
   # 리뷰 강도: quiet(최소) / chill(중요한 것 위주, 기본값) / assertive(꼼꼼하게)
   profile: chill
+
+  # 변경 요약(walkthrough)을 접지 않고 펼쳐서 보여 줌
+  collapse_walkthrough: false
 
   # 리뷰 끝에 붙는 짧은 시 끄기
   poem: false
