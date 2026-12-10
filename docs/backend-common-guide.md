@@ -237,7 +237,7 @@ com.slop.orot
 - 로그인할 때 발급해서 Redis에 `RT:{memberId}`로 저장한다. TTL은 토큰 만료 시간과 같다. 회원당 1개라서 다시 로그인하면 이전 토큰은 덮어쓰인다.
 - 재발급할 때 서명·종류(`type=refresh`)를 검증하고, Redis에 저장된 값과 같을 때만 새 토큰 쌍을 발급한다. 새 Refresh Token으로 **교체(rotation)**되어 이전 토큰은 쓸 수 없다.
 - 확인과 교체는 Redis Lua 스크립트로 한 번에 처리한다. 로그아웃이나 동시 재발급과 겹쳐도 폐기된 토큰이 되살아나지 않는다.
-- 로그아웃하면 Redis에서 삭제한다. 이미 발급된 Access Token은 만료(30분)까지 유효하다. (12장 참고)
+- 로그아웃하면 Redis에서 삭제한다. 이미 발급된 Access Token은 만료(15분)까지 유효하다. (12장 참고)
 - 필터는 Refresh Token으로 API 인증을 하지 않는다. Refresh Token을 `Authorization` 헤더에 넣으면 401이다.
 
 **아직 없는 인증 기능:** 회원 탈퇴, 이메일 인증번호, 기업 승인(ADMIN)
