@@ -61,4 +61,27 @@ public class PracticeSubmission {
         this.content = content;
         this.status = PracticeSubmissionStatus.EVALUATING;
     }
+
+    // 채점 결과를 기록한다. 통과 여부는 총점이 문제의 통과 기준 점수 이상인지로 정한다
+    public void completeEvaluation(int totalScore, String summary, LocalDateTime evaluatedAt) {
+        validateNotDone();
+        this.totalScore = totalScore;
+        this.summary = summary;
+        this.passed = totalScore >= practiceProblem.getPassScore();
+        this.evaluatedAt = evaluatedAt;
+        this.status = PracticeSubmissionStatus.DONE;
+    }
+
+    // 채점 실패로 기록한다. 답안은 그대로 두어 다시 채점할 수 있다
+    public void failEvaluation() {
+        validateNotDone();
+        this.status = PracticeSubmissionStatus.FAILED;
+    }
+
+    // 실패한 풀이는 다시 채점할 수 있지만, 끝난 채점 결과는 덮어쓰지 않는다
+    private void validateNotDone() {
+        if (this.status == PracticeSubmissionStatus.DONE) {
+            throw new IllegalStateException("이미 채점이 끝난 풀이입니다.");
+        }
+    }
 }
