@@ -11,9 +11,12 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Component
 public class PracticeScoreCalculator {
+
+    private static final Pattern DIGIT_GROUPING_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?!\\d))");
 
     /**
      * 평가 항목 하나의 채점 결과 계산
@@ -130,8 +133,8 @@ public class PracticeScoreCalculator {
             return false;
         }
 
-        String value = normalize(expectedValue);
-        String text = normalize(content);
+        String value = removeDigitGrouping(normalize(expectedValue));
+        String text = removeDigitGrouping(normalize(content));
 
         int start = text.indexOf(value);
         while (start >= 0) {
@@ -163,6 +166,11 @@ public class PracticeScoreCalculator {
 
     private boolean isNumberSeparatorAt(String text, int index) {
         return index >= 0 && index < text.length() && (text.charAt(index) == ',' || text.charAt(index) == '.');
+    }
+
+    // 자릿수 쉼표는 있어도 없어도 같은 값으로 본다(1,180과 1180).
+    private String removeDigitGrouping(String text) {
+        return DIGIT_GROUPING_COMMA.matcher(text).replaceAll("");
     }
 
     // LLM이 인용을 옮기면서 줄바꿈과 띄어쓰기 개수를 바꾸는 경우가 있어 공백은 하나로 맞춰 비교한다.
