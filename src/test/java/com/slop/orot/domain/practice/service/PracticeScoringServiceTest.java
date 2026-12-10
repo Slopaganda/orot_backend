@@ -131,7 +131,7 @@ class PracticeScoringServiceTest {
     @Test
     @DisplayName("총평이 없으면 채점하지 않는다")
     void score_blankSummary_throws() {
-        given(practiceSubmissionRepository.findById(SUBMISSION_ID)).willReturn(Optional.of(submission));
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.of(submission));
 
         assertThatThrownBy(() -> practiceScoringService.score(SUBMISSION_ID, judgments(true, true, true), " "))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -169,7 +169,7 @@ class PracticeScoringServiceTest {
     @Test
     @DisplayName("없는 풀이는 채점하지 않는다")
     void score_missingSubmission_throws() {
-        given(practiceSubmissionRepository.findById(SUBMISSION_ID)).willReturn(Optional.empty());
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> practiceScoringService.score(SUBMISSION_ID, judgments(true, true, true), "총평"))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -195,7 +195,7 @@ class PracticeScoringServiceTest {
         ReflectionTestUtils.setField(find, "practiceCriteriaId", FIND_ID);
         ReflectionTestUtils.setField(judge, "practiceCriteriaId", JUDGE_ID);
 
-        given(practiceSubmissionRepository.findById(SUBMISSION_ID)).willReturn(Optional.of(submission));
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.of(submission));
         given(practiceCriteriaRepository.findByPracticeProblemOrderByPracticeCriteriaIdAsc(problem))
                 .willReturn(List.of(find, judge));
     }

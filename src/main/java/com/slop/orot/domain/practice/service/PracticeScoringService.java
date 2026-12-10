@@ -32,6 +32,7 @@ public class PracticeScoringService {
      * 연습 풀이의 채점 결과를 계산해 저장한다.
      * LLM의 판정을 받아 항목별 점수와 총점, 통과 여부를 코드로 계산한다.
      * 항목별 채점 결과와 풀이의 채점 결과는 한 트랜잭션으로 저장한다.
+     * 풀이를 잠그고 시작하므로 같은 풀이의 실패 기록과 겹쳐도 한쪽씩 차례로 처리된다.
      *
      * @param practiceSubmissionId 채점할 풀이 ID
      * @param practiceJudgments 평가 항목마다 하나씩 있는 LLM의 판정
@@ -43,8 +44,8 @@ public class PracticeScoringService {
     @Transactional
     public void score(Long practiceSubmissionId, List<PracticeJudgment> practiceJudgments, String summary) {
 
-        // 1. 채점할 풀이 찾기
-        PracticeSubmission practiceSubmission = practiceSubmissionRepository.findById(practiceSubmissionId)
+        // 1. 채점할 풀이를 잠그고 찾기
+        PracticeSubmission practiceSubmission = practiceSubmissionRepository.findByIdForUpdate(practiceSubmissionId)
                 .orElseThrow(() -> new IllegalArgumentException("채점할 풀이를 찾을 수 없습니다."));
 
         if (summary == null || summary.isBlank()) {
@@ -85,6 +86,7 @@ public class PracticeScoringService {
     /**
      * 연습 풀이를 채점 실패로 기록한다.
      * 답안은 그대로 남으므로 나중에 같은 답안을 다시 채점할 수 있다.
+     * 풀이를 잠그고 최신 상태를 확인하므로, 그사이 채점이 끝난 풀이를 실패로 덮어쓰지 않는다.
      *
      * @param practiceSubmissionId 채점에 실패한 풀이 ID
      * @throws IllegalArgumentException 풀이가 없을 때
@@ -93,7 +95,7 @@ public class PracticeScoringService {
      */
     @Transactional
     public void fail(Long practiceSubmissionId) {
-        PracticeSubmission practiceSubmission = practiceSubmissionRepository.findById(practiceSubmissionId)
+        PracticeSubmission practiceSubmission = practiceSubmissionRepository.findByIdForUpdate(practiceSubmissionId)
                 .orElseThrow(() -> new IllegalArgumentException("채점할 풀이를 찾을 수 없습니다."));
 
         practiceSubmission.failEvaluation();
