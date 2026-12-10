@@ -175,6 +175,34 @@ class PracticeScoreCalculatorTest {
     }
 
     @Test
+    @DisplayName("FIND 항목은 정답 값이 더 긴 숫자의 일부로만 들어 있으면 NONE이다")
+    void find_valueInsideLongerNumber_isNone() {
+        assertThat(findVerdict("3200ms", "평균 응답은 13200ms다.")).isEqualTo(Verdict.NONE);
+        assertThat(findVerdict("320", "평균 응답은 3200ms다.")).isEqualTo(Verdict.NONE);
+        assertThat(findVerdict("200", "평균 응답은 3,200ms다.")).isEqualTo(Verdict.NONE);
+        assertThat(findVerdict("5", "지연은 0.5초다.")).isEqualTo(Verdict.NONE);
+        assertThat(findVerdict("3", "지연은 3.5초다.")).isEqualTo(Verdict.NONE);
+    }
+
+    @Test
+    @DisplayName("FIND 항목은 정답 값 앞뒤가 숫자가 아니면 MET이다")
+    void find_valueNotInsideLongerNumber_isMet() {
+        assertThat(findVerdict("3200ms", "평균 응답은 3200ms다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("3200", "3200")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("3200", "평균(3200)이다. 다음은 5000이다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("3200", "값은 3200, 5000 두 개다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("3200", "값은 3200.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("3,200", "평균 응답은 3,200ms다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("user_id", "orders의 user_id2가 아니라 user_id다.")).isEqualTo(Verdict.MET);
+    }
+
+    @Test
+    @DisplayName("FIND 항목은 더 긴 숫자와 정답 값이 함께 있으면 MET이다")
+    void find_valueAlsoAppearsAlone_isMet() {
+        assertThat(findVerdict("3200ms", "처음에는 13200ms였고 지금은 3200ms다.")).isEqualTo(Verdict.MET);
+    }
+
+    @Test
     @DisplayName("판정 근거가 없으면 계산하지 않는다")
     void blankReason_throws() {
         assertThatThrownBy(() -> practiceScoreCalculator.calculate(submission, findCriteria(20, "3200ms"),
@@ -200,6 +228,16 @@ class PracticeScoreCalculatorTest {
                 .expectedValue(expectedValue)
                 .maxScore(maxScore)
                 .build();
+    }
+
+    private Verdict findVerdict(String expectedValue, String content) {
+        PracticeSubmission practiceSubmission = PracticeSubmission.builder()
+                .practiceProblem(problem)
+                .content(content)
+                .build();
+
+        return practiceScoreCalculator.calculate(practiceSubmission, findCriteria(20, expectedValue),
+                new PracticeJudgment(1L, true, null, "값을 찾았다")).getVerdict();
     }
 
     private static PracticeJudgment judgment(ConditionCheck... checks) {

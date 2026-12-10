@@ -42,7 +42,7 @@ public class PracticeScoreCalculator {
                                         PracticeJudgment practiceJudgment) {
         // 답안에 정답 값이 없으면 LLM이 찾았다고 해도 인정하지 않는다.
         boolean found = practiceJudgment.met()
-                && isQuoted(practiceCriteria.getExpectedValue(), practiceSubmission.getContent());
+                && containsValue(practiceCriteria.getExpectedValue(), practiceSubmission.getContent());
 
         return PracticeScore.builder()
                 .practiceSubmission(practiceSubmission)
@@ -122,6 +122,47 @@ public class PracticeScoreCalculator {
         }
 
         return normalize(content).contains(normalize(quote));
+    }
+
+    // 정답 값이 더 긴 숫자의 일부로만 들어 있으면(3200ms를 찾는데 13200ms, 200을 찾는데 3,200) 정답으로 보지 않는다.
+    private boolean containsValue(String expectedValue, String content) {
+        if (expectedValue == null || expectedValue.isBlank()) {
+            return false;
+        }
+
+        String value = normalize(expectedValue);
+        String text = normalize(content);
+
+        int start = text.indexOf(value);
+        while (start >= 0) {
+            if (!isPartOfLongerNumber(text, start, start + value.length())) {
+                return true;
+            }
+            start = text.indexOf(value, start + 1);
+        }
+
+        return false;
+    }
+
+    // 찾은 자리의 숫자가 앞이나 뒤로 더 이어지는지 본다. 자릿수 구분 쉼표와 소수점도 이어진 것으로 본다.
+    private boolean isPartOfLongerNumber(String text, int start, int end) {
+        boolean continuesBefore = Character.isDigit(text.charAt(start))
+                && (isDigitAt(text, start - 1)
+                || (isNumberSeparatorAt(text, start - 1) && isDigitAt(text, start - 2)));
+
+        boolean continuesAfter = Character.isDigit(text.charAt(end - 1))
+                && (isDigitAt(text, end)
+                || (isNumberSeparatorAt(text, end) && isDigitAt(text, end + 1)));
+
+        return continuesBefore || continuesAfter;
+    }
+
+    private boolean isDigitAt(String text, int index) {
+        return index >= 0 && index < text.length() && Character.isDigit(text.charAt(index));
+    }
+
+    private boolean isNumberSeparatorAt(String text, int index) {
+        return index >= 0 && index < text.length() && (text.charAt(index) == ',' || text.charAt(index) == '.');
     }
 
     // LLM이 인용을 옮기면서 줄바꿈과 띄어쓰기 개수를 바꾸는 경우가 있어 공백은 하나로 맞춰 비교한다.
