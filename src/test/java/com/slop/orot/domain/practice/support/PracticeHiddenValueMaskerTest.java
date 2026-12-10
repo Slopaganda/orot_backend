@@ -1,0 +1,95 @@
+package com.slop.orot.domain.practice.support;
+
+import com.slop.orot.domain.practice.dto.PracticeJudgment;
+import com.slop.orot.domain.practice.entity.ConditionCheck;
+import com.slop.orot.domain.practice.entity.CriteriaType;
+import com.slop.orot.domain.practice.entity.PracticeCriteria;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+
+import static com.slop.orot.domain.practice.support.PracticeHiddenValueMasker.MASK;
+import static org.assertj.core.api.Assertions.assertThat;
+
+class PracticeHiddenValueMaskerTest {
+
+    private final PracticeHiddenValueMasker masker = new PracticeHiddenValueMasker();
+
+    @Test
+    @DisplayName("답안에 없는 정답 값은 판정 근거, 조건별 인용, 총평에서 가린다")
+    void masksValueMissingFromAnswer() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "3020"), judge(2L));
+        String content = "인덱스가 없어서 느리다.";
+
+        List<PracticeJudgment> masked = masker.maskJudgments(List.of(
+                new PracticeJudgment(1L, false, null, "3020이라는 수치를 답안이 언급하지 않았어요."),
+                new PracticeJudgment(2L, false, List.of(new ConditionCheck(1, false, List.of("3020ms"))), "근거 없음")),
+                criteria, content);
+
+        assertThat(masked.get(0).reason()).isEqualTo(MASK + "이라는 수치를 답안이 언급하지 않았어요.");
+        assertThat(masked.get(1).checks().get(0).evidence()).containsExactly(MASK + "ms");
+        assertThat(masked.get(1).reason()).isEqualTo("근거 없음");
+        assertThat(masker.maskSummary("정답은 3,020이에요.", criteria, content)).isEqualTo("정답은 " + MASK + "이에요.");
+    }
+
+    @Test
+    @DisplayName("참여자가 답안에 적은 값은 가리지 않는다")
+    void keepsValueWrittenInAnswer() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "3020"));
+        List<PracticeJudgment> judgments = List.of(new PracticeJudgment(1L, true, null, "3020을 찾았어요."));
+
+        assertThat(masker.maskJudgments(judgments, criteria, "가장 느린 구간은 3020ms다.")).isEqualTo(judgments);
+        assertThat(masker.maskSummary("3020을 찾았어요.", criteria, "3020ms")).isEqualTo("3020을 찾았어요.");
+    }
+
+    @Test
+    @DisplayName("답안에 정답 값이 더 긴 숫자의 일부로만 있으면 아는 값으로 보지 않는다")
+    void longerNumberInAnswerIsNotTheValue() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "3020"));
+
+        assertThat(masker.maskSummary("정답은 3020이다", criteria, "13020ms가 걸린다"))
+                .isEqualTo("정답은 " + MASK + "이다");
+    }
+
+    @Test
+    @DisplayName("더 긴 숫자의 일부는 가리지 않는다")
+    void doesNotMaskPartOfLongerNumber() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "20"));
+
+        assertThat(masker.maskSummary("2026년 기준 120ms, 정답은 20", criteria, "답안"))
+                .isEqualTo("2026년 기준 120ms, 정답은 " + MASK);
+    }
+
+    @Test
+    @DisplayName("단위가 붙은 값은 띄어쓰기, 대소문자, 단위를 뗀 숫자도 가린다")
+    void masksUnitVariants() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "3200ms"));
+
+        assertThat(masker.maskSummary("3200 MS, 3200ms, 3,200", criteria, "답안"))
+                .isEqualTo(MASK + ", " + MASK + ", " + MASK);
+    }
+
+    @Test
+    @DisplayName("판단 항목만 있으면 판정을 그대로 돌려준다")
+    void noFindCriteria_returnsAsIs() {
+        List<PracticeJudgment> judgments = List.of(new PracticeJudgment(2L, false, List.of(), "근거"));
+
+        assertThat(masker.maskJudgments(judgments, List.of(judge(2L)), "답안")).isSameAs(judgments);
+    }
+
+    private static PracticeCriteria find(Long id, String expectedValue) {
+        PracticeCriteria criteria = PracticeCriteria.builder()
+                .itemType(CriteriaType.FIND).item("값을 찾는다").expectedValue(expectedValue).maxScore(40).build();
+        ReflectionTestUtils.setField(criteria, "practiceCriteriaId", id);
+        return criteria;
+    }
+
+    private static PracticeCriteria judge(Long id) {
+        PracticeCriteria criteria = PracticeCriteria.builder()
+                .itemType(CriteriaType.JUDGE).item("판단한다").conditions(List.of("조건")).maxScore(60).build();
+        ReflectionTestUtils.setField(criteria, "practiceCriteriaId", id);
+        return criteria;
+    }
+}

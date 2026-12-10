@@ -7,6 +7,7 @@ import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
+import com.slop.orot.domain.practice.support.PracticeHiddenValueMasker;
 import com.slop.orot.domain.practice.support.PracticeScoreCalculator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,10 +28,12 @@ public class PracticeScoringService {
     private final PracticeCriteriaRepository practiceCriteriaRepository;
     private final PracticeScoreRepository practiceScoreRepository;
     private final PracticeScoreCalculator practiceScoreCalculator;
+    private final PracticeHiddenValueMasker practiceHiddenValueMasker;
 
     /**
      * 연습 풀이의 채점 결과를 계산해 저장한다.
      * LLM의 판정을 받아 항목별 점수와 총점, 통과 여부를 코드로 계산한다.
+     * 판정 근거·조건별 인용·총평에서 참여자가 적지 않은 찾기 항목의 정답 값은 가리고 저장한다.
      * 항목별 채점 결과와 풀이의 채점 결과는 한 트랜잭션으로 저장한다.
      * 풀이를 잠그고 시작하므로 같은 풀이의 실패 기록과 겹쳐도 한쪽씩 차례로 처리된다.
      *
@@ -65,20 +68,30 @@ public class PracticeScoringService {
             throw new IllegalArgumentException("판정이 평가 항목과 맞지 않습니다.");
         }
 
+        // 참여자에게 보이는 글에 비공개 정답 값이 새지 않게 가린다.
+        String content = practiceSubmission.getContent();
+        Map<Long, PracticeJudgment> maskedJudgmentByCriteriaId = practiceHiddenValueMasker
+                .maskJudgments(practiceCriteriaList.stream()
+                        .map(practiceCriteria -> judgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()))
+                        .toList(), practiceCriteriaList, content)
+                .stream()
+                .collect(Collectors.toMap(PracticeJudgment::practiceCriteriaId, Function.identity()));
+        String maskedSummary = practiceHiddenValueMasker.maskSummary(summary, practiceCriteriaList, content);
+
         // 3. 항목별 점수 계산
         List<PracticeScore> practiceScores = new ArrayList<>();
         int totalScore = 0;
 
         for (PracticeCriteria practiceCriteria : practiceCriteriaList) {
             PracticeScore practiceScore = practiceScoreCalculator.calculate(
-                    practiceSubmission, practiceCriteria, judgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()));
+                    practiceSubmission, practiceCriteria, maskedJudgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()));
 
             practiceScores.add(practiceScore);
             totalScore += practiceScore.getScore();
         }
 
         // 4. 총점과 통과 여부를 풀이에 기록하고 항목별 결과 저장
-        practiceSubmission.completeEvaluation(totalScore, summary, LocalDateTime.now());
+        practiceSubmission.completeEvaluation(totalScore, maskedSummary, LocalDateTime.now());
 
         practiceScoreRepository.saveAll(practiceScores);
     }

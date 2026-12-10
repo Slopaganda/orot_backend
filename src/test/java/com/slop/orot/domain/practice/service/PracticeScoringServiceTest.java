@@ -12,6 +12,7 @@ import com.slop.orot.domain.practice.entity.Verdict;
 import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
+import com.slop.orot.domain.practice.support.PracticeHiddenValueMasker;
 import com.slop.orot.domain.practice.support.PracticeScoreCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -61,7 +62,8 @@ class PracticeScoringServiceTest {
     @BeforeEach
     void setUp() {
         practiceScoringService = new PracticeScoringService(practiceSubmissionRepository,
-                practiceCriteriaRepository, practiceScoreRepository, new PracticeScoreCalculator());
+                practiceCriteriaRepository, practiceScoreRepository, new PracticeScoreCalculator(),
+                new PracticeHiddenValueMasker());
 
         problem = PracticeProblem.builder().passScore(70).build();
         submission = PracticeSubmission.builder().practiceProblem(problem).content(CONTENT).build();
@@ -88,6 +90,25 @@ class PracticeScoringServiceTest {
         assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getScore).containsExactly(40, 30);
         assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getVerdict)
                 .containsExactly(Verdict.MET, Verdict.PARTIAL);
+    }
+
+    @Test
+    @DisplayName("답안에 없는 정답 값은 판정 근거와 총평에 가려서 저장한다")
+    void score_masksHiddenValue() {
+        submission = PracticeSubmission.builder().practiceProblem(problem).content("user_id에 인덱스를 추가한다.").build();
+        givenSubmissionAndCriteria();
+
+        practiceScoringService.score(SUBMISSION_ID, List.of(
+                new PracticeJudgment(FIND_ID, false, null, "3200ms를 찾지 못했다"),
+                new PracticeJudgment(JUDGE_ID, false, List.of(
+                        new ConditionCheck(1, true, List.of("user_id에 인덱스를 추가한다")),
+                        new ConditionCheck(2, false, List.of())), "해결 방법만 적었다")), "평균 3200 ms를 놓쳤다");
+
+        assertThat(submission.getSummary()).isEqualTo("평균 [비공개 값]를 놓쳤다");
+        verify(practiceScoreRepository).saveAll(scoresCaptor.capture());
+        assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getReason)
+                .containsExactly("[비공개 값]를 찾지 못했다", "해결 방법만 적었다");
+        assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getScore).containsExactly(0, 30);
     }
 
     @Test
