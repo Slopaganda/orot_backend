@@ -16,7 +16,15 @@ public enum ErrorCode {
     INACTIVE_MEMBER(HttpStatus.FORBIDDEN, "탈퇴했거나 비활성화된 계정입니다."),
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
-    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 Refresh Token입니다.");
+    INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 Refresh Token입니다."),
+
+    COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업 정보를 찾을 수 없습니다."),
+    PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 문제를 찾을 수 없습니다."),
+    COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 문제를 출제할 수 있습니다."),
+    PROBLEM_NOT_EDITABLE(HttpStatus.CONFLICT, "임시 저장 상태의 문제만 수정할 수 있습니다."),
+    FIELD_NOT_FOUND(HttpStatus.BAD_REQUEST, "존재하지 않는 분야입니다."),
+    PROBLEM_INCOMPLETE(HttpStatus.BAD_REQUEST, "게시하려면 문제 상황, 요구사항, 평가 기준, 마감일, 분야, 태그를 모두 입력해야 합니다."),
+    INVALID_DEADLINE(HttpStatus.BAD_REQUEST, "마감일은 현재 시각으로부터 1일 이후여야 합니다.");
 
     private final HttpStatus status;
     private final String message;

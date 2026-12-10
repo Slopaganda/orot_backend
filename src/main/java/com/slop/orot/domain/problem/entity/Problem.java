@@ -78,4 +78,25 @@ public class Problem {
         this.timeLimitMinutes = timeLimitMinutes;
         this.status = ProblemStatus.DRAFT;
     }
+
+    // 임시 저장 중인 문제의 내용과 태그를 통째로 바꾼다. 상태와 게시 시각은 바꾸지 않는다.
+    public void update(String title, String situation, String requirement, String criteria,
+                       LocalDateTime deadlineAt, Integer timeLimitMinutes, Set<String> tags) {
+        this.title = title;
+        this.situation = situation;
+        this.requirement = requirement;
+        this.criteria = criteria;
+        this.deadlineAt = deadlineAt;
+        this.timeLimitMinutes = timeLimitMinutes;
+
+        // 컬렉션 객체는 그대로 두고 내용만 교체
+        this.tags.clear();
+        this.tags.addAll(tags);
+    }
+
+    // 문제를 게시한다. 모집 중(OPEN) 상태로 바꾸고 게시 시각을 기록한다.
+    public void publish() {
+        this.status = ProblemStatus.OPEN;
+        this.publishedAt = LocalDateTime.now();
+    }
 }
