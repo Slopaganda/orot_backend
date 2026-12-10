@@ -2,6 +2,7 @@ package com.slop.orot.domain.practice.service;
 
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateResponse;
+import com.slop.orot.domain.practice.entity.Difficulty;
 import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
@@ -53,7 +54,7 @@ class PracticeSubmissionServiceTest {
     @DisplayName("제출하면 평가 중 상태로 저장하고 ID를 돌려준다")
     void submit_savesAsEvaluating() {
         User user = User.builder().nickname("범수").build();
-        PracticeProblem problem = PracticeProblem.builder().build();
+        PracticeProblem problem = problemOf(Difficulty.BEGINNER);
         given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(user));
         given(practiceProblemRepository.findPublishedById(PROBLEM_ID)).willReturn(Optional.of(problem));
         given(practiceSubmissionRepository.save(any(PracticeSubmission.class))).willAnswer(invocation -> {
@@ -102,6 +103,46 @@ class PracticeSubmissionServiceTest {
     }
 
     @Test
+    @DisplayName("답안이 난이도의 최대 글자 수와 같으면 저장한다")
+    void submit_atMaxLength_saves() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID))
+                .willReturn(Optional.of(User.builder().nickname("범수").build()));
+        given(practiceProblemRepository.findPublishedById(PROBLEM_ID))
+                .willReturn(Optional.of(problemOf(Difficulty.BEGINNER)));
+
+        practiceSubmissionService.submit(MEMBER_ID, PROBLEM_ID, requestOf("가".repeat(3000)));
+
+        verify(practiceSubmissionRepository).save(any(PracticeSubmission.class));
+    }
+
+    @Test
+    @DisplayName("답안이 난이도의 최대 글자 수를 넘으면 PRACTICE_ANSWER_TOO_LONG이고 저장하지 않는다")
+    void submit_overMaxLength_throwsTooLong() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID))
+                .willReturn(Optional.of(User.builder().nickname("범수").build()));
+        given(practiceProblemRepository.findPublishedById(PROBLEM_ID))
+                .willReturn(Optional.of(problemOf(Difficulty.BEGINNER)));
+
+        assertThatThrownBy(() -> practiceSubmissionService.submit(MEMBER_ID, PROBLEM_ID, requestOf("가".repeat(3001))))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_ANSWER_TOO_LONG);
+        verify(practiceSubmissionRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("같은 길이의 답안도 난이도가 높으면 받는다")
+    void submit_longerLimitForHarderProblem() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID))
+                .willReturn(Optional.of(User.builder().nickname("범수").build()));
+        given(practiceProblemRepository.findPublishedById(PROBLEM_ID))
+                .willReturn(Optional.of(problemOf(Difficulty.ADVANCED)));
+
+        practiceSubmissionService.submit(MEMBER_ID, PROBLEM_ID, requestOf("가".repeat(8000)));
+
+        verify(practiceSubmissionRepository).save(any(PracticeSubmission.class));
+    }
+
+    @Test
     @DisplayName("비었거나 공백뿐인 답안은 검증에서 걸린다")
     void blankContent_failsValidation() {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
@@ -110,6 +151,10 @@ class PracticeSubmissionServiceTest {
         assertThat(validator.validate(requestOf(""))).hasSize(1);
         assertThat(validator.validate(requestOf("  \n\t "))).hasSize(1);
         assertThat(validator.validate(requestOf("답안"))).isEmpty();
+    }
+
+    private static PracticeProblem problemOf(Difficulty difficulty) {
+        return PracticeProblem.builder().difficulty(difficulty).build();
     }
 
     private static PracticeSubmissionCreateRequest requestOf(String content) {

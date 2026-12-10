@@ -14,5 +14,6 @@ public record PracticeProblemResponse (
         Difficulty difficulty,
         Integer estimatedMinutes,
         Integer passScore,
+        Integer maxAnswerLength,
         List<PracticeCriteriaResponse> criteria
         ) { }

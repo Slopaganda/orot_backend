@@ -114,6 +114,7 @@ public class PracticeProblemService {
                 practiceProblem.getDifficulty(),
                 practiceProblem.getEstimatedMinutes(),
                 practiceProblem.getPassScore(),
+                practiceProblem.getDifficulty().getMaxAnswerLength(),
                 criteria);
     }
 }
