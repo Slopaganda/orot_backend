@@ -2,7 +2,7 @@ package com.slop.orot.domain.auth.service;
 
 import com.slop.orot.domain.auth.dto.CompanySignupRequest;
 import com.slop.orot.domain.auth.dto.LoginRequest;
-import com.slop.orot.domain.auth.dto.LoginResponse;
+import com.slop.orot.domain.auth.dto.TokenResult;
 import com.slop.orot.domain.auth.dto.UserSignupRequest;
 import com.slop.orot.domain.auth.repository.RefreshTokenRepository;
 import com.slop.orot.domain.company.entity.Company;
@@ -118,7 +118,7 @@ public class AuthService {
      *
      */
     @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest loginRequest) {
+    public TokenResult login(LoginRequest loginRequest) {
         Member member = memberRepository.findByEmail(loginRequest.email())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
 
@@ -136,7 +136,7 @@ public class AuthService {
 
         refreshTokenRepository.save(member.getMemberId(), refreshToken);
 
-        return new LoginResponse(accessToken, refreshToken);
+        return new TokenResult(accessToken, refreshToken, member.getRole());
     }
 
     /**
@@ -144,13 +144,13 @@ public class AuthService {
      * Refresh Token이 유효하고 Redis에 저장된 값과 같을때만 새 토큰을 발급
      * 새 Refresh Token으로 교체(rotation)해서 이전 토큰은 더 쓸 수 없게 함
      *
-     * @param refreshToken 클라이언트가 가진 Refresh Token
-     * @return 새로 발급된 Access Token과 Refresh Token이 담긴 응답
+     * @param refreshToken 쿠키에서 꺼낸 Refresh Token (쿠키가 없으면 null)
+     * @return 새로 발급된 Access Token, Refresh Token과 회원 역할
      * @throws BusinessException 토큰이 유효하지 않거나 저장된 값과 다르거나, 비활성화 된 계정일 때
      *
      */
     @Transactional(readOnly = true)
-    public LoginResponse reissue(String refreshToken) {
+    public TokenResult reissue(String refreshToken) {
 
         // 1. Refresh Token이 진짜인지 검증
         if (!jwtProvider.validateToken(refreshToken) || !jwtProvider.isRefreshToken(refreshToken)) {
@@ -184,7 +184,7 @@ public class AuthService {
         if (!refreshTokenRepository.rotate(memberId, refreshToken, newRefreshToken)) {
             throw new BusinessException(ErrorCode.INVALID_REFRESH_TOKEN);
         }
-        return new LoginResponse(newAccessToken, newRefreshToken);
+        return new TokenResult(newAccessToken, newRefreshToken, member.getRole());
     }
 
     /**
