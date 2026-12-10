@@ -21,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -81,8 +80,8 @@ public class ProblemService {
         Company company = problemRepository.findCompanyByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
-        // 수정할 문제 조회
-        Problem problem = problemRepository.findById(problemId)
+        // 수정할 문제를 잠그고 조회. 게시와 겹치면 먼저 온 요청이 끝난 뒤의 최신 상태를 읽는다.
+        Problem problem = problemRepository.findByIdForUpdate(problemId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
 
         // 본인 기업의 문제만 수정 가능
@@ -128,7 +127,7 @@ public class ProblemService {
      * @param request   수정 요청과 같은 값(제목, 상황, 요구사항, 평가 기준, 마감일, 제한 시간, 태그, 분야 이름)
      * @return 게시된 문제의 ID와 게시 시각
      * @throws BusinessException 수정 단계에서 실패할 때(기업·문제·분야 없음, 남의 문제, 임시 저장 상태 아님),
-     *                           승인되지 않은 기업일 때, 필수 항목이 비어 있을 때, 마감일이 1일 이후가 아닐 때
+     *                           승인되지 않은 기업일 때, 필수 항목이 비어 있을 때
      */
     @Transactional
     public ProblemPublishResponse publishProblem(Long memberId, Long problemId, ProblemUpdateRequest request) {
@@ -151,11 +150,6 @@ public class ProblemService {
                 || !problemFieldRepository.existsByProblem(problem)
                 || problem.getTags().isEmpty()) {
             throw new BusinessException(ErrorCode.PROBLEM_INCOMPLETE);
-        }
-
-        // 게시 시점에도 마감일이 현재로부터 1일 이상 남아 있어야 한다
-        if (problem.getDeadlineAt().isBefore(LocalDateTime.now().plusDays(1))) {
-            throw new BusinessException(ErrorCode.INVALID_DEADLINE);
         }
 
         // 모집 중(OPEN)으로 바꾸고 게시 시각을 기록한다
