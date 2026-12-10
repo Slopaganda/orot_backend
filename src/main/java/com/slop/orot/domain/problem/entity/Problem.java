@@ -92,6 +92,10 @@ public class Problem {
         // 컬렉션 객체는 그대로 두고 내용만 교체
         this.tags.clear();
         this.tags.addAll(tags);
+
+        // ProblemField만 바뀌면 이 엔티티는 변경이 없어 UPDATE가 나가지 않는다.
+        // 수정 시각을 직접 바꿔 항상 UPDATE가 나가게 한다.
+        this.updatedAt = LocalDateTime.now();
     }
 
     // 문제를 게시한다. 모집 중(OPEN) 상태로 바꾸고 게시 시각을 기록한다.

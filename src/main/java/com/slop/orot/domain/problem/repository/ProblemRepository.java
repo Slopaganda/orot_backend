@@ -16,8 +16,8 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     @Query("select c from Company c where c.member.memberId = :memberId")
     Optional<Company> findCompanyByMemberId(@Param("memberId") Long memberId);
 
-    // 문제 행에 쓰기 잠금을 걸어, 트랜잭션이 끝날 때까지 다른 수정·게시는 기다린다.
+    // 본인 기업의 문제 행에만 쓰기 잠금을 걸어, 트랜잭션이 끝날 때까지 다른 수정·게시는 기다린다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Problem p where p.problemId = :problemId")
-    Optional<Problem> findByIdForUpdate(@Param("problemId") Long problemId);
+    @Query("select p from Problem p where p.problemId = :problemId and p.company.companyId = :companyId")
+    Optional<Problem> findByIdForUpdate(@Param("problemId") Long problemId, @Param("companyId") Long companyId);
 }

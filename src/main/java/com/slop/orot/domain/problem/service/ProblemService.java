@@ -80,14 +80,12 @@ public class ProblemService {
         Company company = problemRepository.findCompanyByMemberId(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
-        // 수정할 문제를 잠그고 조회. 게시와 겹치면 먼저 온 요청이 끝난 뒤의 최신 상태를 읽는다.
-        Problem problem = problemRepository.findByIdForUpdate(problemId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
-
-        // 본인 기업의 문제만 수정 가능
-        if (!problem.getCompany().getCompanyId().equals(company.getCompanyId())) {
-            throw new BusinessException(ErrorCode.ACCESS_DENIED);
-        }
+        // 본인 기업의 문제만 잠그고 조회. 게시와 겹치면 먼저 온 요청이 끝난 뒤의 최신 상태를 읽는다.
+        // 못 찾으면 잠금 없이 존재 여부를 확인해, 남의 문제(403)와 없는 문제(404)를 구분한다.
+        Problem problem = problemRepository.findByIdForUpdate(problemId, company.getCompanyId())
+                .orElseThrow(() -> new BusinessException(problemRepository.existsById(problemId)
+                        ? ErrorCode.ACCESS_DENIED
+                        : ErrorCode.PROBLEM_NOT_FOUND));
 
         // 임시 저장(DRAFT) 상태일 때만 수정 가능
         if (problem.getStatus() != ProblemStatus.DRAFT) {
