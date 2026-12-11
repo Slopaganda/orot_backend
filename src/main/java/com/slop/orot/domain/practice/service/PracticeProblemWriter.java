@@ -46,7 +46,8 @@ public class PracticeProblemWriter {
                 .requirement(draft.requirement().strip())
                 .intent(intentOf(draft.clues()))
                 .formula(draft.formulas().stream().map(String::strip).collect(Collectors.joining("\n")))
-                .estimatedMinutes(draft.estimatedMinutes())
+                // 예상 시간은 난이도로 정한다. LLM이 쓴 estimated_minutes는 지시문의 값을 옮겨 적은 것이라 틀릴 수 있다.
+                .estimatedMinutes(difficulty.getEstimatedMinutes())
                 .passScore(draft.passScore())
                 .build());
 

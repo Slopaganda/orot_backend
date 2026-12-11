@@ -86,6 +86,35 @@ class PracticeGenerationResponseFormatTest {
     }
 
     @Test
+    @DisplayName("평가 항목 목록이 빠진 답변은 서버 오류 없이 읽고, 형식 검증에서 걸린다")
+    void parse_missingItemLists() {
+        String nullFindItems = """
+                {"title":"제목","background":"배경","materials":[{"title":"서버 로그","content":"로그 내용"}],"requirement":"요구",
+                 "clues":[{"quote":"인용","meaning":"의미"}],"formulas":["1 + 1 = 2"],"estimated_minutes":60,"pass_score":65,
+                 "find_items":null,"judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+
+        PracticeProblemDraft empty = format.parse("{}");
+        PracticeProblemDraft withoutFind = format.parse(nullFindItems);
+
+        assertThat(empty.criteria()).isEmpty();
+        assertThat(withoutFind.criteria()).extracting("itemType").containsExactly("JUDGE");
+        PracticeProblemDraftValidator validator = new PracticeProblemDraftValidator();
+        assertThat(validator.validate(empty)).anyMatch(problem -> problem.contains("criteria"));
+        assertThat(validator.validate(withoutFind)).anyMatch(problem -> problem.contains("FIND 항목과 JUDGE 항목"));
+    }
+
+    @Test
+    @DisplayName("FIND 정답 값이 값 하나인지 스키마와 같은 모양으로 확인한다")
+    void isSingleValue() {
+        assertThat(List.of("72,000", "14:02:05", "2024-03-11 14:20", "38.2%", "-15", "1.2.3"))
+                .allMatch(PracticeGenerationResponseFormat::isSingleValue);
+        assertThat(List.of("30초", "사파리 38.2%", "17965, 22480, 9612", "운영팀", ""))
+                .noneMatch(PracticeGenerationResponseFormat::isSingleValue);
+        assertThat(PracticeGenerationResponseFormat.isSingleValue(null)).isFalse();
+    }
+
+    @Test
     @DisplayName("같은 중요도의 항목은 같은 배점을 받는다")
     void scoresOf_sameWeightSameScore() {
         assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(2, 2, 3, 5))).containsExactly(20, 20, 25, 35);

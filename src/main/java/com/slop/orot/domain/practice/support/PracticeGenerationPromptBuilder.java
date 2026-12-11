@@ -90,7 +90,7 @@ public class PracticeGenerationPromptBuilder {
         prompt.append("[입력]\n")
                 .append("분야: ").append(fieldName).append('\n')
                 .append("난이도: ").append(label(difficulty)).append('\n')
-                .append("예상 시간: ").append(estimatedMinutes(difficulty)).append("분\n")
+                .append("예상 시간: ").append(difficulty.getEstimatedMinutes()).append("분\n")
                 .append("답안 최대 글자 수: ").append(difficulty.getMaxAnswerLength()).append("자\n");
 
         if (topic != null && !topic.isBlank()) {
@@ -109,20 +109,6 @@ public class PracticeGenerationPromptBuilder {
         }
 
         return prompt.toString();
-    }
-
-    /**
-     * 난이도별 예상 풀이 시간. 노션 출제 시험에서 쓴 값(초급 60분, 중급 90분, 고급 120분)을 따른다.
-     *
-     * @param difficulty 난이도
-     * @return 예상 풀이 시간(분)
-     * */
-    public int estimatedMinutes(Difficulty difficulty) {
-        return switch (difficulty) {
-            case BEGINNER -> 60;
-            case INTERMEDIATE -> 90;
-            case ADVANCED -> 120;
-        };
     }
 
     private String label(Difficulty difficulty) {

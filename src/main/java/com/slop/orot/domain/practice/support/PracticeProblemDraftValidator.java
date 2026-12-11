@@ -28,6 +28,9 @@ public class PracticeProblemDraftValidator {
     static final int MAX_CRITERIA = 6;
     static final int MIN_CONDITIONS = 2;
     static final int MAX_CONDITIONS = 5;
+    // 지시문 20번의 통과 기준 범위. 99점 같은 값이 그대로 저장되면 95점짜리 답안도 불합격이 된다.
+    static final int MIN_PASS_SCORE = 60;
+    static final int MAX_PASS_SCORE = 70;
 
     // qwen4가 "...(판단 항목)"처럼 자리만 채운 답을 낸 적이 있다(12월 11일 시험). 이런 값은 그대로 공개되면 안 된다.
     private static final Pattern PLACEHOLDER = Pattern.compile("\\.\\.\\.|…");
@@ -52,7 +55,9 @@ public class PracticeProblemDraftValidator {
     // "제품: 문서 요약 API. 문제: 지연"처럼 문장 대신 메모로 쓴 상황 설명
     private static final Pattern MEMO_LABEL = Pattern.compile("(?:^|[\\s.])(?:문제|제품|규모|회사)\\s?:");
     private static final Pattern BROKEN_WORD = Pattern.compile("[가-힣][a-z]{2,}");
-    private static final int MIN_SECTIONS = 2;
+    // 서버가 붙이는 머리글은 "■ 상황" 1개와 자료마다 "■ 자료 N." 1개다. 자료는 3개 이상이어야 한다(지시문 3번).
+    // 스키마도 자료 수를 정하지만 스키마를 지키지 않는 LLM 서버도 있어 여기서 한 번 더 센다.
+    private static final int MIN_SECTIONS = 4;
     // 상황과 자료 3~5개를 담으려면 이 정도는 필요하다. 너무 길면 지원자가 시간 안에 읽지 못한다.
     private static final int MIN_SITUATION_LENGTH = 400;
     private static final int MAX_SITUATION_LENGTH = 4000;
@@ -118,8 +123,8 @@ public class PracticeProblemDraftValidator {
             problems.add("estimated_minutes는 0보다 커야 합니다.");
         }
 
-        if (draft.passScore() == null || draft.passScore() < 1 || draft.passScore() > TOTAL_SCORE) {
-            problems.add("pass_score는 1에서 100 사이여야 합니다.");
+        if (draft.passScore() == null || draft.passScore() < MIN_PASS_SCORE || draft.passScore() > MAX_PASS_SCORE) {
+            problems.add("pass_score는 " + MIN_PASS_SCORE + "에서 " + MAX_PASS_SCORE + " 사이여야 합니다.");
         }
     }
 
@@ -209,6 +214,10 @@ public class PracticeProblemDraftValidator {
             problems.add(name + "(FIND)의 expected_value가 비어 있습니다.");
         } else if (expectedValue.strip().length() > MAX_EXPECTED_VALUE_LENGTH) {
             problems.add(name + "(FIND)의 expected_value가 " + MAX_EXPECTED_VALUE_LENGTH + "자를 넘습니다.");
+        } else if (!PracticeGenerationResponseFormat.isSingleValue(expectedValue.strip())) {
+            // 값 하나가 아니면 답안과 글자 그대로 대조하는 채점에서 맞는 답도 놓친다. (6회차 시험의 "사파리 38.2%", "30초")
+            problems.add(name + "(FIND)의 expected_value \"" + expectedValue.strip()
+                    + "\"에는 자료 속 숫자, 시각, 날짜, 버전 하나만 씁니다. 단위나 설명을 붙이지 않습니다.");
         } else {
             // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다. 서버가 붙인 자료 번호는 자료 내용이 아니므로 빼고 찾는다.
             String content = PracticeGenerationResponseFormat.withoutMaterialNumbers(situation);

@@ -115,6 +115,22 @@ class PracticeProblemGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("평가 항목 목록이 빠진 답변을 받으면 서버 오류 없이 다시 만든다")
+    void generate_retryOnMissingItemLists() {
+        givenField();
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
+                .willReturn("{}", json(PracticeProblemDraftFixture.valid()));
+        givenSaved(null);
+
+        PracticeProblemGenerateResponse response = service.generate(REQUEST);
+
+        assertThat(response.attempts()).isEqualTo(2);
+        ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+        verify(llmClient, times(2)).complete(anyString(), prompts.capture(), anyMap(), eq(MAX_TOKENS), any());
+        assertThat(prompts.getAllValues().get(1)).contains("버려진 이유", "criteria");
+    }
+
+    @Test
     @DisplayName("정해진 횟수 안에 형식에 맞는 답을 받지 못하면 저장하지 않고 실패한다")
     void generate_exhausted() {
         givenField();

@@ -77,6 +77,7 @@ public class PracticeGenerationResponseFormat {
     // 6회차 시험에서 "17965, 22480, 9612", "사파리 38.2%", "30초"처럼 여러 값이나 설명을 붙여 자료와 맞지 않는 일이 가장 많았다.
     // 날짜 뒤에 시각을 붙인 값("2024-03-11 14:20")만 띄어쓰기를 허용한다. "68, 41"처럼 두 값을 이어 쓰지 못하게 한다.
     private static final String VALUE_PATTERN = "^-?[0-9][0-9,.:%/-]{0,18}( [0-9]{1,2}:[0-9]{2}(:[0-9]{2})?)?$";
+    private static final Pattern SINGLE_VALUE = Pattern.compile(VALUE_PATTERN);
 
     // 문제에 남는 글은 한글, 키보드로 칠 수 있는 영문·숫자·기호, 표와 목록에 쓰는 몇 가지 기호만 쓰게 한다.
     // qwen4가 한자("明确指出", "方案的")를 섞어 써서 1회차 시험 10건 중 절반 넘게 버려졌다. LLM 서버는 이 모양 밖의 글자를 내지 못한다.
@@ -158,7 +159,8 @@ public class PracticeGenerationResponseFormat {
         List<FindItem> findItems = answer.findItems() == null ? List.of() : answer.findItems();
         List<JudgeItem> judgeItems = answer.judgeItems() == null ? List.of() : answer.judgeItems();
         // 빈 항목이 섞여 있으면 아래에서 weight()를 부를 때 서버 오류가 난다. 답변 형식 오류로 돌려 다시 만들게 한다.
-        if (findItems.contains(null) || judgeItems.contains(null)) {
+        // 목록이 아예 없으면 위에서 List.of()로 바뀌는데, List.of()는 contains(null)에서 NullPointerException을 던져서 stream으로 본다.
+        if (findItems.stream().anyMatch(Objects::isNull) || judgeItems.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("find_items와 judge_items에 빈 항목(null)을 넣지 않습니다.");
         }
         rejectSectionMark(answer);
@@ -200,6 +202,17 @@ public class PracticeGenerationResponseFormat {
             throw new IllegalArgumentException("background, materials, clues에는 " + SECTION_MARK
                     + "를 쓰지 않습니다. " + SECTION_MARK + " 머리글은 서버가 붙입니다.");
         }
+    }
+
+    /**
+     * FIND 정답 값이 숫자, 시각, 날짜, 버전 하나인지 본다. 스키마의 expected_value와 같은 모양으로 확인한다.
+     * 스키마를 지키지 않는 LLM 서버가 "사파리 38.2%" 같은 값을 내도 형식 검증에서 걸리게 한다.
+     *
+     * @param value FIND 정답 값
+     * @return 값 하나면 true
+     * */
+    public static boolean isSingleValue(String value) {
+        return value != null && SINGLE_VALUE.matcher(value).matches();
     }
 
     /**

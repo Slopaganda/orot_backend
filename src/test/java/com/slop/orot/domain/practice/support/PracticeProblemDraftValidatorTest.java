@@ -231,6 +231,39 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
+    @DisplayName("FIND 정답 값에 설명이나 단위가 붙으면 걸린다")
+    void validate_expectedValueNotSingleValue() {
+        List<PracticeCriteriaDraft> criteria = new ArrayList<>(PracticeProblemDraftFixture.valid().criteria());
+        // "운영팀"은 자료에 있는 글이지만 숫자, 시각, 날짜, 버전이 아니다.
+        criteria.set(0, new PracticeCriteriaDraft("FIND", "문의를 정리한 곳을 찾았는가", "운영팀", List.of(), 30));
+
+        assertThat(validator.validate(withCriteria(criteria)))
+                .anyMatch(problem -> problem.contains("\"운영팀\"") && problem.contains("하나만 씁니다"));
+    }
+
+    @Test
+    @DisplayName("통과 기준이 60~70점이 아니면 걸린다")
+    void validate_passScoreRange() {
+        assertThat(validator.validate(withPassScore(59))).anyMatch(problem -> problem.contains("pass_score는 60에서 70 사이"));
+        assertThat(validator.validate(withPassScore(71))).anyMatch(problem -> problem.contains("pass_score는 60에서 70 사이"));
+        assertThat(validator.validate(withPassScore(99))).anyMatch(problem -> problem.contains("pass_score는 60에서 70 사이"));
+        assertThat(validator.validate(withPassScore(60))).isEmpty();
+        assertThat(validator.validate(withPassScore(70))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("자료가 3개보다 적으면 걸린다")
+    void validate_materialCount() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        // 자료 3의 머리글만 지워 자료 2개로 만든다. 글 길이는 그대로 400자를 넘는다.
+        String twoMaterials = valid.situation().replace("■ 자료 3. 운영팀 메일\n", "");
+        PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), twoMaterials, valid.requirement(), valid.clues(),
+                valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+
+        assertThat(validator.validate(draft)).containsExactly("materials를 3개 이상 씁니다.");
+    }
+
+    @Test
     @DisplayName("빈 값과 범위를 벗어난 값은 걸린다")
     void validate_blankAndRange() {
         PracticeProblemDraft draft = new PracticeProblemDraft(" ", " ", null, List.of(), List.of(), 0, 0, List.of());
@@ -244,6 +277,12 @@ class PracticeProblemDraftValidatorTest {
                 .anyMatch(problem -> problem.contains("estimated_minutes"))
                 .anyMatch(problem -> problem.contains("pass_score"))
                 .anyMatch(problem -> problem.contains("criteria"));
+    }
+
+    private PracticeProblemDraft withPassScore(int passScore) {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        return new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(), valid.clues(),
+                valid.formulas(), valid.estimatedMinutes(), passScore, valid.criteria());
     }
 
     private PracticeProblemDraft withCriteria(List<PracticeCriteriaDraft> criteria) {
