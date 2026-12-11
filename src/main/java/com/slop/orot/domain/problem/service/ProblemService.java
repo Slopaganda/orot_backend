@@ -20,6 +20,7 @@ import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -171,7 +172,8 @@ public class ProblemService {
      * @return 수정 요청 항목 전체와 상태, 마지막 수정 시각
      * @throws BusinessException 기업 정보나 문제가 없을 때, 남의 문제일 때
      */
-    @Transactional(readOnly = true)
+    // 본문, 분야, 태그를 나눠 읽으므로, 중간에 저장돼도 섞이지 않게 같은 시점의 값을 읽는다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ProblemDetailResponse getMyProblem(Long memberId, Long problemId) {
         // 로그인한 회원의 기업 정보 조회
         Company company = companyRepository.findByMember_MemberId(memberId)
