@@ -2,6 +2,8 @@ package com.slop.orot.domain.submission.entity;
 
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.user.entity.User;
+import com.slop.orot.global.exception.BusinessException;
+import com.slop.orot.global.exception.ErrorCode;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -69,7 +71,7 @@ public class Submission {
     // [USER-002] 제출할 때 익명 번호를 붙인다. 번호는 AnonymousNoGenerator.issueTo()로 만든다.
     public void assignAnonymousNo(String anonymousNo) {
         if (anonymousNo == null || anonymousNo.isBlank()) {
-            throw new IllegalArgumentException("익명 번호가 비어 있습니다.");
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
         this.anonymousNo = anonymousNo;
     }

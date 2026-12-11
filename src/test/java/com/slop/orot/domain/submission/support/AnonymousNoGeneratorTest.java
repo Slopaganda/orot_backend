@@ -104,7 +104,9 @@ class AnonymousNoGeneratorTest {
                 .build();
 
         assertThatThrownBy(() -> submission.assignAnonymousNo(" "))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(ErrorCode.INVALID_INPUT);
         assertThat(submission.getAnonymousNo()).isNull();
     }
 }
