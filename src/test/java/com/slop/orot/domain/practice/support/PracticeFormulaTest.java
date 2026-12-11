@@ -22,7 +22,8 @@ class PracticeFormulaTest {
             "100 / 3 = 33.3",
             "100 ÷ 4 × 2 = 50",
             "150,000원 - 10,000원 = 140,000원",
-            "-5 + 10 = 5"
+            "-5 + 10 = 5",
+            "1 / 3 = 33.3%"
     })
     @DisplayName("관계가 맞는 계산식은 holds가 true")
     void holds_true(String line) {
@@ -49,7 +50,7 @@ class PracticeFormulaTest {
     void numbers() {
         PracticeFormula formula = PracticeFormula.parse("130,000 * 60% != 72,000");
 
-        assertThat(formula.numbers()).containsExactly("130,000", "60", "72,000");
+        assertThat(formula.numbers()).extracting(PracticeFormula.Literal::text).containsExactly("130,000", "60%", "72,000");
         assertThat(formula.relation()).isEqualTo("!=");
     }
 
@@ -58,8 +59,32 @@ class PracticeFormulaTest {
     void numbers_negative() {
         PracticeFormula formula = PracticeFormula.parse("-72,000 < 140,000 - (10,000)");
 
-        assertThat(formula.leftNumbers()).containsExactly("-72,000");
-        assertThat(formula.rightNumbers()).containsExactly("140,000", "10,000");
+        assertThat(formula.leftNumbers()).extracting(PracticeFormula.Literal::text).containsExactly("-72,000");
+        assertThat(formula.rightNumbers()).extracting(PracticeFormula.Literal::text).containsExactly("140,000", "10,000");
+    }
+
+    @Test
+    @DisplayName("곱셈·나눗셈에 바로 쓴 숫자에만 환산 표시를 남긴다")
+    void numbers_scaling() {
+        PracticeFormula formula = PracticeFormula.parse("250 / 5000 * 100 + (3 * 2) = 11");
+
+        assertThat(formula.numbers()).extracting(PracticeFormula.Literal::scaling)
+                .containsExactly(true, true, true, true, true, false);
+        assertThat(PracticeFormula.parse("1000 > 365").numbers()).noneMatch(PracticeFormula.Literal::scaling);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10 / 3 <= 3", "100 / 3 <= 33.3", "100 / 3 < 33.3", "200 / 3 >= 66.7"})
+    @DisplayName("크기 비교에는 반올림 차이를 허용하지 않는다")
+    void holds_orderIsExact(String line) {
+        assertThat(PracticeFormula.parse(line).holds()).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"10 / 3 > 3", "100 / 3 > 33.3", "100 / 3 >= 33.3", "200 / 3 < 66.7"})
+    @DisplayName("크기 비교는 계산한 값을 그대로 비교한다")
+    void holds_orderTrue(String line) {
+        assertThat(PracticeFormula.parse(line).holds()).isTrue();
     }
 
     @Test

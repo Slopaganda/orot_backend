@@ -78,7 +78,7 @@ public class PracticeProblemDraftValidator {
         List<String> problems = new ArrayList<>();
 
         validateProblem(draft, problems);
-        validateClues(draft.clues(), draft.situation(), problems);
+        validateClues(draft.clues(), problems);
         validateFormulas(draft.formulas(), problems);
         validateCriteria(draft.criteria(), draft.situation(), problems);
         validateScript(draft, problems);
@@ -131,7 +131,8 @@ public class PracticeProblemDraftValidator {
         }
     }
 
-    private void validateClues(List<PracticeClueDraft> clues, String situation, List<String> problems) {
+    // 인용이 자료에 있는지는 PracticeProblemReviewer가 본다. 여기서 막으면 마지막 시도에서 인용만 틀린 초안이 확인 필요로 저장되지 않고 버려진다.
+    private void validateClues(List<PracticeClueDraft> clues, List<String> problems) {
         if (clues == null || clues.isEmpty()) {
             problems.add("clues가 비어 있습니다. 자료에 넣어 둔 단서를 1개 이상 씁니다.");
             return;
@@ -141,14 +142,6 @@ public class PracticeProblemDraftValidator {
             if (clue == null || isBlank(clue.quote()) || isBlank(clue.meaning())) {
                 problems.add("clues의 quote와 meaning은 비울 수 없습니다.");
                 return;
-            }
-        }
-
-        // 단서 인용은 출제 의도(intent)에 "자료에 이렇게 적혀 있다"는 근거로 저장된다. 자료에 없는 글이면 근거가 거짓이 된다.
-        for (PracticeClueDraft clue : clues) {
-            if (!PracticeTextMatcher.containsQuote(clue.quote(), situation)) {
-                problems.add("clues의 quote \"" + clue.quote().strip() + "\"가 문제 자료에 글자 그대로 없습니다. "
-                        + "자료에 적은 글을 그대로 옮깁니다.");
             }
         }
     }

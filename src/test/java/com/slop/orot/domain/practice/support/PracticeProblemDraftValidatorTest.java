@@ -71,14 +71,14 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
-    @DisplayName("단서 인용이 문제 자료에 없으면 걸린다")
+    @DisplayName("단서 인용이 문제 자료에 있는지는 형식 검증에서 보지 않는다 (검수가 본다)")
     void validate_clueQuoteNotInSituation() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
         PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
                 List.of(new PracticeClueDraft("승인 지연 시간은 999ms", "자료에 없는 인용")),
                 valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
 
-        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("999ms") && problem.contains("문제 자료"));
+        assertThat(validator.validate(draft)).noneMatch(problem -> problem.contains("999ms"));
     }
 
     @Test

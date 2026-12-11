@@ -55,10 +55,12 @@ class PracticeProblemReviewerTest {
     void review_derivedResult() {
         PracticeProblemDraft draft = PracticeProblemDraftFixture.withFormulas(List.of(
                 "108,000 != 72,000 + 30,000",
+                "350,000 + 20,000 = 370,000",
                 "108,000 + 72,000 = 180,000",
                 "180,000 - 72,000 = 108,000",
                 "200,000 + 150,000 = 350,000",
-                "350,000 > 180,000"));
+                "350,000 > 180,000",
+                "370,000 > 350,000"));
 
         assertThat(reviewer.review(draft))
                 .singleElement()
@@ -74,6 +76,36 @@ class PracticeProblemReviewerTest {
                 "45,000 + 5,000 = 50,000"));
 
         assertThat(reviewer.review(draft)).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("백분율은 자료에도 %로 적혀 있어야 하고, 마이너스가 붙은 자료 숫자는 양수의 근거가 아니다")
+    void review_percentAndSign() {
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60% < 72,000"))))
+                .isEmpty();
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("3% < 72,000"))))
+                .singleElement().asString().contains("3%");
+
+        PracticeProblemDraft negativeOnly = new PracticeProblemDraft(PracticeProblemDraftFixture.valid().title(),
+                PracticeProblemDraftFixture.SITUATION + "\n전월 대비 차이: -45,000", PracticeProblemDraftFixture.valid().requirement(),
+                PracticeProblemDraftFixture.valid().clues(), List.of("45,000 < 72,000", "-45,000 < 72,000"),
+                PracticeProblemDraftFixture.valid().estimatedMinutes(), PracticeProblemDraftFixture.valid().passScore(),
+                PracticeProblemDraftFixture.valid().criteria());
+        assertThat(reviewer.review(negativeOnly)).singleElement().asString().contains("45,000 < 72,000");
+    }
+
+    @Test
+    @DisplayName("단위 환산 숫자는 곱셈·나눗셈에 쓸 때만 자료에 없어도 된다. 서버가 붙인 자료 번호는 자료 숫자가 아니다")
+    void review_unitConstantAndMaterialNumber() {
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("1000 > 365")))).hasSize(1);
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("72,000 / 1000 = 72")))).isEmpty();
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("3 < 72,000"))))
+                .singleElement().asString().contains("숫자 3가");
+        // 환산 숫자만으로 만든 결과(1,440)는 근거가 되지 않고, 환산 숫자만 쓴 식은 자료를 확인하지 않는다
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60 * 24 = 1,440", "1,440 < 72,000"))))
+                .hasSize(2);
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60 * 24 > 2 * 7"))))
+                .singleElement().asString().contains("하나도 없습니다");
     }
 
     @Test

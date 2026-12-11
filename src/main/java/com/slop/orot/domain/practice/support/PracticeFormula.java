@@ -19,9 +19,33 @@ public record PracticeFormula(
         String relation,
         BigDecimal right,
         BigDecimal tolerance,
-        List<String> leftNumbers,
-        List<String> rightNumbers
+        List<Literal> leftNumbers,
+        List<Literal> rightNumbers
 ) {
+
+    /**
+     * 식에 적힌 숫자 하나.
+     *
+     * @param text 식에 적힌 그대로의 글 (예: "-72,000", "37%")
+     * @param magnitude 부호와 %를 뺀 크기 (예: 72000, 37)
+     * @param negative 바로 앞에 마이너스를 붙여 썼는지
+     * @param percent 바로 뒤에 %를 붙여 썼는지
+     * @param scaling 곱셈·나눗셈에 바로 쓰였는지 ("x * 60"의 60). 단위 환산 숫자인지 가릴 때 쓴다
+     * */
+    public record Literal(String text, BigDecimal magnitude, boolean negative, boolean percent, boolean scaling) {
+
+        /**
+         * 계산에 쓰는 값. 부호와 %를 반영한다. (37%는 0.37)
+         * */
+        public BigDecimal value() {
+            BigDecimal value = negative ? magnitude.negate() : magnitude;
+            return percent ? value.divide(BigDecimal.valueOf(100), MATH_CONTEXT) : value;
+        }
+
+        private Literal asScaling() {
+            return new Literal(text, magnitude, negative, percent, true);
+        }
+    }
 
     private static final MathContext MATH_CONTEXT = MathContext.DECIMAL64;
     private static final BigDecimal RELATIVE_TOLERANCE = new BigDecimal("1e-9");
@@ -71,17 +95,18 @@ public record PracticeFormula(
     }
 
     /**
-     * 식에 쓴 숫자를 왼쪽부터 순서대로 돌려준다. 바로 앞에 마이너스를 붙여 쓴 숫자는 "-72,000"처럼 부호까지 담는다.
+     * 식에 쓴 숫자를 왼쪽부터 순서대로 돌려준다. 부호와 %도 함께 담는다.
      * */
-    public List<String> numbers() {
-        List<String> numbers = new ArrayList<>(leftNumbers);
+    public List<Literal> numbers() {
+        List<Literal> numbers = new ArrayList<>(leftNumbers);
         numbers.addAll(rightNumbers);
         return List.copyOf(numbers);
     }
 
     /**
      * 계산 결과가 적힌 관계를 지키는지 본다.
-     * 한쪽이 숫자 하나뿐이면 그 숫자의 소수 자릿수만큼 반올림 차이를 허용한다. (33.3과 100/3은 같다)
+     * =, !=는 반올림 차이를 허용한다. 한쪽이 숫자 하나뿐이면 그 숫자의 소수 자릿수만큼이다. (33.3과 100/3은 같다)
+     * >, <, >=, <=는 계산한 값을 그대로 비교한다. 크기 비교에 반올림 차이를 허용하면 "10 / 3 <= 3"이 맞는 식이 된다.
      *
      * @return 관계가 맞으면 true
      * */
@@ -92,10 +117,10 @@ public record PracticeFormula(
         return switch (relation) {
             case "=" -> equal;
             case "!=" -> !equal;
-            case ">" -> !equal && compared > 0;
-            case "<" -> !equal && compared < 0;
-            case ">=" -> equal || compared > 0;
-            case "<=" -> equal || compared < 0;
+            case ">" -> compared > 0;
+            case "<" -> compared < 0;
+            case ">=" -> compared >= 0;
+            case "<=" -> compared <= 0;
             default -> throw new IllegalStateException("알 수 없는 관계 기호: " + relation);
         };
     }
@@ -133,7 +158,9 @@ public record PracticeFormula(
 
         private final String text;
         private final String line;
-        private final List<String> numbers = new ArrayList<>();
+        private final List<Literal> numbers = new ArrayList<>();
+        // 방금 읽은 인수가 숫자 하나였으면 그 숫자의 numbers 속 자리, 아니면 -1
+        private int lastLiteral = -1;
         private int position;
         // 지금 몇 겹의 괄호·마이너스 안에 있는지
         private int depth;
@@ -156,9 +183,13 @@ public record PracticeFormula(
             }
 
             // "-15"처럼 마이너스가 붙은 숫자 하나도 숫자 하나로 본다.
+            // "33.3%"처럼 %가 붙은 숫자 하나는 0.333이므로 소수 자릿수에 2를 더한다. (100 / 3 = 33.3%도 반올림으로 인정한다)
             String whole = text.substring(start).strip().replaceFirst("^[-−]\\s*", "");
-            if (numbers.size() == 1 && NUMBER.matcher(whole).matches()) {
-                singleNumberScale = Math.max(new BigDecimal(whole.replace(",", "")).scale(), 0);
+            boolean percent = whole.endsWith("%");
+            String digits = percent ? whole.substring(0, whole.length() - 1).strip() : whole;
+            if (numbers.size() == 1 && NUMBER.matcher(digits).matches()) {
+                int scale = Math.max(new BigDecimal(digits.replace(",", "")).scale(), 0);
+                singleNumberScale = percent ? scale + 2 : scale;
             }
 
             return value;
@@ -179,7 +210,11 @@ public record PracticeFormula(
         }
 
         private BigDecimal parseTerm() {
+            List<Integer> literals = new ArrayList<>();
+            boolean scaled = false;
+
             BigDecimal value = parseFactor();
+            literals.add(lastLiteral);
             while (true) {
                 skipSpaces();
                 if (consume('*') || consume('×')) {
@@ -191,12 +226,22 @@ public record PracticeFormula(
                     }
                     value = value.divide(divisor, MATH_CONTEXT);
                 } else {
-                    return value;
+                    break;
                 }
+                scaled = true;
+                literals.add(lastLiteral);
             }
+
+            // 곱셈·나눗셈에 바로 쓰인 숫자에 표시를 남긴다. 괄호 안의 숫자는 표시하지 않는다.
+            if (scaled) {
+                literals.stream().filter(index -> index >= 0)
+                        .forEach(index -> numbers.set(index, numbers.get(index).asScaling()));
+            }
+            return value;
         }
 
         private BigDecimal parseFactor() {
+            lastLiteral = -1;
             skipSpaces();
             if (consume('-') || consume('−')) {
                 skipSpaces();
@@ -207,6 +252,7 @@ public record PracticeFormula(
                 enter();
                 BigDecimal value = parseFactor().negate();
                 depth--;
+                lastLiteral = -1;
                 return value;
             }
 
@@ -218,6 +264,7 @@ public record PracticeFormula(
                 if (!consume(')')) {
                     throw error("닫는 괄호가 없습니다");
                 }
+                lastLiteral = -1;
                 return percent(value);
             }
 
@@ -245,11 +292,18 @@ public record PracticeFormula(
             matcher.region(position, text.length());
             matcher.lookingAt();
             position = matcher.end();
+            String digits = matcher.group();
 
-            numbers.add((negative ? "-" : "") + matcher.group());
-            BigDecimal value = new BigDecimal(matcher.group().replace(",", ""));
+            skipSpaces();
+            boolean percent = consume('%');
 
-            return percent(negative ? value.negate() : value);
+            // "37%"는 %까지 담는다. 자료와 대조할 때 "37건"이 "37%"의 근거가 되지 않게 한다.
+            Literal literal = new Literal((negative ? "-" : "") + digits + (percent ? "%" : ""),
+                    new BigDecimal(digits.replace(",", "")), negative, percent, false);
+            lastLiteral = numbers.size();
+            numbers.add(literal);
+
+            return literal.value();
         }
 
         private BigDecimal percent(BigDecimal value) {

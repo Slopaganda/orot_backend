@@ -113,6 +113,26 @@ class PracticeProblemGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("마지막 시도에서 단서 인용만 자료에 없으면 버리지 않고 검수 사유와 함께 저장한다")
+    void generate_clueQuoteOnlyNeedsCheck() {
+        givenField();
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        PracticeProblemDraft wrongQuote = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new com.slop.orot.domain.practice.dto.PracticeProblemDraft.PracticeClueDraft(
+                        "승인 지연 시간은 999ms", "자료에 없는 인용")),
+                valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any())).willReturn(json(wrongQuote));
+        givenSaved("출제 의도의 단서가 문제 자료에 없습니다");
+
+        service.generate(REQUEST);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).singleElement().asString().contains("999ms");
+    }
+
+    @Test
     @DisplayName("검수에 걸린 초안을 보관한 뒤 시간 초과가 나면, 보관한 초안을 확인 필요로 저장한다")
     void generate_timeoutAfterReview() {
         givenField();
