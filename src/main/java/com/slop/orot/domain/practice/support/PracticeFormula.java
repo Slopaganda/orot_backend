@@ -106,6 +106,7 @@ public record PracticeFormula(
     /**
      * 계산 결과가 적힌 관계를 지키는지 본다.
      * =, !=는 반올림 차이를 허용한다. 한쪽이 숫자 하나뿐이면 그 숫자의 소수 자릿수만큼이다. (33.3과 100/3은 같다)
+     * 양쪽이 모두 계산식이면 나눗셈이 있을 때만 아주 작은 오차를 허용한다.
      * >, <, >=, <=는 계산한 값을 그대로 비교한다. 크기 비교에 반올림 차이를 허용하면 "10 / 3 <= 3"이 맞는 식이 된다.
      *
      * @return 관계가 맞으면 true
@@ -138,7 +139,8 @@ public record PracticeFormula(
     // 같다고 볼 차이를 정한다.
     // - 양쪽이 모두 숫자 하나면 계산할 것이 없으므로 정확히 같아야 한다. (1000000000과 1000000001은 다르다)
     // - 한쪽만 숫자 하나면, 다른 쪽 계산 결과를 그 숫자의 소수 자릿수로 반올림한 차이까지 허용한다. (100 / 3 = 33.3)
-    // - 양쪽이 모두 계산식이면 나눗셈의 아주 작은 오차만 허용한다.
+    // - 양쪽이 모두 계산식이면 나눗셈의 아주 작은 오차만 허용한다. 나눗셈이 없으면 오차가 생기지 않으므로 정확히 같아야 한다.
+    //   (1,000,000,000 + 1과 500,000,000 * 2는 다르다. 큰 수에 비율로 오차를 허용하면 1 차이가 묻힌다)
     private static BigDecimal tolerance(Parser leftParser, Parser rightParser, BigDecimal left, BigDecimal right) {
         boolean leftSingle = leftParser.singleNumberScale >= 0;
         boolean rightSingle = rightParser.singleNumberScale >= 0;
@@ -149,6 +151,9 @@ public record PracticeFormula(
         if (leftSingle || rightSingle) {
             int scale = leftSingle ? leftParser.singleNumberScale : rightParser.singleNumberScale;
             return BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal.TWO);
+        }
+        if (!leftParser.divided && !rightParser.divided) {
+            return BigDecimal.ZERO;
         }
         return left.abs().max(right.abs()).max(BigDecimal.ONE).multiply(RELATIVE_TOLERANCE);
     }
@@ -166,6 +171,10 @@ public record PracticeFormula(
         private int depth;
         // 식이 숫자 하나뿐이면 그 숫자의 소수 자릿수, 아니면 -1
         private int singleNumberScale = -1;
+        // 괄호 뒤에 붙은 %의 개수 ("(33.3)%"는 1)
+        private int groupPercents;
+        // 나눗셈을 한 번이라도 했는지. 나눗셈만 계산 결과에 오차를 남긴다
+        private boolean divided;
 
         private Parser(String text, String line) {
             this.text = text;
@@ -174,7 +183,6 @@ public record PracticeFormula(
 
         private BigDecimal parseAll() {
             skipSpaces();
-            int start = position;
             BigDecimal value = parseExpression();
             skipSpaces();
 
@@ -182,14 +190,13 @@ public record PracticeFormula(
                 throw error("읽을 수 없는 글자 '" + text.charAt(position) + "'");
             }
 
-            // "-15"처럼 마이너스가 붙은 숫자 하나도 숫자 하나로 본다.
-            // "33.3%"처럼 %가 붙은 숫자 하나는 0.333이므로 소수 자릿수에 2를 더한다. (100 / 3 = 33.3%도 반올림으로 인정한다)
-            String whole = text.substring(start).strip().replaceFirst("^[-−]\\s*", "");
-            boolean percent = whole.endsWith("%");
-            String digits = percent ? whole.substring(0, whole.length() - 1).strip() : whole;
-            if (numbers.size() == 1 && NUMBER.matcher(digits).matches()) {
-                int scale = Math.max(new BigDecimal(digits.replace(",", "")).scale(), 0);
-                singleNumberScale = percent ? scale + 2 : scale;
+            // 숫자가 하나뿐이면 연산이 없는 식이다. "-15", "(15)", "33.3%"처럼 부호, 괄호, %만 붙은 숫자도 숫자 하나로 본다.
+            // 글자 모양으로 가리면 괄호로 감싼 숫자가 계산식으로 분류되어 "(1000000000) = (1000000001)"이 같은 값이 된다.
+            // %가 붙은 숫자는 100분의 1이므로 소수 자릿수에 2를 더한다. (33.3%는 0.333, 100 / 3 = 33.3%도 반올림으로 인정한다)
+            if (numbers.size() == 1) {
+                Literal literal = numbers.get(0);
+                int percents = (literal.percent() ? 1 : 0) + groupPercents;
+                singleNumberScale = Math.max(literal.magnitude().scale(), 0) + 2 * percents;
             }
 
             return value;
@@ -225,6 +232,7 @@ public record PracticeFormula(
                         throw error("0으로 나눌 수 없습니다");
                     }
                     value = value.divide(divisor, MATH_CONTEXT);
+                    divided = true;
                 } else {
                     break;
                 }
@@ -308,7 +316,11 @@ public record PracticeFormula(
 
         private BigDecimal percent(BigDecimal value) {
             skipSpaces();
-            return consume('%') ? value.divide(BigDecimal.valueOf(100), MATH_CONTEXT) : value;
+            if (!consume('%')) {
+                return value;
+            }
+            groupPercents++;
+            return value.divide(BigDecimal.valueOf(100), MATH_CONTEXT);
         }
 
         private boolean consume(char expected) {

@@ -14,6 +14,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,8 +40,8 @@ class PracticeProblemWriterTest {
                 valid.clues(), valid.formulas(), 1, valid.passScore(), valid.criteria());
         given(practiceProblemRepository.save(any(PracticeProblem.class))).will(returnsFirstArg());
 
-        assertThat(practiceProblemWriter.save(field, Difficulty.BEGINNER, oneMinute).getEstimatedMinutes()).isEqualTo(60);
-        assertThat(practiceProblemWriter.save(field, Difficulty.INTERMEDIATE, oneMinute).getEstimatedMinutes()).isEqualTo(90);
-        assertThat(practiceProblemWriter.save(field, Difficulty.ADVANCED, oneMinute).getEstimatedMinutes()).isEqualTo(120);
+        assertThat(practiceProblemWriter.save(field, Difficulty.BEGINNER, oneMinute, List.of()).getEstimatedMinutes()).isEqualTo(60);
+        assertThat(practiceProblemWriter.save(field, Difficulty.INTERMEDIATE, oneMinute, List.of()).getEstimatedMinutes()).isEqualTo(90);
+        assertThat(practiceProblemWriter.save(field, Difficulty.ADVANCED, oneMinute, List.of()).getEstimatedMinutes()).isEqualTo(120);
     }
 }

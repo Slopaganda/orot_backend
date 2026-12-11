@@ -90,6 +90,8 @@ public class PracticeGenerationResponseFormat {
     private static final String SECTION_MARK = "■";
     // 서버가 붙이는 자료 머리글의 번호 부분 ("■ 자료 1.")
     private static final Pattern MATERIAL_NUMBER = Pattern.compile(SECTION_MARK + " 자료 [0-9]+\\.");
+    // 서버가 붙이는 머리글 글자 ("■ 상황", "■ 자료 1."). 자료 제목은 LLM이 쓴 글이라 머리글에 넣지 않는다.
+    private static final Pattern SECTION_HEADER = Pattern.compile(SECTION_MARK + " (?:상황|자료 [0-9]+\\.)");
     // "..."처럼 점을 세 번 이어 쓰지 못하게 한다. qwen4가 값을 "...(과제와 제출물)..."처럼 자리만 채워 내는 일이 많았다.
     private static final String TEXT_PATTERN = "^(" + LETTER + "|\\." + LETTER + "|\\.\\." + LETTER + ")*\\.{0,2}$";
 
@@ -244,6 +246,17 @@ public class PracticeGenerationResponseFormat {
      * */
     public static String withoutMaterialNumbers(String situation) {
         return MATERIAL_NUMBER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK + " 자료");
+    }
+
+    /**
+     * 상황 글에서 서버가 붙인 머리글 글자("상황", "자료 1.")를 뺀다. 단서 인용을 자료와 대조할 때 머리글을 LLM이 쓴 자료로 보면 안 된다.
+     * ■는 남겨서 배경과 자료, 자료와 자료가 한 글로 이어지지 않게 한다. LLM은 ■를 쓸 수 없으므로 인용이 ■를 건너 맞는 일은 없다.
+     *
+     * @param situation 상황 글
+     * @return 머리글 글자를 뺀 상황 글
+     * */
+    public static String withoutSectionHeaders(String situation) {
+        return SECTION_HEADER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK);
     }
 
     // 배경과 자료를 지원자에게 보일 상황 글 하나로 합친다.

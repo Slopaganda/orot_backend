@@ -104,8 +104,35 @@ class PracticeProblemReviewerTest {
         // 환산 숫자만으로 만든 결과(1,440)는 근거가 되지 않고, 환산 숫자만 쓴 식은 자료를 확인하지 않는다
         assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60 * 24 = 1,440", "1,440 < 72,000"))))
                 .hasSize(2);
-        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60 * 24 > 2 * 7"))))
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("60 * 24 > 7 * 12"))))
                 .singleElement().asString().contains("하나도 없습니다");
+    }
+
+    @Test
+    @DisplayName("자료에 실제로 적힌 숫자는 단위 환산 숫자와 값이 같아도 자료의 숫자로 본다")
+    void review_unitConstantWrittenInSituation() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String situation = PracticeProblemDraftFixture.SITUATION + "\n회의는 60분씩 2회 열었고 처리 기준은 100건입니다.";
+
+        // 60과 2가 자료에 있으므로 120은 자료의 숫자로 계산한 결과다.
+        assertThat(reviewer.review(withSituation(valid, situation, List.of("60 * 2 = 120", "120 > 100")))).isEmpty();
+        // 환산 숫자와 값이 같은 숫자만 쓴 식도 그 숫자가 자료에 있으면 자료를 확인하는 식이다.
+        assertThat(reviewer.review(withSituation(valid, situation, List.of("60 * 2 > 100 / 2")))).isEmpty();
+        // 자료에 60분, 2회가 없으면 같은 식이 걸린다.
+        assertThat(reviewer.review(withSituation(valid, valid.situation(), List.of("60 * 24 = 1,440"))))
+                .singleElement().asString().contains("1,440");
+    }
+
+    @Test
+    @DisplayName("자료의 백분율은 %를 뗀 숫자의 근거가 아니다")
+    void review_percentIsNotPlainNumber() {
+        // 자료에는 60%와 40명이 있다. 60은 없다.
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("40 < 60"))))
+                .singleElement().asString().contains("숫자 60가");
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("40 > 60%")))).isEmpty();
+        // 거꾸로 자료의 40명은 40%의 근거가 아니다.
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("40% < 60%"))))
+                .singleElement().asString().contains("숫자 40%가");
     }
 
     @Test
@@ -137,5 +164,27 @@ class PracticeProblemReviewerTest {
                 valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
 
         assertThat(reviewer.review(draft)).anyMatch(reason -> reason.contains("출제 의도의 단서"));
+    }
+
+    @Test
+    @DisplayName("서버가 붙인 머리글은 단서 인용의 근거가 아니다. 자료 제목은 LLM이 쓴 글이라 인용할 수 있다")
+    void review_clueQuotesSectionHeader() {
+        assertThat(reviewer.review(withQuote("자료 1."))).singleElement().asString().contains("출제 의도의 단서", "자료 1.");
+        assertThat(reviewer.review(withQuote("상황"))).singleElement().asString().contains("출제 의도의 단서");
+        assertThat(reviewer.review(withQuote("자료 2. 정산 규칙"))).singleElement().asString().contains("출제 의도의 단서");
+        assertThat(reviewer.review(withQuote("정산 규칙"))).isEmpty();
+        assertThat(reviewer.review(withQuote("정산 규칙\n강사정산금은 실결제액의 60%입니다."))).isEmpty();
+    }
+
+    private PracticeProblemDraft withQuote(String quote) {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        return new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new PracticeClueDraft(quote, "ID 103의 정산금이 규칙과 다르다.")),
+                valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+    }
+
+    private PracticeProblemDraft withSituation(PracticeProblemDraft valid, String situation, List<String> formulas) {
+        return new PracticeProblemDraft(valid.title(), situation, valid.requirement(), valid.clues(), formulas,
+                valid.estimatedMinutes(), valid.passScore(), valid.criteria());
     }
 }

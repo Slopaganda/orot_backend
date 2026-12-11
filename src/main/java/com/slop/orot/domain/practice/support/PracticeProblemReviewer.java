@@ -63,8 +63,10 @@ public class PracticeProblemReviewer {
 
         // 단서 인용은 출제 의도에 "자료에 이렇게 적혀 있다"는 근거로 저장된다. 자료에 없는 글이면 근거가 거짓이다.
         // 형식 검증이 아니라 여기서 보므로, 마지막 시도에서 인용만 틀린 초안도 버리지 않고 확인 필요로 저장된다.
+        // 서버가 붙인 머리글("■ 상황", "■ 자료 1.")은 LLM이 쓴 자료가 아니므로 빼고 찾는다.
+        String content = PracticeGenerationResponseFormat.withoutSectionHeaders(draft.situation());
         for (PracticeClueDraft clue : draft.clues()) {
-            if (!PracticeTextMatcher.containsQuote(clue.quote(), draft.situation())) {
+            if (!PracticeTextMatcher.containsQuote(clue.quote(), content)) {
                 reasons.add("출제 의도의 단서가 문제 자료에 없습니다: \"" + clue.quote().strip() + "\"");
             }
         }
@@ -100,7 +102,8 @@ public class PracticeProblemReviewer {
 
     // 결과 숫자가 한쪽에 홀로 적혀 있고, 반대쪽 숫자가 모두 근거가 있을 때만 계산 결과로 본다.
     // "90000 = 90000"은 반대쪽의 90000도 근거가 없으므로 자기 자신을 근거로 삼지 못한다.
-    // 단위 환산 숫자만으로 계산한 결과("60 * 24 = 1,440")는 자료와 이어지지 않으므로 결과로 인정하지 않는다.
+    // 단위 환산 숫자라서 봐준 숫자만으로 계산한 결과("60 * 24 = 1,440")는 자료와 이어지지 않으므로 결과로 인정하지 않는다.
+    // 자료에 "60분", "2회"가 적혀 있으면 "60 * 2 = 120"의 60과 2는 자료의 숫자이므로 120을 결과로 인정한다.
     private boolean isResultOf(PracticeFormula formula, Literal result, List<SituationNumber> situationNumbers,
                                Set<BigDecimal> derived) {
         boolean leftIsResult = isSingle(formula.leftNumbers(), formula.left(), result)
@@ -112,7 +115,7 @@ public class PracticeProblemReviewer {
 
     private boolean isGroundedSide(List<Literal> side, List<SituationNumber> situationNumbers, Set<BigDecimal> derived) {
         return side.stream().allMatch(number -> isGrounded(number, situationNumbers, derived))
-                && side.stream().anyMatch(number -> !isUnitConversion(number));
+                && side.stream().anyMatch(number -> isSupported(number, situationNumbers, derived));
     }
 
     private boolean isSingle(List<Literal> sideNumbers, BigDecimal sideValue, Literal result) {
@@ -127,21 +130,24 @@ public class PracticeProblemReviewer {
     }
 
     /**
-     * 계산식의 숫자에 근거가 있는지 본다.
-     * - 곱셈·나눗셈에 쓴 단위 환산 숫자 (x * 60, x / 100)
-     * - 자료에 크기와 부호가 같게 적힌 숫자. "37%"는 자료에도 %가 붙어 있어야 한다. "-72,000"은 자료에도 마이너스가 있어야 한다
+     * 계산식에 써도 되는 숫자인지 본다. 자료로 뒷받침되는 숫자이거나, 곱셈·나눗셈에 쓴 단위 환산 숫자(x * 60, x / 100)면 된다.
+     * */
+    private boolean isGrounded(Literal number, List<SituationNumber> situationNumbers, Set<BigDecimal> derived) {
+        return isSupported(number, situationNumbers, derived) || isUnitConversion(number);
+    }
+
+    /**
+     * 계산식의 숫자가 자료로 뒷받침되는지 본다. 단위 환산 숫자라서 봐주는 것은 여기에 넣지 않는다.
+     * - 자료에 크기, 부호, % 표기가 같게 적힌 숫자. 자료의 "37%"는 식의 "37%"만 뒷받침하고 "37"은 뒷받침하지 않는다.
+     *   식은 37%를 0.37로, 37을 37로 계산하므로 표기가 다르면 다른 값이다. "-72,000"은 자료에도 마이너스가 있어야 한다
      * - 이미 확인한 계산 결과
      * 채점(FIND)의 값 대조와는 따로 둔다. 채점은 답안의 쓰는 방식을 너그럽게 봐야 하고, 검수는 자료를 엄격히 따라야 한다.
      * */
-    private boolean isGrounded(Literal number, List<SituationNumber> situationNumbers, Set<BigDecimal> derived) {
-        if (isUnitConversion(number)) {
-            return true;
-        }
-
+    private boolean isSupported(Literal number, List<SituationNumber> situationNumbers, Set<BigDecimal> derived) {
         boolean written = situationNumbers.stream().anyMatch(other ->
                 other.magnitude().compareTo(number.magnitude()) == 0
                         && other.negative() == number.negative()
-                        && (!number.percent() || other.percent()));
+                        && other.percent() == number.percent());
 
         return written || derived.stream().anyMatch(value -> value.compareTo(number.value()) == 0);
     }
@@ -189,8 +195,8 @@ public class PracticeProblemReviewer {
 
         if (!missingNumbers.isEmpty()) {
             reasons.add("계산식의 숫자 " + String.join(", ", missingNumbers) + "가 문제 자료에 없습니다: " + formula.line());
-        } else if (formula.numbers().stream().allMatch(this::isUnitConversion)) {
-            // "60 * 24 > 2 * 7"처럼 단위 환산 숫자만 쓴 식은 자료의 숫자 관계를 하나도 확인하지 않는다.
+        } else if (formula.numbers().stream().noneMatch(number -> isSupported(number, situationNumbers, derived))) {
+            // "60 * 24 > 7 * 12"처럼 단위 환산 숫자라서 봐준 숫자만 쓴 식은 자료의 숫자 관계를 하나도 확인하지 않는다.
             reasons.add("계산식에 문제 자료의 숫자가 하나도 없습니다: " + formula.line());
         }
     }
