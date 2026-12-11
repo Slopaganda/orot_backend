@@ -11,9 +11,14 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 @Component
 public class PracticeScoreCalculator {
+
+    private static final Pattern DIGIT_GROUPING_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?!\\d))");
 
     /**
      * 평가 항목 하나의 채점 결과 계산
@@ -27,19 +32,40 @@ public class PracticeScoreCalculator {
      * */
     public PracticeScore calculate(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
                                    PracticeJudgment practiceJudgment) {
+        return calculate(practiceSubmission, practiceCriteria, practiceJudgment, practiceJudgment);
+    }
+
+    /**
+     * 평가 항목 하나의 채점 결과 계산. 점수는 LLM이 낸 판정 그대로 계산하고, 저장할 근거와 인용은 따로 받은 것을 쓴다.
+     * 정답 값을 가린 인용으로 계산하면 답안에 있던 인용이 답안과 달라져 충족이 불충족이 되므로 둘을 나눈다.
+     *
+     * @param practiceSubmission 채점할 풀이
+     * @param practiceCriteria 채점할 평가 항목
+     * @param practiceJudgment 이 항목에 대한 LLM의 판정 (점수 계산용)
+     * @param displayedJudgment 같은 판정에서 정답 값을 가린 것 (저장용)
+     * @return 판정, 점수, 조건별 결과가 담긴 채점 결과 (저장 전)
+     * @throws IllegalArgumentException LLM의 판정이 평가 항목과 맞지 않을 때
+     * */
+    public PracticeScore calculate(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
+                                   PracticeJudgment practiceJudgment, PracticeJudgment displayedJudgment) {
         if (practiceJudgment.reason() == null || practiceJudgment.reason().isBlank()) {
             throw new IllegalArgumentException("판정 근거가 없습니다.");
         }
 
         if (practiceCriteria.getItemType() == CriteriaType.FIND) {
-            return calculateFind(practiceSubmission, practiceCriteria, practiceJudgment);
+            return calculateFind(practiceSubmission, practiceCriteria, practiceJudgment, displayedJudgment);
         }
 
-        return calculateJudge(practiceSubmission, practiceCriteria, practiceJudgment);
+        return calculateJudge(practiceSubmission, practiceCriteria, practiceJudgment, displayedJudgment);
     }
 
     private PracticeScore calculateFind(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
-                                        PracticeJudgment practiceJudgment) {
+                                        PracticeJudgment practiceJudgment, PracticeJudgment displayedJudgment) {
+        // 찾기 항목에 조건별 결과가 오면 판단 항목 모양으로 답한 것이다. met을 믿을 수 없으므로 거절해 다시 받는다.
+        if (practiceJudgment.checks() != null) {
+            throw new IllegalArgumentException("찾기 항목의 판정에 조건별 결과가 있습니다.");
+        }
+
         // 답안에 정답 값이 없으면 LLM이 찾았다고 해도 인정하지 않는다.
         boolean found = practiceJudgment.met()
                 && containsValue(practiceCriteria.getExpectedValue(), practiceSubmission.getContent());
@@ -49,15 +75,16 @@ public class PracticeScoreCalculator {
                 .practiceCriteria(practiceCriteria)
                 .verdict(found ? Verdict.MET : Verdict.NONE)
                 .score(found ? practiceCriteria.getMaxScore() : 0)
-                .reason(practiceJudgment.reason())
+                .reason(displayedJudgment.reason())
                 .build();
     }
 
     private PracticeScore calculateJudge(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
-                                         PracticeJudgment practiceJudgment) {
+                                         PracticeJudgment practiceJudgment, PracticeJudgment displayedJudgment) {
         int conditionCount = practiceCriteria.getConditions().size();
-        List<ConditionCheck> checks =
-                verifyChecks(conditionCount, practiceJudgment.checks(), practiceSubmission.getContent());
+        List<ConditionCheck> checks = withEvidenceOf(
+                verifyChecks(conditionCount, practiceJudgment.checks(), practiceSubmission.getContent()),
+                displayedJudgment.checks());
 
         int metCount = (int) checks.stream()
                 .filter(ConditionCheck::met)
@@ -79,7 +106,7 @@ public class PracticeScoreCalculator {
                 .verdict(verdict)
                 .score(score)
                 .checks(checks)
-                .reason(practiceJudgment.reason())
+                .reason(displayedJudgment.reason())
                 .build();
     }
 
@@ -107,6 +134,22 @@ public class PracticeScoreCalculator {
                 .toList();
     }
 
+    // 확인한 충족 여부는 그대로 두고, 저장할 인용만 같은 번호의 가린 인용으로 바꾼다.
+    private List<ConditionCheck> withEvidenceOf(List<ConditionCheck> verifiedChecks, List<ConditionCheck> displayedChecks) {
+        if (displayedChecks == null) {
+            return verifiedChecks;
+        }
+
+        Map<Integer, List<String>> evidenceByNo = displayedChecks.stream()
+                .collect(Collectors.toMap(ConditionCheck::no,
+                        check -> check.evidence() == null ? List.of() : check.evidence(), (a, b) -> a));
+
+        return verifiedChecks.stream()
+                .map(check -> new ConditionCheck(check.no(), check.met(),
+                        evidenceByNo.getOrDefault(check.no(), check.evidence())))
+                .toList();
+    }
+
     private boolean isAllQuoted(List<String> evidence, String content) {
         if (evidence == null || evidence.isEmpty()) {
             return false;
@@ -130,8 +173,8 @@ public class PracticeScoreCalculator {
             return false;
         }
 
-        String value = normalize(expectedValue);
-        String text = normalize(content);
+        String value = removeDigitGrouping(normalize(expectedValue));
+        String text = removeDigitGrouping(normalize(content));
 
         int start = text.indexOf(value);
         while (start >= 0) {
@@ -163,6 +206,11 @@ public class PracticeScoreCalculator {
 
     private boolean isNumberSeparatorAt(String text, int index) {
         return index >= 0 && index < text.length() && (text.charAt(index) == ',' || text.charAt(index) == '.');
+    }
+
+    // 자릿수 쉼표는 있어도 없어도 같은 값으로 본다(1,180과 1180).
+    private String removeDigitGrouping(String text) {
+        return DIGIT_GROUPING_COMMA.matcher(text).replaceAll("");
     }
 
     // LLM이 인용을 옮기면서 줄바꿈과 띄어쓰기 개수를 바꾸는 경우가 있어 공백은 하나로 맞춰 비교한다.

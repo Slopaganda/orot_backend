@@ -197,6 +197,15 @@ class PracticeScoreCalculatorTest {
     }
 
     @Test
+    @DisplayName("FIND 항목은 자릿수 쉼표가 있어도 없어도 같은 값으로 본다")
+    void find_digitGroupingIgnored_isMet() {
+        assertThat(findVerdict("1,180", "DB 쿼리가 초당 1180건으로 늘었다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("4250000", "차이는 4,250,000원이다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("1,180", "초당 11,180건이다.")).isEqualTo(Verdict.NONE);
+        assertThat(findVerdict("1,18", "값은 1,18이다.")).isEqualTo(Verdict.MET);
+    }
+
+    @Test
     @DisplayName("FIND 항목은 더 긴 숫자와 정답 값이 함께 있으면 MET이다")
     void find_valueAlsoAppearsAlone_isMet() {
         assertThat(findVerdict("3200ms", "처음에는 13200ms였고 지금은 3200ms다.")).isEqualTo(Verdict.MET);

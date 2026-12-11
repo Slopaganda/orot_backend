@@ -31,8 +31,8 @@ public interface PracticeProblemRepository extends JpaRepository<PracticeProblem
 
     /**
      * 분야와 난이도에 맞는 공개 문제 중 참여자가 아직 풀지 않은 문제 ID 조회
-     * 평가 중이거나 평가가 끝난 풀이가 있으면 푼 문제로 본다.
-     * 채점에 실패한(FAILED) 풀이는 결과를 받지 못했으므로 푼 것으로 치지 않는다.
+     * 제출한 풀이가 있으면 상태와 관계없이 푼 문제로 본다.
+     * 채점에 실패한(FAILED) 풀이도 푼 문제다. 다시 풀게 하지 않고 저장된 답안을 다시 채점한다.
      *
      * @param fieldId 분야 ID
      * @param difficulty 난이도
@@ -50,7 +50,6 @@ public interface PracticeProblemRepository extends JpaRepository<PracticeProblem
                   from PracticeSubmission s
                   where s.practiceProblem = p
                     and s.user.userId = :userId
-                    and s.status <> com.slop.orot.domain.practice.entity.PracticeSubmissionStatus.FAILED
               )
             """)
     List<Long> findUnsolvedPublishedIds(@Param("fieldId") Long fieldId,

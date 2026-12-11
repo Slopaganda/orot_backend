@@ -90,11 +90,17 @@ public class PracticeProblemService {
         return toResponse(practiceProblemId);
     }
 
-    private PracticeProblemResponse toResponse(Long practiceProblemId) {
-        // 없는 문제와 공개 전 문제를 구분하지 않아야 공개 전 문제의 존재가 노출되지 않음.
-        PracticeProblem practiceProblem = practiceProblemRepository.findPublishedById(practiceProblemId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_PROBLEM_NOT_FOUND));
-
+    /**
+     * 연습 문제를 응답으로 바꾼다.
+     * 풀이 이력처럼 이미 읽어 온 문제를 보여 줄 때 사용하며, 공개 상태는 확인하지 않는다.
+     * 출제 의도, 계산식, 정답 값, 채점 조건은 응답에 담지 않는다.
+     *
+     * @param practiceProblem 분야를 함께 읽어 온 연습 문제
+     * @return 문제와 평가 기준이 담긴 응답
+     *
+     */
+    @Transactional(readOnly = true)
+    public PracticeProblemResponse toResponse(PracticeProblem practiceProblem) {
         List<PracticeCriteriaResponse> criteria = practiceCriteriaRepository
                 .findByPracticeProblemOrderByPracticeCriteriaIdAsc(practiceProblem).stream()
                 .map(practiceCriteria -> new PracticeCriteriaResponse(
@@ -116,5 +122,13 @@ public class PracticeProblemService {
                 practiceProblem.getPassScore(),
                 practiceProblem.getDifficulty().getMaxAnswerLength(),
                 criteria);
+    }
+
+    private PracticeProblemResponse toResponse(Long practiceProblemId) {
+        // 없는 문제와 공개 전 문제를 구분하지 않아야 공개 전 문제의 존재가 노출되지 않음.
+        PracticeProblem practiceProblem = practiceProblemRepository.findPublishedById(practiceProblemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_PROBLEM_NOT_FOUND));
+
+        return toResponse(practiceProblem);
     }
 }
