@@ -55,9 +55,10 @@ public class PracticeProblemDraftValidator {
     // "제품: 문서 요약 API. 문제: 지연"처럼 문장 대신 메모로 쓴 상황 설명
     private static final Pattern MEMO_LABEL = Pattern.compile("(?:^|[\\s.])(?:문제|제품|규모|회사)\\s?:");
     private static final Pattern BROKEN_WORD = Pattern.compile("[가-힣][a-z]{2,}");
-    // 서버가 붙이는 머리글은 "■ 상황" 1개와 자료마다 "■ 자료 N." 1개다. 자료는 3개 이상이어야 한다(지시문 3번).
+    // 서버가 붙이는 머리글은 "■ 상황" 1개와 자료마다 "■ 자료 N." 1개다. 자료는 3~5개여야 한다(지시문 3번).
     // 스키마도 자료 수를 정하지만 스키마를 지키지 않는 LLM 서버도 있어 여기서 한 번 더 센다.
-    private static final int MIN_SECTIONS = 4;
+    private static final int MIN_SECTIONS = 1 + PracticeGenerationResponseFormat.MIN_MATERIALS;
+    private static final int MAX_SECTIONS = 1 + PracticeGenerationResponseFormat.MAX_MATERIALS;
     // 상황과 자료 3~5개를 담으려면 이 정도는 필요하다. 너무 길면 지원자가 시간 안에 읽지 못한다.
     private static final int MIN_SITUATION_LENGTH = 400;
     private static final int MAX_SITUATION_LENGTH = 4000;
@@ -83,6 +84,7 @@ public class PracticeProblemDraftValidator {
         validatePlaceholders(draft, problems);
         validateLeakedPlanning(draft, problems);
         validateHiddenClues(draft, problems);
+        validateCounts(draft, problems);
 
         return problems;
     }
@@ -165,8 +167,8 @@ public class PracticeProblemDraftValidator {
         }
 
         int totalScore = 0;
-        boolean hasFind = false;
-        boolean hasJudge = false;
+        int findCount = 0;
+        int judgeCount = 0;
 
         for (int i = 0; i < criteria.size(); i++) {
             PracticeCriteriaDraft criterion = criteria.get(i);
@@ -188,10 +190,10 @@ public class PracticeProblemDraftValidator {
             }
 
             if (CriteriaType.FIND.name().equals(criterion.itemType())) {
-                hasFind = true;
+                findCount++;
                 validateFind(criterion, situation, name, problems);
             } else if (CriteriaType.JUDGE.name().equals(criterion.itemType())) {
-                hasJudge = true;
+                judgeCount++;
                 validateJudge(criterion, name, problems);
             } else {
                 problems.add(name + "의 item_type은 FIND나 JUDGE여야 합니다.");
@@ -202,8 +204,16 @@ public class PracticeProblemDraftValidator {
             problems.add("max_score 합계가 " + totalScore + "점입니다. 정확히 100점이어야 합니다.");
         }
 
-        if (!hasFind || !hasJudge) {
-            problems.add("FIND 항목과 JUDGE 항목이 각각 1개 이상 있어야 합니다.");
+        // 전체 개수만 보면 FIND 2개에 JUDGE 1개, FIND 3개 같은 구성이 통과한다. 스키마가 정한 유형별 개수를 여기서도 센다.
+        if (findCount < PracticeGenerationResponseFormat.MIN_FIND_ITEMS
+                || findCount > PracticeGenerationResponseFormat.MAX_FIND_ITEMS
+                || judgeCount < PracticeGenerationResponseFormat.MIN_JUDGE_ITEMS
+                || judgeCount > PracticeGenerationResponseFormat.MAX_JUDGE_ITEMS) {
+            problems.add("FIND 항목은 " + PracticeGenerationResponseFormat.MIN_FIND_ITEMS + "~"
+                    + PracticeGenerationResponseFormat.MAX_FIND_ITEMS + "개, JUDGE 항목은 "
+                    + PracticeGenerationResponseFormat.MIN_JUDGE_ITEMS + "~"
+                    + PracticeGenerationResponseFormat.MAX_JUDGE_ITEMS + "개여야 합니다. 지금은 FIND "
+                    + findCount + "개, JUDGE " + judgeCount + "개입니다.");
         }
     }
 
@@ -352,11 +362,25 @@ public class PracticeProblemDraftValidator {
                 .findFirst()
                 .ifPresent(name -> problems.add("문제 글에 답변 칸 이름 \"" + name
                         + "\"이 들어 있습니다. 생각은 plan에만 쓰고, 문제 칸에는 완성된 문제만 씁니다."));
+    }
 
+    // 스키마가 정한 개수 제한을 서버에서도 센다. 스키마를 지키지 않는 LLM 서버가 자료 6개, 단서 10개짜리 답변을 내도 다시 만들게 한다.
+    // 평가 항목의 유형별 개수는 validateCriteria가, JUDGE의 조건 수는 validateJudge가 센다.
+    private void validateCounts(PracticeProblemDraft draft, List<String> problems) {
         String situation = Objects.toString(draft.situation(), "");
         int sections = situation.split(SECTION_MARK, -1).length - 1;
         if (!isBlank(situation) && sections < MIN_SECTIONS) {
             problems.add("materials를 " + (MIN_SECTIONS - 1) + "개 이상 씁니다.");
+        } else if (sections > MAX_SECTIONS) {
+            problems.add("materials는 " + (MAX_SECTIONS - 1) + "개까지 씁니다.");
+        }
+
+        if (draft.clues() != null && draft.clues().size() > PracticeGenerationResponseFormat.MAX_CLUES) {
+            problems.add("clues는 " + PracticeGenerationResponseFormat.MAX_CLUES + "개까지 씁니다.");
+        }
+
+        if (draft.formulas() != null && draft.formulas().size() > PracticeGenerationResponseFormat.MAX_FORMULAS) {
+            problems.add("formulas는 " + PracticeGenerationResponseFormat.MAX_FORMULAS + "줄까지 씁니다.");
         }
     }
 

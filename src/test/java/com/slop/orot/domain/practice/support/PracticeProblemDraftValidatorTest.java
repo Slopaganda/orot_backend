@@ -114,7 +114,7 @@ class PracticeProblemDraftValidatorTest {
                 new PracticeCriteriaDraft("JUDGE", "계획", "", List.of("조건 1", "조건 2"), 30),
                 new PracticeCriteriaDraft("JUDGE", "소통", "", List.of("조건 1", "조건 2"), 30)));
 
-        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("각각 1개 이상"));
+        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("FIND 항목은 1~2개"));
     }
 
     @Test
@@ -261,6 +261,56 @@ class PracticeProblemDraftValidatorTest {
                 valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
 
         assertThat(validator.validate(draft)).containsExactly("materials를 3개 이상 씁니다.");
+    }
+
+    @Test
+    @DisplayName("FIND가 1~2개, JUDGE가 2~4개가 아니면 걸린다")
+    void validate_itemTypeCounts() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        PracticeCriteriaDraft judge = valid.criteria().get(1);
+        // 전체는 3개라 개수 제한(3~6개)은 지키지만 JUDGE가 1개뿐이다.
+        PracticeProblemDraft twoFindOneJudge = withCriteria(List.of(
+                new PracticeCriteriaDraft("FIND", "규칙과 다른 정산금을 찾았는가", "72,000", List.of(), 30),
+                new PracticeCriteriaDraft("FIND", "규칙대로 계산된 정산금을 찾았는가", "108,000", List.of(), 30),
+                new PracticeCriteriaDraft("JUDGE", judge.item(), "", judge.conditions(), 40)));
+        PracticeProblemDraft threeFind = withCriteria(List.of(
+                new PracticeCriteriaDraft("FIND", "규칙과 다른 정산금을 찾았는가", "72,000", List.of(), 20),
+                new PracticeCriteriaDraft("FIND", "규칙대로 계산된 정산금을 찾았는가", "108,000", List.of(), 20),
+                new PracticeCriteriaDraft("FIND", "할인 뒤 결제액을 찾았는가", "140,000", List.of(), 20),
+                new PracticeCriteriaDraft("JUDGE", judge.item(), "", judge.conditions(), 20),
+                new PracticeCriteriaDraft("JUDGE", "수정 계획을 세웠는가", "", judge.conditions(), 20)));
+
+        assertThat(validator.validate(twoFindOneJudge))
+                .containsExactly("FIND 항목은 1~2개, JUDGE 항목은 2~4개여야 합니다. 지금은 FIND 2개, JUDGE 1개입니다.");
+        assertThat(validator.validate(threeFind))
+                .containsExactly("FIND 항목은 1~2개, JUDGE 항목은 2~4개여야 합니다. 지금은 FIND 3개, JUDGE 2개입니다.");
+    }
+
+    @Test
+    @DisplayName("자료 5개, 단서 4개, 계산식 6줄을 넘으면 걸린다")
+    void validate_countUpperBounds() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String sixMaterials = valid.situation()
+                + "■ 자료 4. 배포 기록\n할인 쿠폰 기능은 이번 달 초에 배포했습니다.\n"
+                + "■ 자료 5. 문의 기록\n강사 세 분이 정산금이 적다고 문의했습니다.\n"
+                + "■ 자료 6. 회의 메모\n금요일까지 원인과 보정 계획을 안내하기로 했습니다.\n";
+        List<PracticeClueDraft> fiveClues = List.of(
+                new PracticeClueDraft("강사정산금: 72,000", "ID 103의 정산금이 규칙과 다르다."),
+                new PracticeClueDraft("강사정산금: 108,000", "ID 101의 정산금은 규칙과 같다."),
+                new PracticeClueDraft("실결제액: 140,000", "ID 103의 할인 뒤 금액이다."),
+                new PracticeClueDraft("실결제액: 180,000", "ID 101의 할인 뒤 금액이다."),
+                new PracticeClueDraft("실결제액의 60%", "정산 비율이다."));
+        List<String> sevenFormulas = java.util.Collections.nCopies(7, "200,000 - 20,000 = 180,000");
+
+        assertThat(validator.validate(new PracticeProblemDraft(valid.title(), sixMaterials, valid.requirement(),
+                valid.clues(), valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria())))
+                .containsExactly("materials는 5개까지 씁니다.");
+        assertThat(validator.validate(new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                fiveClues, valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria())))
+                .containsExactly("clues는 4개까지 씁니다.");
+        assertThat(validator.validate(new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                valid.clues(), sevenFormulas, valid.estimatedMinutes(), valid.passScore(), valid.criteria())))
+                .containsExactly("formulas는 6줄까지 씁니다.");
     }
 
     @Test

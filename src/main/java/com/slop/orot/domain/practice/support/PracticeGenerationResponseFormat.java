@@ -43,21 +43,22 @@ public class PracticeGenerationResponseFormat {
     // 배경과 자료를 합친 글은 4,000자 안이어야 한다(PracticeProblemDraftValidator). 8회차 시험에서 4,400~5,500자로 넘친 일이 잦았다.
     private static final int MAX_BACKGROUND_LENGTH = 600;
     private static final int MAX_MATERIAL_LENGTH = 700;
-    private static final int MIN_MATERIALS = 3;
-    private static final int MAX_MATERIALS = 5;
+    // 개수 제한 가운데 private이 아닌 것은 형식 검증(PracticeProblemDraftValidator)이 같은 값으로 한 번 더 센다.
+    static final int MIN_MATERIALS = 3;
+    static final int MAX_MATERIALS = 5;
     private static final int MAX_REQUIREMENT_LENGTH = 1000;
     private static final int MIN_QUOTE_LENGTH = 2;
     private static final int MAX_QUOTE_LENGTH = 200;
     private static final int MIN_SENTENCE_LENGTH = 8;
     private static final int MAX_SENTENCE_LENGTH = 300;
     private static final int MIN_CLUES = 1;
-    private static final int MAX_CLUES = 4;
+    static final int MAX_CLUES = 4;
     private static final int MIN_FORMULAS = 1;
-    private static final int MAX_FORMULAS = 6;
-    private static final int MIN_FIND_ITEMS = 1;
-    private static final int MAX_FIND_ITEMS = 2;
-    private static final int MIN_JUDGE_ITEMS = 2;
-    private static final int MAX_JUDGE_ITEMS = 4;
+    static final int MAX_FORMULAS = 6;
+    static final int MIN_FIND_ITEMS = 1;
+    static final int MAX_FIND_ITEMS = 2;
+    static final int MIN_JUDGE_ITEMS = 2;
+    static final int MAX_JUDGE_ITEMS = 4;
     private static final int MIN_CONDITIONS = 2;
     private static final int MAX_CONDITIONS = 5;
     // LLM은 배점 합계를 100으로 맞추지 못했다(qwen4 시험 4건 중 3건이 120~150점). 그래서 LLM은 항목의 중요도(1~5)만 정하고,
@@ -78,6 +79,9 @@ public class PracticeGenerationResponseFormat {
     // 날짜 뒤에 시각을 붙인 값("2024-03-11 14:20")만 띄어쓰기를 허용한다. "68, 41"처럼 두 값을 이어 쓰지 못하게 한다.
     private static final String VALUE_PATTERN = "^-?[0-9][0-9,.:%/-]{0,18}( [0-9]{1,2}:[0-9]{2}(:[0-9]{2})?)?$";
     private static final Pattern SINGLE_VALUE = Pattern.compile(VALUE_PATTERN);
+    // 쉼표는 자릿수 구분("72,000")에만 쓴다. 뒤에 숫자 3자리가 오지 않는 쉼표는 "68,41"처럼 두 값을 이어 쓴 것이다.
+    // 이 규칙은 서버에서만 본다. 스키마의 글자 모양(VALUE_PATTERN)은 LLM 서버가 처리할 수 있게 단순하게 둔다.
+    private static final Pattern LIST_COMMA = Pattern.compile(",(?![0-9]{3}(?![0-9]))");
 
     // 문제에 남는 글은 한글, 키보드로 칠 수 있는 영문·숫자·기호, 표와 목록에 쓰는 몇 가지 기호만 쓰게 한다.
     // qwen4가 한자("明确指出", "方案的")를 섞어 써서 1회차 시험 10건 중 절반 넘게 버려졌다. LLM 서버는 이 모양 밖의 글자를 내지 못한다.
@@ -164,6 +168,7 @@ public class PracticeGenerationResponseFormat {
             throw new IllegalArgumentException("find_items와 judge_items에 빈 항목(null)을 넣지 않습니다.");
         }
         rejectSectionMark(answer);
+        rejectBlankMaterial(answer);
 
         List<Integer> weights = new ArrayList<>();
         findItems.forEach(find -> weights.add(find.weight()));
@@ -204,15 +209,30 @@ public class PracticeGenerationResponseFormat {
         }
     }
 
+    // 제목이나 내용이 빈 자료에도 서버가 "■ 자료 N." 머리글을 붙이므로, 그대로 두면 형식 검증이 머리글만 있는 자료를 자료 1개로 센다.
+    // 스키마는 최소 길이를 정하지만 공백만으로도 채울 수 있고, 스키마를 지키지 않는 LLM 서버도 있어 합치기 전에 본다.
+    private static void rejectBlankMaterial(Answer answer) {
+        if (answer.materials() == null) {
+            return;
+        }
+        boolean blank = answer.materials().stream().anyMatch(material -> material == null
+                || material.title() == null || material.title().isBlank()
+                || material.content() == null || material.content().isBlank());
+        if (blank) {
+            throw new IllegalArgumentException("materials에 빈 자료가 있습니다. 자료마다 title과 content를 씁니다.");
+        }
+    }
+
     /**
-     * FIND 정답 값이 숫자, 시각, 날짜, 버전 하나인지 본다. 스키마의 expected_value와 같은 모양으로 확인한다.
+     * FIND 정답 값이 숫자, 시각, 날짜, 버전 하나인지 본다. 스키마의 expected_value와 같은 모양인지 확인하고,
+     * 쉼표로 두 값을 이어 쓴 값("68,41")도 거른다. 채점은 정답 글자 전체를 답안에서 찾으므로 값이 둘이면 맞는 답안도 0점이 된다.
      * 스키마를 지키지 않는 LLM 서버가 "사파리 38.2%" 같은 값을 내도 형식 검증에서 걸리게 한다.
      *
      * @param value FIND 정답 값
      * @return 값 하나면 true
      * */
     public static boolean isSingleValue(String value) {
-        return value != null && SINGLE_VALUE.matcher(value).matches();
+        return value != null && SINGLE_VALUE.matcher(value).matches() && !LIST_COMMA.matcher(value).find();
     }
 
     /**

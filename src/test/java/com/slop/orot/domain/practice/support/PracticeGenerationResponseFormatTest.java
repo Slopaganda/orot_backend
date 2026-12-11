@@ -86,6 +86,31 @@ class PracticeGenerationResponseFormatTest {
     }
 
     @Test
+    @DisplayName("제목이나 내용이 빈 자료가 든 답변은 IllegalArgumentException")
+    void parse_blankMaterial() {
+        String rest = """
+                "requirement":"요구","clues":[{"quote":"인용","meaning":"의미"}],"formulas":["1 + 1 = 2"],
+                 "estimated_minutes":60,"pass_score":65,
+                 "find_items":[{"item":"찾기 항목","expected_value":"72,000","weight":2}],
+                 "judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+        String head = "{\"title\":\"제목\",\"background\":\"배경\",\"materials\":[{\"title\":\"서버 로그\",\"content\":\"로그 내용\"},";
+
+        List<String> blankMaterials = List.of(
+                "{\"title\":\"\",\"content\":\"\"}",
+                "{\"title\":\"빈 자료\",\"content\":\"          \"}",
+                "{\"title\":\" \",\"content\":\"로그 내용\"}",
+                "{\"title\":\"내용 없는 자료\"}",
+                "null");
+
+        assertThat(blankMaterials).allSatisfy(material ->
+                assertThatThrownBy(() -> format.parse(head + material + "]," + rest))
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("빈 자료"));
+        assertThat(format.parse(head + "{\"title\":\"배포 기록\",\"content\":\"배포 내용\"}]," + rest).situation())
+                .contains("■ 자료 2. 배포 기록");
+    }
+
+    @Test
     @DisplayName("평가 항목 목록이 빠진 답변은 서버 오류 없이 읽고, 형식 검증에서 걸린다")
     void parse_missingItemLists() {
         String nullFindItems = """
@@ -101,15 +126,18 @@ class PracticeGenerationResponseFormatTest {
         assertThat(withoutFind.criteria()).extracting("itemType").containsExactly("JUDGE");
         PracticeProblemDraftValidator validator = new PracticeProblemDraftValidator();
         assertThat(validator.validate(empty)).anyMatch(problem -> problem.contains("criteria"));
-        assertThat(validator.validate(withoutFind)).anyMatch(problem -> problem.contains("FIND 항목과 JUDGE 항목"));
+        assertThat(validator.validate(withoutFind)).anyMatch(problem -> problem.contains("지금은 FIND 0개, JUDGE 1개"));
     }
 
     @Test
     @DisplayName("FIND 정답 값이 값 하나인지 스키마와 같은 모양으로 확인한다")
     void isSingleValue() {
-        assertThat(List.of("72,000", "14:02:05", "2024-03-11 14:20", "38.2%", "-15", "1.2.3"))
+        assertThat(List.of("72,000", "1,234,567.5", "14:02:05", "2024-03-11 14:20", "38.2%", "-15", "1.2.3"))
                 .allMatch(PracticeGenerationResponseFormat::isSingleValue);
         assertThat(List.of("30초", "사파리 38.2%", "17965, 22480, 9612", "운영팀", ""))
+                .noneMatch(PracticeGenerationResponseFormat::isSingleValue);
+        // 쉼표 뒤에 숫자 3자리가 오지 않으면 자릿수 구분이 아니라 두 값을 이어 쓴 것이다.
+        assertThat(List.of("68,41", "1,2,3", "12,34", "72,0000"))
                 .noneMatch(PracticeGenerationResponseFormat::isSingleValue);
         assertThat(PracticeGenerationResponseFormat.isSingleValue(null)).isFalse();
     }
