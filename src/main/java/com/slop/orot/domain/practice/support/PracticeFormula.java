@@ -19,6 +19,7 @@ public record PracticeFormula(
         String relation,
         BigDecimal right,
         BigDecimal tolerance,
+        BigDecimal divisionNoise,
         List<Literal> leftNumbers,
         List<Literal> rightNumbers
 ) {
@@ -39,7 +40,7 @@ public record PracticeFormula(
          * */
         public BigDecimal value() {
             BigDecimal value = negative ? magnitude.negate() : magnitude;
-            return percent ? value.divide(BigDecimal.valueOf(100), MATH_CONTEXT) : value;
+            return percent ? value.movePointLeft(2) : value;
         }
 
         private Literal asScaling() {
@@ -47,7 +48,9 @@ public record PracticeFormula(
         }
     }
 
-    private static final MathContext MATH_CONTEXT = MathContext.DECIMAL64;
+    // 덧셈·뺄셈·곱셈과 %는 자릿수를 끊지 않고 정확히 계산한다. 16자리에서 끊으면 "10000000000000000 + 1"의 1이 사라진다.
+    // 나눗셈만 몫이 끝나지 않을 수 있어 34자리에서 끊는다.
+    private static final MathContext DIVISION_CONTEXT = MathContext.DECIMAL128;
     private static final BigDecimal RELATIVE_TOLERANCE = new BigDecimal("1e-9");
     private static final Pattern RELATION = Pattern.compile("!=|>=|<=|≠|≥|≤|==|=|>|<");
     private static final Pattern UNIT_AFTER_NUMBER = Pattern.compile("(?<=[\\d%])\\s*[가-힣A-Za-z]+");
@@ -55,6 +58,8 @@ public record PracticeFormula(
     // 괄호와 앞에 붙은 마이너스를 이만큼까지만 겹쳐 쓸 수 있다. 자료 속 계산식은 몇 겹이면 충분하다.
     // 이 한도가 없으면 아주 깊은 식에서 서버가 StackOverflowError로 멈춘다.
     private static final int MAX_DEPTH = 50;
+    // 자료 속 계산식 한 줄은 이보다 훨씬 짧다. 자릿수를 끊지 않고 계산하므로 아주 긴 식이 계산을 오래 붙잡지 못하게 길이를 막는다.
+    private static final int MAX_LINE_LENGTH = 500;
 
     /**
      * 계산식 한 줄을 읽고 양쪽을 계산한다.
@@ -66,6 +71,9 @@ public record PracticeFormula(
     public static PracticeFormula parse(String line) {
         if (line == null || line.isBlank()) {
             throw new IllegalArgumentException("계산식이 비어 있습니다.");
+        }
+        if (line.strip().length() > MAX_LINE_LENGTH) {
+            throw new IllegalArgumentException("계산식 한 줄이 " + MAX_LINE_LENGTH + "자를 넘습니다.");
         }
 
         // 단위는 빈칸으로 바꾼다. 그냥 지우면 "1ms2"가 "12"로 붙어 버린다. 빈칸이 남으면 연산 기호가 없는 식으로 거절된다.
@@ -89,8 +97,10 @@ public record PracticeFormula(
         BigDecimal left = leftParser.parseAll();
         BigDecimal right = rightParser.parseAll();
 
+        BigDecimal divisionNoise = divisionNoise(leftParser, rightParser, left, right);
+
         return new PracticeFormula(line.strip(), left, relation, right,
-                tolerance(leftParser, rightParser, left, right),
+                tolerance(leftParser, rightParser, divisionNoise), divisionNoise,
                 List.copyOf(leftParser.numbers), List.copyOf(rightParser.numbers));
     }
 
@@ -105,15 +115,18 @@ public record PracticeFormula(
 
     /**
      * 계산 결과가 적힌 관계를 지키는지 본다.
-     * =, !=는 반올림 차이를 허용한다. 한쪽이 숫자 하나뿐이면 그 숫자의 소수 자릿수만큼이다. (33.3과 100/3은 같다)
+     * =, !=는 반올림 차이를 허용한다. 한쪽이 숫자 하나뿐이고 반대쪽에 곱셈·나눗셈이 있으면 그 숫자의 소수 자릿수만큼이다.
+     * (33.3과 100/3은 같다) 덧셈·뺄셈만 한 결과는 정확히 같아야 한다. (1.4 + 1.4 = 3은 틀린 식이다)
      * 양쪽이 모두 계산식이면 나눗셈이 있을 때만 아주 작은 오차를 허용한다.
      * >, <, >=, <=는 계산한 값을 그대로 비교한다. 크기 비교에 반올림 차이를 허용하면 "10 / 3 <= 3"이 맞는 식이 된다.
+     * 다만 나눗셈이 남긴 아주 작은 오차만큼 가까운 두 값은 같은 값으로 본다. ("1 / 3 * 3"은 1보다 작지 않다)
      *
      * @return 관계가 맞으면 true
      * */
     public boolean holds() {
-        boolean equal = left.subtract(right).abs().compareTo(tolerance) <= 0;
-        int compared = left.compareTo(right);
+        BigDecimal difference = left.subtract(right).abs();
+        boolean equal = difference.compareTo(tolerance) <= 0;
+        int compared = difference.compareTo(divisionNoise) <= 0 ? 0 : left.compareTo(right);
 
         return switch (relation) {
             case "=" -> equal;
@@ -139,9 +152,11 @@ public record PracticeFormula(
     // 같다고 볼 차이를 정한다.
     // - 양쪽이 모두 숫자 하나면 계산할 것이 없으므로 정확히 같아야 한다. (1000000000과 1000000001은 다르다)
     // - 한쪽만 숫자 하나면, 다른 쪽 계산 결과를 그 숫자의 소수 자릿수로 반올림한 차이까지 허용한다. (100 / 3 = 33.3)
+    //   다른 쪽에 곱셈이나 나눗셈이 있을 때만이다. 덧셈·뺄셈만 한 결과는 소수 자리가 늘지 않아 반올림해서 적을 일이 없다.
+    //   반올림을 허용하면 "1.4 + 1.4 = 3", "38.2 + 41.5 = 80" 같은 틀린 합계가 통과한다.
     // - 양쪽이 모두 계산식이면 나눗셈의 아주 작은 오차만 허용한다. 나눗셈이 없으면 오차가 생기지 않으므로 정확히 같아야 한다.
     //   (1,000,000,000 + 1과 500,000,000 * 2는 다르다. 큰 수에 비율로 오차를 허용하면 1 차이가 묻힌다)
-    private static BigDecimal tolerance(Parser leftParser, Parser rightParser, BigDecimal left, BigDecimal right) {
+    private static BigDecimal tolerance(Parser leftParser, Parser rightParser, BigDecimal divisionNoise) {
         boolean leftSingle = leftParser.singleNumberScale >= 0;
         boolean rightSingle = rightParser.singleNumberScale >= 0;
 
@@ -149,9 +164,19 @@ public record PracticeFormula(
             return BigDecimal.ZERO;
         }
         if (leftSingle || rightSingle) {
-            int scale = leftSingle ? leftParser.singleNumberScale : rightParser.singleNumberScale;
-            return BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal.TWO);
+            Parser single = leftSingle ? leftParser : rightParser;
+            Parser computed = leftSingle ? rightParser : leftParser;
+            if (!computed.multipliedOrDivided) {
+                return BigDecimal.ZERO;
+            }
+            return BigDecimal.ONE.movePointLeft(single.singleNumberScale).divide(BigDecimal.TWO);
         }
+        return divisionNoise;
+    }
+
+    // 나눗셈이 남긴 오차로 볼 차이를 정한다. 나눗셈은 34자리에서 끊으므로 "1 / 3 * 3"은 1이 아니라 0.999...가 된다.
+    // 나눗셈이 없으면 오차가 생기지 않으므로 0이다.
+    private static BigDecimal divisionNoise(Parser leftParser, Parser rightParser, BigDecimal left, BigDecimal right) {
         if (!leftParser.divided && !rightParser.divided) {
             return BigDecimal.ZERO;
         }
@@ -175,6 +200,8 @@ public record PracticeFormula(
         private int groupPercents;
         // 나눗셈을 한 번이라도 했는지. 나눗셈만 계산 결과에 오차를 남긴다
         private boolean divided;
+        // 곱셈이나 나눗셈을 한 번이라도 했는지. 곱하거나 나눈 결과만 소수 자리가 늘어 반올림해서 적을 수 있다
+        private boolean multipliedOrDivided;
 
         private Parser(String text, String line) {
             this.text = text;
@@ -207,9 +234,9 @@ public record PracticeFormula(
             while (true) {
                 skipSpaces();
                 if (consume('+')) {
-                    value = value.add(parseTerm(), MATH_CONTEXT);
+                    value = value.add(parseTerm());
                 } else if (consume('-') || consume('−')) {
-                    value = value.subtract(parseTerm(), MATH_CONTEXT);
+                    value = value.subtract(parseTerm());
                 } else {
                     return value;
                 }
@@ -225,18 +252,19 @@ public record PracticeFormula(
             while (true) {
                 skipSpaces();
                 if (consume('*') || consume('×')) {
-                    value = value.multiply(parseFactor(), MATH_CONTEXT);
+                    value = value.multiply(parseFactor());
                 } else if (consume('/') || consume('÷')) {
                     BigDecimal divisor = parseFactor();
                     if (divisor.signum() == 0) {
                         throw error("0으로 나눌 수 없습니다");
                     }
-                    value = value.divide(divisor, MATH_CONTEXT);
+                    value = value.divide(divisor, DIVISION_CONTEXT);
                     divided = true;
                 } else {
                     break;
                 }
                 scaled = true;
+                multipliedOrDivided = true;
                 literals.add(lastLiteral);
             }
 
@@ -320,7 +348,7 @@ public record PracticeFormula(
                 return value;
             }
             groupPercents++;
-            return value.divide(BigDecimal.valueOf(100), MATH_CONTEXT);
+            return value.movePointLeft(2);
         }
 
         private boolean consume(char expected) {

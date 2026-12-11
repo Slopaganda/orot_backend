@@ -133,6 +133,12 @@ class PracticeProblemReviewerTest {
         // 거꾸로 자료의 40명은 40%의 근거가 아니다.
         assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("40% < 60%"))))
                 .singleElement().asString().contains("숫자 40%가");
+        // 표에서 숫자와 % 사이를 탭으로 띄워도 백분율로 읽는다.
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String tabbed = PracticeProblemDraftFixture.SITUATION + "전환율\t37\t%\n";
+        assertThat(reviewer.review(withSituation(valid, tabbed, List.of("37 < 40"))))
+                .singleElement().asString().contains("숫자 37가");
+        assertThat(reviewer.review(withSituation(valid, tabbed, List.of("37% < 60%")))).isEmpty();
     }
 
     @Test

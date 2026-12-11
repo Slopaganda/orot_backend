@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -104,6 +106,54 @@ class PracticeFormulaTest {
 
         assertThatThrownBy(() -> PracticeFormula.parse(deep)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PracticeFormula.parse(deepMinus)).isInstanceOf(IllegalArgumentException.class);
+        // 길이 제한(500자) 안에서도 50겹을 넘으면 거절한다.
+        assertThatThrownBy(() -> PracticeFormula.parse("(".repeat(60) + "1" + ")".repeat(60) + " = 1"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("겹을 넘습니다");
+        assertThatThrownBy(() -> PracticeFormula.parse("-".repeat(60) + "(1) = 1"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("겹을 넘습니다");
+    }
+
+    @Test
+    @DisplayName("한 줄이 500자를 넘는 계산식은 거절한다")
+    void parse_tooLong() {
+        String longSum = "1 + ".repeat(200) + "1 = 201";
+
+        assertThatThrownBy(() -> PracticeFormula.parse(longSum))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("500자를 넘습니다");
+        assertThat(PracticeFormula.parse("1 + ".repeat(100) + "1 = 101").holds()).isTrue();
+    }
+
+    @Test
+    @DisplayName("덧셈·뺄셈만 한 결과는 정확히 같아야 하고, 곱하거나 나눈 결과는 반올림해서 적을 수 있다")
+    void holds_roundingNeedsMultiplicationOrDivision() {
+        assertThat(List.of("1.4 + 1.4 = 3", "38.2 + 41.5 = 80", "50% + 25.5% = 76%", "3 = 1.4 + 1.4"))
+                .noneMatch(line -> PracticeFormula.parse(line).holds());
+        assertThat(List.of("1.4 + 1.4 = 2.8", "50% + 25.5% = 75.5%", "12,345 * 3.3% = 407", "333 * 1.15 = 383", "100 / 3 = 33.3"))
+                .allMatch(line -> PracticeFormula.parse(line).holds());
+    }
+
+    @Test
+    @DisplayName("덧셈·뺄셈·곱셈은 자릿수를 끊지 않고 계산한다")
+    void holds_exactArithmetic() {
+        assertThat(List.of(
+                "10000000000000000 + 1 = 10000000000000000",
+                "10000000000000001 - 1 = 10000000000000001",
+                "10000000000000001 / 1 = 10000000000000000"))
+                .noneMatch(line -> PracticeFormula.parse(line).holds());
+        assertThat(List.of(
+                "9999999999999999 + 1 = 10000000000000000",
+                "123456789 * 1000000001 = 123456789123456789"))
+                .allMatch(line -> PracticeFormula.parse(line).holds());
+    }
+
+    @Test
+    @DisplayName("나눗셈이 남긴 오차만큼 가까운 두 값은 크기 비교에서 같은 값으로 본다")
+    void holds_orderIgnoresDivisionNoise() {
+        assertThat(List.of("1 / 3 * 3 < 1", "1 / 3 * 3 > 1"))
+                .noneMatch(line -> PracticeFormula.parse(line).holds());
+        // 반올림한 값과의 차이는 오차가 아니라 실제 차이다.
+        assertThat(List.of("1 / 3 * 3 >= 1", "1 / 3 * 3 <= 1", "2 / 3 > 0.66", "2 / 3 < 0.67"))
+                .allMatch(line -> PracticeFormula.parse(line).holds());
     }
 
     @ParameterizedTest

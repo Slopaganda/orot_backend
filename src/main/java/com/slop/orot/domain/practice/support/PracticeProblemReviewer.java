@@ -170,8 +170,9 @@ public class PracticeProblemReviewer {
             boolean negative = before >= 0 && (text.charAt(before) == '-' || text.charAt(before) == '−')
                     && (before == 0 || !Character.isLetterOrDigit(text.charAt(before - 1)));
 
+            // 표에서는 숫자와 % 사이를 탭으로 띄우기도 한다. 같은 줄의 빈칸과 탭만 건너뛰고, 줄이 바뀌면 다른 값으로 본다.
             int after = matcher.end();
-            while (after < text.length() && text.charAt(after) == ' ') {
+            while (after < text.length() && (text.charAt(after) == ' ' || text.charAt(after) == '\t')) {
                 after++;
             }
             boolean percent = after < text.length() && text.charAt(after) == '%';
