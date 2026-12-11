@@ -15,7 +15,8 @@ import java.time.LocalDateTime;
  * @param title 문제 제목
  * @param status 풀이 상태. COMPANY면 DRAFT·SUBMITTED·EVALUATING·FAILED·PASSED·EXPIRED,
  *               PRACTICE면 EVALUATING·DONE·FAILED
- * @param activityAt 정렬 기준 시각. 제출했으면 제출 시각, 실무 풀이를 아직 작성 중이면 참여한 시각
+ * @param activityAt 정렬 기준 시각. 제출했으면 제출 시각, 실무 풀이를 아직 제출하지 않았으면 마지막으로 저장한 시각
+ *                   (다시 참여한 시각, 임시 저장한 시각 중 늦은 쪽)
  * @param companyName 출제 기업 이름 (COMPANY만)
  * @param expired 작성 중인 실무 풀이의 마감 시각이 지났는지 (SUB-003 목록과 같은 기준)
  * @param fieldName 분야 이름 (PRACTICE만)
