@@ -38,4 +38,13 @@ public class User {
         this.isAgreed = true;
         this.agreedAt = LocalDateTime.now();
     }
+
+    /**
+     * 닉네임을 바꾼다. 중복 검사는 호출하는 쪽(UserService)에서 먼저 한다.
+     *
+     * @param nickname 새 닉네임
+     * */
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
 }

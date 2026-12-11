@@ -49,6 +49,7 @@ public enum ErrorCode {
     ATTACHMENT_INVALID_TYPE(HttpStatus.BAD_REQUEST, "첨부할 수 없는 파일 형식입니다."),
     ATTACHMENT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "첨부 파일은 최대 5개까지 올릴 수 있습니다."),
     ATTACHMENT_STORAGE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "파일 저장에 실패했습니다.");
+    PRACTICE_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "연습 문제를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
     private final HttpStatus status;
     private final String message;
