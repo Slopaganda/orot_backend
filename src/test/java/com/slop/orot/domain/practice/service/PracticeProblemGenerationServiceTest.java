@@ -13,6 +13,7 @@ import com.slop.orot.domain.practice.support.PracticeGenerationPromptBuilder;
 import com.slop.orot.domain.practice.support.PracticeGenerationResponseFormat;
 import com.slop.orot.domain.practice.support.PracticeProblemDraftFixture;
 import com.slop.orot.domain.practice.support.PracticeProblemDraftValidator;
+import com.slop.orot.domain.practice.support.PracticeProblemReviewer;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import com.slop.orot.infra.ai.LlmClient;
@@ -73,14 +74,14 @@ class PracticeProblemGenerationServiceTest {
         service = new PracticeProblemGenerationService(fieldRepository, practiceProblemRepository,
                 practiceProblemWriter, new PracticeGenerationPromptBuilder(),
                 new PracticeGenerationResponseFormat(jsonMapper), new PracticeProblemDraftValidator(),
-                llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, TOTAL_TIMEOUT_SECONDS);
+                new PracticeProblemReviewer(), llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, TOTAL_TIMEOUT_SECONDS);
 
         field = Field.builder().fieldName("백엔드").build();
         ReflectionTestUtils.setField(field, "fieldId", FIELD_ID);
     }
 
     @Test
-    @DisplayName("형식 검증을 통과하면 공개 상태로 저장한다")
+    @DisplayName("형식과 검수를 모두 통과하면 공개 상태로 저장한다")
     void generate_published() {
         givenField();
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
@@ -91,7 +92,84 @@ class PracticeProblemGenerationServiceTest {
 
         assertThat(response.status()).isEqualTo(PracticeProblemStatus.PUBLISHED);
         assertThat(response.attempts()).isEqualTo(1);
-        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any());
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), eq(List.of()));
+    }
+
+    @Test
+    @DisplayName("계산식이 맞지 않으면 검수 사유와 함께 저장한다")
+    void generate_needsCheck() {
+        givenField();
+        PracticeProblemDraft wrong = PracticeProblemDraftFixture.withFormulas(List.of("150,000 - 10,000 != 140,000"));
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any())).willReturn(json(wrong));
+        givenSaved("계산식이 맞지 않습니다");
+
+        service.generate(REQUEST);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).singleElement().asString().startsWith("계산식이 맞지 않습니다");
+        verify(llmClient, times(MAX_ATTEMPTS)).complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any());
+    }
+
+    @Test
+    @DisplayName("마지막 시도에서 단서 인용만 자료에 없으면 버리지 않고 검수 사유와 함께 저장한다")
+    void generate_clueQuoteOnlyNeedsCheck() {
+        givenField();
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        PracticeProblemDraft wrongQuote = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new com.slop.orot.domain.practice.dto.PracticeProblemDraft.PracticeClueDraft(
+                        "승인 지연 시간은 999ms", "자료에 없는 인용")),
+                valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any())).willReturn(json(wrongQuote));
+        givenSaved("출제 의도의 단서가 문제 자료에 없습니다");
+
+        service.generate(REQUEST);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).singleElement().asString().contains("999ms");
+    }
+
+    @Test
+    @DisplayName("검수에 걸린 초안을 보관한 뒤 시간 초과가 나면, 보관한 초안을 확인 필요로 저장한다")
+    void generate_timeoutAfterReview() {
+        givenField();
+        PracticeProblemDraft wrong = PracticeProblemDraftFixture.withFormulas(List.of("150,000 - 10,000 != 140,000"));
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
+                .willReturn(json(wrong))
+                .willThrow(new LlmTimeoutException("시간 초과", null));
+        givenSaved("계산식이 맞지 않습니다");
+
+        PracticeProblemGenerateResponse response = service.generate(REQUEST);
+
+        assertThat(response.attempts()).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).singleElement().asString().startsWith("계산식이 맞지 않습니다");
+    }
+
+    @Test
+    @DisplayName("검수에 걸리면 걸린 이유를 알려 주며 다시 만들고, 고친 초안은 공개 상태로 저장한다")
+    void generate_retryAfterReview() {
+        givenField();
+        PracticeProblemDraft wrong = PracticeProblemDraftFixture.withFormulas(List.of("150,000 - 10,000 != 140,000"));
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
+                .willReturn(json(wrong), json(PracticeProblemDraftFixture.valid()));
+        givenSaved(null);
+
+        PracticeProblemGenerateResponse response = service.generate(REQUEST);
+
+        assertThat(response.attempts()).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).isEmpty();
+        ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+        verify(llmClient, times(2)).complete(anyString(), prompts.capture(), anyMap(), eq(MAX_TOKENS), any());
+        assertThat(prompts.getAllValues().get(1)).contains("계산식이 맞지 않습니다");
     }
 
     @Test
@@ -143,7 +221,7 @@ class PracticeProblemGenerationServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_GENERATION_FAILED);
         verify(llmClient, times(MAX_ATTEMPTS)).complete(anyString(), anyString(), anyMap(), anyInt(), any());
-        verify(practiceProblemWriter, never()).save(any(), any(), any());
+        verify(practiceProblemWriter, never()).save(any(), any(), any(), anyList());
     }
 
     @Test
@@ -152,7 +230,7 @@ class PracticeProblemGenerationServiceTest {
         service = new PracticeProblemGenerationService(fieldRepository, practiceProblemRepository,
                 practiceProblemWriter, new PracticeGenerationPromptBuilder(),
                 new PracticeGenerationResponseFormat(jsonMapper), new PracticeProblemDraftValidator(),
-                llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, 1);
+                new PracticeProblemReviewer(), llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, 1);
         givenField();
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any())).willAnswer(invocation -> {
             Thread.sleep(1100);
@@ -216,7 +294,7 @@ class PracticeProblemGenerationServiceTest {
                 .field(field).difficulty(Difficulty.INTERMEDIATE).title("t").situation("s").requirement("r")
                 .intent("i").formula("f").estimatedMinutes(90).passScore(60).checkReason(checkReason).build();
         ReflectionTestUtils.setField(saved, "practiceProblemId", 10L);
-        given(practiceProblemWriter.save(eq(field), eq(Difficulty.INTERMEDIATE), any())).willReturn(saved);
+        given(practiceProblemWriter.save(eq(field), eq(Difficulty.INTERMEDIATE), any(), anyList())).willReturn(saved);
     }
 
     private String json(PracticeProblemDraft draft) {

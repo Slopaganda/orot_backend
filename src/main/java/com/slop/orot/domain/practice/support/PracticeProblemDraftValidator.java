@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 /**
  * LLM이 만든 문제 초안이 저장할 수 있는 모양인지 확인한다. (PRAC-001)
  * 여기서 걸린 초안은 저장하지 않고 다시 만든다. 걸린 이유는 다음 요청에 함께 보낸다.
+ * 숫자가 맞는지 같은 내용 검수는 PracticeProblemReviewer가 한다.
  * */
 @Component
 public class PracticeProblemDraftValidator {
@@ -77,7 +78,7 @@ public class PracticeProblemDraftValidator {
         List<String> problems = new ArrayList<>();
 
         validateProblem(draft, problems);
-        validateClues(draft.clues(), draft.situation(), problems);
+        validateClues(draft.clues(), problems);
         validateFormulas(draft.formulas(), problems);
         validateCriteria(draft.criteria(), draft.situation(), problems);
         validateScript(draft, problems);
@@ -130,7 +131,8 @@ public class PracticeProblemDraftValidator {
         }
     }
 
-    private void validateClues(List<PracticeClueDraft> clues, String situation, List<String> problems) {
+    // 인용이 자료에 있는지는 PracticeProblemReviewer가 본다. 여기서 막으면 마지막 시도에서 인용만 틀린 초안이 확인 필요로 저장되지 않고 버려진다.
+    private void validateClues(List<PracticeClueDraft> clues, List<String> problems) {
         if (clues == null || clues.isEmpty()) {
             problems.add("clues가 비어 있습니다. 자료에 넣어 둔 단서를 1개 이상 씁니다.");
             return;
@@ -142,19 +144,20 @@ public class PracticeProblemDraftValidator {
                 return;
             }
         }
-
-        // 단서 인용은 출제 의도(intent)에 "자료에 이렇게 적혀 있다"는 근거로 저장된다. 자료에 없는 글이면 근거가 거짓이 된다.
-        for (PracticeClueDraft clue : clues) {
-            if (!PracticeTextMatcher.containsQuote(clue.quote(), situation)) {
-                problems.add("clues의 quote \"" + clue.quote().strip() + "\"가 문제 자료에 글자 그대로 없습니다. "
-                        + "자료에 적은 글을 그대로 옮깁니다.");
-            }
-        }
     }
 
     private void validateFormulas(List<String> formulas, List<String> problems) {
         if (formulas == null || formulas.isEmpty()) {
             problems.add("formulas가 비어 있습니다. 자료 속 숫자 관계를 1줄 이상 씁니다.");
+            return;
+        }
+
+        for (String formula : formulas) {
+            try {
+                PracticeFormula.parse(formula);
+            } catch (IllegalArgumentException e) {
+                problems.add(e.getMessage());
+            }
         }
     }
 
@@ -231,7 +234,8 @@ public class PracticeProblemDraftValidator {
         } else {
             // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다. 서버가 붙인 자료 번호는 자료 내용이 아니므로 빼고 찾는다.
             String content = PracticeGenerationResponseFormat.withoutMaterialNumbers(situation);
-            if (!PracticeTextMatcher.containsValue(expectedValue.strip(), content)) {
+            // 채점보다 엄격하게 본다. "14:02:05"만 적힌 자료에서 "14:02"를 찾았다고 하지 않는다.
+            if (!PracticeTextMatcher.containsWholeValue(expectedValue.strip(), content)) {
                 problems.add(name + "(FIND)의 expected_value \"" + expectedValue.strip()
                         + "\"가 문제 자료에 글자 그대로 적혀 있지 않습니다.");
             }
@@ -388,7 +392,7 @@ public class PracticeProblemDraftValidator {
      * 자료에 숨긴 함정을 문제가 먼저 알려 주는지 본다. (지시문 4번)
      * 3회차 시험에서 게시된 4개 중 2개가 요구사항이나 상황 설명에 "메일의 배치 건수와 설정값이 다르다"처럼 정답을 적어 두었다.
      * - 상황 설명(자료 앞부분)이나 요구사항에 FIND 정답 값이 적혀 있으면 안 된다.
-     * - 요구사항에 단서 인용이 그대로 들어 있으면 안 된다.
+     * - 상황 설명이나 요구사항에 단서 인용이 그대로 들어 있으면 안 된다.
      * - 상황 설명은 회사 안 사람이 쓴 글이므로 "지원자"가 나올 일이 없다.
      * */
     private void validateHiddenClues(PracticeProblemDraft draft, List<String> problems) {
@@ -446,6 +450,13 @@ public class PracticeProblemDraftValidator {
                         && PracticeTextMatcher.containsQuote(clue.quote(), requirement)) {
                     problems.add("requirement에 단서 \"" + clue.quote().strip() + "\"가 그대로 적혀 있습니다. "
                             + "requirement에는 할 일과 제출물만 쓰고, 단서가 어디 있는지는 알려 주지 않습니다.");
+                }
+                // 배경은 참여자가 가장 먼저 읽는 글이다. 단서가 배경에 있으면 자료를 읽지 않아도 어디가 이상한지 안다.
+                // 같은 글이 자료에도 있는지는 따지지 않는다. 자료에만 있는 단서는 여기에 걸리지 않는다.
+                if (clue != null && !isBlank(clue.quote())
+                        && PracticeTextMatcher.containsQuote(clue.quote(), backgroundText)) {
+                    problems.add("background에 clues의 quote \"" + clue.quote().strip() + "\"가 그대로 적혀 있습니다. "
+                            + "이 글은 materials 안에만 두고, background에는 회사 상황만 씁니다.");
                 }
             }
         }

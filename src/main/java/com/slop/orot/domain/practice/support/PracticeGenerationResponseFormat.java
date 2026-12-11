@@ -9,6 +9,8 @@ import com.slop.orot.domain.practice.entity.CriteriaType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -90,6 +92,8 @@ public class PracticeGenerationResponseFormat {
     private static final String SECTION_MARK = "■";
     // 서버가 붙이는 자료 머리글의 번호 부분 ("■ 자료 1.")
     private static final Pattern MATERIAL_NUMBER = Pattern.compile(SECTION_MARK + " 자료 [0-9]+\\.");
+    // 서버가 붙이는 머리글 글자 ("■ 상황", "■ 자료 1."). 자료 제목은 LLM이 쓴 글이라 머리글에 넣지 않는다.
+    private static final Pattern SECTION_HEADER = Pattern.compile(SECTION_MARK + " (?:상황|자료 [0-9]+\\.)");
     // "..."처럼 점을 세 번 이어 쓰지 못하게 한다. qwen4가 값을 "...(과제와 제출물)..."처럼 자리만 채워 내는 일이 많았다.
     private static final String TEXT_PATTERN = "^(" + LETTER + "|\\." + LETTER + "|\\.\\." + LETTER + ")*\\.{0,2}$";
 
@@ -155,7 +159,11 @@ public class PracticeGenerationResponseFormat {
 
         Answer answer;
         try {
-            answer = jsonMapper.readValue(content.substring(start, end + 1), Answer.class);
+            // 소수는 BigDecimal로 읽어 65.0000000000000001 같은 값이 double로 65.0이 되지 않게 한다.
+            JsonNode tree = jsonMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readTree(content.substring(start, end + 1));
+            rejectFractionalIntegers(tree);
+            answer = jsonMapper.treeToValue(tree, Answer.class);
         } catch (JacksonException e) {
             throw new IllegalArgumentException("문제 생성 답변을 JSON으로 읽을 수 없습니다.", e);
         }
@@ -191,6 +199,24 @@ public class PracticeGenerationResponseFormat {
 
     // ■는 서버가 붙이는 머리글 표시다. LLM이 배경이나 자료에 ■를 쓰면 "■ 자료"를 기준으로 배경을 나누는 검사가 엉뚱한 곳에서
     // 끊겨, 그 뒤 배경 글이 정답 노출 검사를 건너뛴다. 스키마도 ■를 막지만 스키마를 지키지 않는 LLM 서버도 있어 여기서 한 번 더 본다.
+    // 정수 칸(estimated_minutes, pass_score, weight)에 70.9 같은 소수가 오면 70으로 잘라 읽지 않고 다시 만들게 한다.
+    // 65.0처럼 소수점 아래가 0이면 JSON에서 정수와 같은 값이라 그대로 65로 읽는다.
+    private static void rejectFractionalIntegers(JsonNode tree) {
+        List<JsonNode> integers = new ArrayList<>();
+        integers.add(tree.path("estimated_minutes"));
+        integers.add(tree.path("pass_score"));
+        for (String items : List.of("find_items", "judge_items")) {
+            for (JsonNode item : tree.path(items)) {
+                integers.add(item.path("weight"));
+            }
+        }
+        for (JsonNode number : integers) {
+            if (number.isFloatingPointNumber() && number.decimalValue().stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("estimated_minutes, pass_score, weight에는 소수가 아닌 정수를 씁니다: " + number);
+            }
+        }
+    }
+
     private static void rejectSectionMark(Answer answer) {
         List<String> texts = new ArrayList<>();
         texts.add(answer.background());
@@ -244,6 +270,17 @@ public class PracticeGenerationResponseFormat {
      * */
     public static String withoutMaterialNumbers(String situation) {
         return MATERIAL_NUMBER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK + " 자료");
+    }
+
+    /**
+     * 상황 글에서 서버가 붙인 머리글 글자("상황", "자료 1.")를 뺀다. 단서 인용을 자료와 대조할 때 머리글을 LLM이 쓴 자료로 보면 안 된다.
+     * ■는 남겨서 배경과 자료, 자료와 자료가 한 글로 이어지지 않게 한다. LLM은 ■를 쓸 수 없으므로 인용이 ■를 건너 맞는 일은 없다.
+     *
+     * @param situation 상황 글
+     * @return 머리글 글자를 뺀 상황 글
+     * */
+    public static String withoutSectionHeaders(String situation) {
+        return SECTION_HEADER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK);
     }
 
     // 배경과 자료를 지원자에게 보일 상황 글 하나로 합친다.

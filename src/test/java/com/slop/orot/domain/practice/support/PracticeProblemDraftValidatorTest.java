@@ -71,14 +71,37 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
-    @DisplayName("단서 인용이 문제 자료에 없으면 걸린다")
+    @DisplayName("더 긴 시각의 일부로만 적힌 값은 FIND 정답 값으로 인정하지 않고, %가 붙은 숫자는 인정한다")
+    void validate_expectedValueInsideLongerChunk() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        List<PracticeCriteriaDraft> time = new ArrayList<>(valid.criteria());
+        time.set(0, new PracticeCriteriaDraft("FIND", "장애가 시작된 시각을 찾았는가", "14:02", List.of(), 30));
+
+        assertThat(validator.validate(withSituation(valid.situation() + "장애 시작: 14:02:05\n", time)))
+                .singleElement().asString().contains("\"14:02\"").contains("문제 자료");
+        assertThat(validator.validate(withSituation(valid.situation() + "장애 시작: 14:02\n", time))).isEmpty();
+
+        // 정답 값에는 단위를 붙이지 않으므로 자료의 "60%"에서 "60"을 찾는다.
+        List<PracticeCriteriaDraft> percent = new ArrayList<>(valid.criteria());
+        percent.set(0, new PracticeCriteriaDraft("FIND", "강사에게 돌아가는 비율을 찾았는가", "60", List.of(), 30));
+        assertThat(validator.validate(withSituation(valid.situation(), percent))).isEmpty();
+    }
+
+    private PracticeProblemDraft withSituation(String situation, List<PracticeCriteriaDraft> criteria) {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        return new PracticeProblemDraft(valid.title(), situation, valid.requirement(), valid.clues(), valid.formulas(),
+                valid.estimatedMinutes(), valid.passScore(), criteria);
+    }
+
+    @Test
+    @DisplayName("단서 인용이 문제 자료에 있는지는 형식 검증에서 보지 않는다 (검수가 본다)")
     void validate_clueQuoteNotInSituation() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
         PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
                 List.of(new PracticeClueDraft("승인 지연 시간은 999ms", "자료에 없는 인용")),
                 valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
 
-        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("999ms") && problem.contains("문제 자료"));
+        assertThat(validator.validate(draft)).noneMatch(problem -> problem.contains("999ms"));
     }
 
     @Test
@@ -115,6 +138,14 @@ class PracticeProblemDraftValidatorTest {
                 new PracticeCriteriaDraft("JUDGE", "소통", "", List.of("조건 1", "조건 2"), 30)));
 
         assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("FIND 항목은 1~2개"));
+    }
+
+    @Test
+    @DisplayName("읽을 수 없는 계산식이 있으면 걸린다")
+    void validate_unreadableFormula() {
+        PracticeProblemDraft draft = PracticeProblemDraftFixture.withFormulas(List.of("실결제액 * 0.6 = 정산금"));
+
+        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("계산식"));
     }
 
     @Test
@@ -184,6 +215,21 @@ class PracticeProblemDraftValidatorTest {
 
         assertThat(problems).anyMatch(problem -> problem.contains("지원자"));
         assertThat(problems).anyMatch(problem -> problem.contains("72,000") && problem.contains("requirement"));
+    }
+
+    @Test
+    @DisplayName("배경에 단서 인용이 그대로 있으면 걸리고, 자료에만 있으면 통과")
+    void validate_clueInBackground() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String backgroundSentence = "이번 달 정산 뒤 강사 정산금이 맞지 않는다는 문의가 들어왔습니다.";
+        PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new PracticeClueDraft(backgroundSentence, "정산금이 맞지 않는다.")), valid.formulas(),
+                valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+
+        assertThat(validator.validate(draft)).singleElement().asString()
+                .startsWith("background에 clues의 quote \"" + backgroundSentence + "\"");
+        // 기본 초안의 단서("강사정산금: 72,000")는 자료 1에만 있다
+        assertThat(validator.validate(valid)).isEmpty();
     }
 
     @Test
