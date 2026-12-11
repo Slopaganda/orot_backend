@@ -7,6 +7,7 @@ import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.field.repository.FieldRepository;
 import com.slop.orot.domain.problem.dto.ProblemCreateRequest;
 import com.slop.orot.domain.problem.dto.ProblemCreateResponse;
+import com.slop.orot.domain.problem.dto.ProblemDetailResponse;
 import com.slop.orot.domain.problem.dto.ProblemPublishResponse;
 import com.slop.orot.domain.problem.dto.ProblemUpdateRequest;
 import com.slop.orot.domain.problem.dto.ProblemUpdateResponse;
@@ -19,10 +20,13 @@ import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -157,5 +161,39 @@ public class ProblemService {
 
         // 게시된 문제 ID와 게시 시각을 응답으로 반환
         return ProblemPublishResponse.from(problem);
+    }
+
+    /**
+     * 로그인한 기업의 문제 한 건을 조회한다.
+     * 임시 저장한 문제를 이어서 수정할 때 사용한다.
+     *
+     * @param memberId  로그인한 회원 ID
+     * @param problemId 조회할 문제 ID
+     * @return 수정 요청 항목 전체와 상태, 마지막 수정 시각
+     * @throws BusinessException 기업 정보나 문제가 없을 때, 남의 문제일 때
+     */
+    // 본문, 분야, 태그를 나눠 읽으므로, 중간에 저장돼도 섞이지 않게 같은 시점의 값을 읽는다
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ProblemDetailResponse getMyProblem(Long memberId, Long problemId) {
+        // 로그인한 회원의 기업 정보 조회
+        Company company = companyRepository.findByMember_MemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
+
+        // 수정하지 않는 조회라 잠금 없이 읽는다
+        Problem problem = problemRepository.findById(problemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
+
+        // 본인 기업의 문제만 볼 수 있다. 남의 문제는 403
+        if (!problem.getCompany().getCompanyId().equals(company.getCompanyId())) {
+            throw new BusinessException(ErrorCode.ACCESS_DENIED);
+        }
+
+        // 문제에 연결된 분야를 조회해 이름만 모은다
+        Set<String> fieldNames = problemFieldRepository.findAllWithField(problem).stream()
+                .map(problemField -> problemField.getField().getFieldName())
+                .collect(Collectors.toSet());
+
+        // 저장된 항목 전체와 태그, 분야 이름을 응답으로 반환
+        return ProblemDetailResponse.from(problem, fieldNames);
     }
 }

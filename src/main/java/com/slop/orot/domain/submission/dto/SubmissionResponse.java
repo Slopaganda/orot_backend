@@ -21,6 +21,7 @@ public record SubmissionResponse(
         String anonymousNo,
         LocalDateTime deadlineAt,
         LocalDateTime submittedAt,
+        LocalDateTime updatedAt,
         EvaluationStatus evaluationStatus,
         List<AttachmentResponse> attachments
 ) {
@@ -31,12 +32,13 @@ public record SubmissionResponse(
                 s.getSubmissionId(),
                 s.getProblem().getProblemId(),
                 s.getStatus(),
-                s.getStatus() == SubmissionStatus.DRAFT && now.isAfter(s.getDeadlineAt()),
+                s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
                 s.getContent(),
                 s.getAiUsage(),
                 s.getAnonymousNo(),
                 s.getDeadlineAt(),
                 s.getSubmittedAt(),
+                s.getUpdatedAt(),
                 evaluation == null ? null : evaluation.getStatus(),
                 files.stream().map(AttachmentResponse::from).toList()
         );

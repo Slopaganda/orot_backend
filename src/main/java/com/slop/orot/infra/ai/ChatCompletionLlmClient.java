@@ -34,7 +34,9 @@ public class ChatCompletionLlmClient implements LlmClient {
     private static final String RESPONSE_SCHEMA_NAME = "response";
     private static final int MAX_LOGGED_BODY_LENGTH = 1000;
 
-    private final RestClient restClient;
+    private final HttpClient httpClient;
+    private final String baseUrl;
+    private final Duration timeout;
     private final JsonMapper jsonMapper;
     private final String model;
     private final double temperature;
@@ -49,17 +51,12 @@ public class ChatCompletionLlmClient implements LlmClient {
             JsonMapper jsonMapper
             ) {
         // 로컬 LLM 서버는 HTTP/2 전환 요청을 받지 못하는 경우가 있어 HTTP/1.1로 고정한다.
-        HttpClient httpClient = HttpClient.newBuilder()
+        this.httpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(CONNECT_TIMEOUT)
                 .build();
-        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
-
-        this.restClient = RestClient.builder()
-                .baseUrl(baseUrl)
-                .requestFactory(requestFactory)
-                .build();
+        this.baseUrl = baseUrl;
+        this.timeout = Duration.ofSeconds(timeoutSeconds);
         this.jsonMapper = jsonMapper;
         this.model = model;
         this.temperature = temperature;
@@ -68,11 +65,17 @@ public class ChatCompletionLlmClient implements LlmClient {
 
     @Override
     public String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema) {
+        return complete(systemPrompt, userPrompt, responseSchema, maxTokens, timeout);
+    }
+
+    @Override
+    public String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema,
+                           int maxTokens, Duration timeout) {
         ChatCompletionRequest request = new ChatCompletionRequest(model, temperature, maxTokens, false,
                 List.of(new RequestMessage("system", systemPrompt), new RequestMessage("user", userPrompt)),
                 new ResponseFormat(RESPONSE_FORMAT_TYPE, new JsonSchemaFormat(RESPONSE_SCHEMA_NAME, true, responseSchema)));
 
-        ChatCompletionResponse response = send(request);
+        ChatCompletionResponse response = send(request, timeout);
 
         if (response == null || response.choices() == null || response.choices().isEmpty()) {
             throw new LlmException("LLM 답변이 비어 있습니다.");
@@ -125,9 +128,9 @@ public class ChatCompletionLlmClient implements LlmClient {
     }
 
     // 한글이 깨지지 않도록 요청과 응답을 UTF-8 바이트로 주고받는다.
-    private ChatCompletionResponse send(ChatCompletionRequest request) {
+    private ChatCompletionResponse send(ChatCompletionRequest request, Duration timeout) {
         try {
-            byte[] responseBody = restClient.post()
+            byte[] responseBody = restClientFor(timeout).post()
                     .uri("/chat/completions")
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(jsonMapper.writeValueAsBytes(request))
@@ -148,6 +151,19 @@ public class ChatCompletionLlmClient implements LlmClient {
 
             throw new LlmException("LLM 호출에 실패했습니다.", e);
         }
+    }
+
+    // 기다릴 시간이 부를 때마다 다를 수 있어서(문제 생성은 남은 시간만큼 기다린다) RestClient를 부를 때마다 만든다.
+    // 시간마다 만들어 보관하면 남은 시간 값마다 하나씩 쌓여 지워지지 않는다.
+    // 연결을 맺고 다시 쓰는 일은 함께 쓰는 httpClient가 하므로, RestClient를 새로 만드는 비용은 LLM 호출에 비해 아주 작다.
+    private RestClient restClientFor(Duration timeout) {
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(timeout);
+
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
     }
 
     private static String abbreviate(String text) {

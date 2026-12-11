@@ -3,6 +3,7 @@ package com.slop.orot.domain.practice.repository;
 import com.slop.orot.domain.practice.entity.Difficulty;
 import com.slop.orot.domain.practice.entity.PracticeProblem;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -71,4 +72,24 @@ public interface PracticeProblemRepository extends JpaRepository<PracticeProblem
               and p.status = com.slop.orot.domain.practice.entity.PracticeProblemStatus.PUBLISHED
             """)
     Optional<PracticeProblem> findPublishedById(@Param("practiceProblemId") Long practiceProblemId);
+
+    /**
+     * 분야와 난이도가 같은 문제의 제목을 최근 것부터 조회
+     * 새 문제를 만들 때 이미 있는 문제와 겹치지 않게 LLM에 알려 주는 데 쓴다. 상태와 관계없이 모두 본다.
+     *
+     * @param fieldId 분야 ID
+     * @param difficulty 난이도
+     * @param pageable 가져올 개수
+     * @return 문제 제목 목록, 없으면 빈 목록
+     * */
+    @Query("""
+            select p.title
+            from PracticeProblem p
+            where p.field.fieldId = :fieldId
+              and p.difficulty = :difficulty
+            order by p.practiceProblemId desc
+            """)
+    List<String> findRecentTitles(@Param("fieldId") Long fieldId,
+                                  @Param("difficulty") Difficulty difficulty,
+                                  Pageable pageable);
 }
