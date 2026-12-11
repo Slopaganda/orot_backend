@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 제출된 연습 문제 풀이를 LLM으로 채점한다.
@@ -35,6 +37,8 @@ public class PracticeGradingService {
     private final PracticeScoringService practiceScoringService;
     private final LlmClient llmClient;
     private final int maxAttempts;
+    // 지금 채점하고 있는 풀이 ID. 서버 시작 복구와 새 제출의 채점이 같은 풀이를 동시에 잡지 않게 한다.
+    private final Set<Long> gradingSubmissionIds = ConcurrentHashMap.newKeySet();
 
     public PracticeGradingService(
             PracticeSubmissionRepository practiceSubmissionRepository,
@@ -62,10 +66,16 @@ public class PracticeGradingService {
      * LLM 호출이 실패하거나 답변이 평가 항목과 맞지 않으면 정해진 횟수까지 다시 받는다.
      * LLM이 시간 안에 답하지 않은 경우는 다시 받지 않고 바로 실패로 기록한다.
      * 끝내 실패하면 풀이를 FAILED로 기록하고 예외를 밖으로 던지지 않는다.
+     * 같은 풀이를 이미 채점하고 있으면 LLM을 부르지 않고 넘어간다(서버 한 대 기준).
      *
      * @param practiceSubmissionId 채점할 풀이 ID
      * */
     public void grade(Long practiceSubmissionId) {
+        if (!gradingSubmissionIds.add(practiceSubmissionId)) {
+            log.info("이미 채점하고 있는 연습 풀이라 건너뜁니다. practiceSubmissionId={}", practiceSubmissionId);
+            return;
+        }
+
         try {
             // 1. 채점할 풀이와 평가 항목 읽기
             PracticeSubmission practiceSubmission = practiceSubmissionRepository.findWithProblemById(practiceSubmissionId)
@@ -86,6 +96,8 @@ public class PracticeGradingService {
         } catch (RuntimeException e) {
             log.warn("연습 풀이 채점에 실패했습니다. practiceSubmissionId={}", practiceSubmissionId, e);
             recordFailure(practiceSubmissionId);
+        } finally {
+            gradingSubmissionIds.remove(practiceSubmissionId);
         }
     }
 

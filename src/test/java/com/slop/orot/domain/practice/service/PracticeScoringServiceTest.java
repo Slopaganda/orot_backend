@@ -229,4 +229,24 @@ class PracticeScoringServiceTest {
                         new ConditionCheck(1, firstMet, List.of("user_id에 인덱스를 추가한다")),
                         new ConditionCheck(2, secondMet, List.of("인덱스를 추가한다"))), "근거"));
     }
+
+    @Test
+    @DisplayName("정답 값을 가려도 점수는 원래 인용으로 계산하고, 저장하는 인용만 가린다")
+    void score_maskingDoesNotChangeScore() {
+        submission = PracticeSubmission.builder().practiceProblem(problem).content("응답 시간은 13200ms다.").build();
+        givenSubmissionAndCriteria();
+
+        practiceScoringService.score(SUBMISSION_ID, List.of(
+                new PracticeJudgment(FIND_ID, false, null, "근거"),
+                new PracticeJudgment(JUDGE_ID, false, List.of(
+                        new ConditionCheck(1, true, List.of("3200ms")),
+                        new ConditionCheck(2, false, List.of())), "근거")), "총평");
+
+        verify(practiceScoreRepository).saveAll(scoresCaptor.capture());
+        PracticeScore judgeScore = scoresCaptor.getValue().get(1);
+        assertThat(judgeScore.getScore()).isEqualTo(30);
+        assertThat(judgeScore.getChecks().get(0).met()).isTrue();
+        assertThat(judgeScore.getChecks().get(0).evidence()).containsExactly("[비공개 값]");
+    }
+
 }

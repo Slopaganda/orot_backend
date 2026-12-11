@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 public class PracticeHiddenValueMasker {
 
     public static final String MASK = "[비공개 값]";
+    private static final Pattern DIGIT_GROUP_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?!\\d))");
 
     private static final Pattern LEADING_NUMBER = Pattern.compile("^\\d+(?:[.,]\\d+)*");
 
@@ -119,7 +120,8 @@ public class PracticeHiddenValueMasker {
      * 더 긴 숫자의 일부(3020을 찾는데 13020)는 같은 값으로 보지 않는다.
      * */
     static Pattern valuePattern(String expectedValue) {
-        String value = expectedValue.strip();
+        // 정답에 자릿수 쉼표가 있으면(1,180) 지우고 패턴을 만든다. 숫자 사이마다 쉼표를 선택으로 두므로 1,180과 1180을 모두 찾는다.
+        String value = DIGIT_GROUP_COMMA.matcher(expectedValue.strip()).replaceAll("");
         StringBuilder regex = new StringBuilder();
 
         if (Character.isDigit(value.charAt(0))) {

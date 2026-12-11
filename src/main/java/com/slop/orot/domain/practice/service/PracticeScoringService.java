@@ -83,8 +83,11 @@ public class PracticeScoringService {
         int totalScore = 0;
 
         for (PracticeCriteria practiceCriteria : practiceCriteriaList) {
+            // 점수는 LLM이 낸 인용 그대로 답안과 대조하고, 저장하는 근거와 인용에만 가린 글을 쓴다.
             PracticeScore practiceScore = practiceScoreCalculator.calculate(
-                    practiceSubmission, practiceCriteria, maskedJudgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()));
+                    practiceSubmission, practiceCriteria,
+                    judgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()),
+                    maskedJudgmentByCriteriaId.get(practiceCriteria.getPracticeCriteriaId()));
 
             practiceScores.add(practiceScore);
             totalScore += practiceScore.getScore();

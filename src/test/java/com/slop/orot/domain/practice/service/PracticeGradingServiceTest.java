@@ -28,10 +28,13 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -313,4 +316,29 @@ class PracticeGradingServiceTest {
         given(practiceCriteriaRepository.findByPracticeProblemOrderByPracticeCriteriaIdAsc(problem))
                 .willReturn(List.of(find, judge));
     }
+
+    @Test
+    @DisplayName("같은 풀이를 이미 채점하고 있으면 LLM을 다시 부르지 않고 넘어간다")
+    void grade_alreadyGrading_skips() throws Exception {
+        givenSubmissionAndCriteria();
+        CountDownLatch llmCalled = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+            llmCalled.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return LLM_ANSWER;
+        });
+
+        Thread first = new Thread(() -> practiceGradingService.grade(SUBMISSION_ID));
+        first.start();
+        assertThat(llmCalled.await(5, TimeUnit.SECONDS)).isTrue();
+
+        practiceGradingService.grade(SUBMISSION_ID);
+        release.countDown();
+        first.join(5000);
+
+        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap());
+        verify(practiceScoringService, times(1)).score(eq(SUBMISSION_ID), anyList(), anyString());
+    }
+
 }

@@ -70,7 +70,7 @@ public class PracticeGradingResponseFormat {
      *
      * @param content LLM이 쓴 답변 글
      * @return 항목별 판정과 총평
-     * @throws IllegalArgumentException 답변이 JSON이 아니거나, 항목별 판정이 없거나, 항목 ID나 조건 번호를 읽을 수 없을 때
+     * @throws IllegalArgumentException 답변이 JSON이 아니거나, 항목별 판정이나 충족 여부가 없거나, 항목 ID나 조건 번호를 읽을 수 없을 때
      * */
     public PracticeGradingResult parse(String content) {
         JsonNode root = read(content);
@@ -153,12 +153,12 @@ public class PracticeGradingResponseFormat {
                 long no = numberIn(property.getKey(), CHECK_PREFIX, "채점 답변의 조건 번호를 읽을 수 없습니다.");
                 JsonNode check = property.getValue();
 
-                checks.add(new ConditionCheck((int) no, isTrue(check.get(MET)), texts(check.get(EVIDENCE))));
+                checks.add(new ConditionCheck((int) no, booleanIn(check), texts(check.get(EVIDENCE))));
             }
         }
 
-        // 조건별 결과가 없으면 FIND 항목이다.
-        return new PracticeJudgment(practiceCriteriaId, isTrue(item.get(MET)),
+        // 조건별 결과가 없으면 FIND 항목이다. JUDGE 항목의 충족 여부는 조건별 결과로만 본다.
+        return new PracticeJudgment(practiceCriteriaId, checks.isEmpty() ? booleanIn(item) : isTrue(item.get(MET)),
                 checks.isEmpty() ? null : checks, text(item.get(REASON)));
     }
 
@@ -168,6 +168,16 @@ public class PracticeGradingResponseFormat {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(message, e);
         }
+    }
+
+    // 충족 여부가 빠졌는데 불충족으로 읽으면 채점이 끝난 것으로 저장되어 다시 채점할 수 없다. 읽지 않고 다시 받게 한다.
+    private boolean booleanIn(JsonNode node) {
+        JsonNode met = node == null ? null : node.get(MET);
+        if (met == null || !met.isBoolean()) {
+            throw new IllegalArgumentException("채점 답변에 충족 여부(met)가 없습니다.");
+        }
+
+        return met.booleanValue();
     }
 
     private boolean isTrue(JsonNode node) {

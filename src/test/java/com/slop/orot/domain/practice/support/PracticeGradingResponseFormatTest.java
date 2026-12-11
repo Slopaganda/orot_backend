@@ -142,6 +142,20 @@ class PracticeGradingResponseFormatTest {
     }
 
     @Test
+    @DisplayName("충족 여부(met)가 없거나 true, false가 아니면 불충족으로 읽지 않고 거절한다")
+    void parse_missingMet_throws() {
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                "{\"item_1\":{\"reason\":\"정답을 정확하게 작성했어요.\"},\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                "{\"item_1\":{\"met\":\"true\",\"reason\":\"근거\"},\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                "{\"item_2\":{\"check_1\":{\"evidence\":[\"인용\"]},\"reason\":\"근거\"},\"summary\":\"총평\"}"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("항목별 판정이 없거나 항목 ID, 조건 번호를 읽을 수 없으면 읽지 않는다")
     void parse_missingRequiredValues_throws() {
         assertThatThrownBy(() -> practiceGradingResponseFormat.parse("{\"summary\":\"총평\"}"))

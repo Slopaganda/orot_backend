@@ -92,4 +92,21 @@ class PracticeHiddenValueMaskerTest {
         ReflectionTestUtils.setField(criteria, "practiceCriteriaId", id);
         return criteria;
     }
+
+    @Test
+    @DisplayName("정답에 자릿수 쉼표가 있어도 없어도 쉼표를 뺀 표기와 넣은 표기를 모두 가린다")
+    void masksValueWithOrWithoutDigitGroupComma() {
+        String content = "인덱스가 없어서 느리다.";
+
+        for (String expectedValue : List.of("1,180", "1180")) {
+            List<PracticeCriteria> criteria = List.of(find(1L, expectedValue));
+
+            assertThat(masker.maskSummary("정답은 1180이라고 볼 수 있어요.", criteria, content))
+                    .isEqualTo("정답은 " + MASK + "이라고 볼 수 있어요.");
+            assertThat(masker.maskSummary("정답은 1,180이라고 볼 수 있어요.", criteria, content))
+                    .isEqualTo("정답은 " + MASK + "이라고 볼 수 있어요.");
+            assertThat(masker.maskSummary("11180건과 1,1800건은 다른 값이에요.", criteria, content))
+                    .isEqualTo("11180건과 1,1800건은 다른 값이에요.");
+        }
+    }
 }
