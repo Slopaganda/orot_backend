@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.List;
+
 public interface ProblemFieldRepository extends JpaRepository<ProblemField, Long> {
 
     // 문제에 연결된 분야가 하나라도 있는지 확인한다 (게시 조건 확인용)
@@ -16,4 +18,8 @@ public interface ProblemFieldRepository extends JpaRepository<ProblemField, Long
     @Modifying(flushAutomatically = true)
     @Query("delete from ProblemField pf where pf.problem = :problem")
     void deleteAllByProblem(@Param("problem") Problem problem);
+
+    // 문제에 연결된 분야를 분야 정보까지 한 번에 조회한다.
+    @Query("select pf from ProblemField pf join fetch pf.field where pf.problem = :problem")
+    List<ProblemField> findAllWithField(@Param("problem") Problem problem);
 }
