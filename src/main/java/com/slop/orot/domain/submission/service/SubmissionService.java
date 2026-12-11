@@ -33,6 +33,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
@@ -90,6 +91,10 @@ public class SubmissionService {
             Submission submission = existing.get();
             boolean publicProblem = problem.getTimeLimitMinutes() == null;
             if (submission.getStatus() == SubmissionStatus.CANCELED && publicProblem) {
+                // 잠금을 기다리는 동안 마감이 지났을 수 있으므로, 잠금을 얻은 시점에 다시 확인한다.
+                if (!LocalDateTime.now().isBefore(problem.getDeadlineAt())) {
+                    throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
+                }
                 submissionAttachmentService.deleteAll(submission.getSubmissionId());
                 submission.restart(deadlineAt);
                 return SubmissionCreateResponse.from(submission);
@@ -187,7 +192,8 @@ public class SubmissionService {
      * @return 풀이 상세, 평가 상태, 첨부 목록
      * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없을 때
      */
-    @Transactional(readOnly = true)
+    // 풀이·평가·첨부를 따로 SELECT하므로, 조회 중에 재참여가 커밋돼도 한 응답 안의 값이 섞이지 않게 같은 스냅샷에서 읽는다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public SubmissionResponse get(Long memberId, Long submissionId) {
         User user = findUser(memberId);
         Submission submission = submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId())

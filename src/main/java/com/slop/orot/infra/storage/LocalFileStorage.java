@@ -12,6 +12,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
@@ -39,6 +40,15 @@ public class LocalFileStorage implements FileStorage {
             Files.copy(in, target);
         } catch (IOException e) {
             log.error("파일 저장 실패: {}", storedPath, e);
+            // 쓰다 만 파일을 지운다. 같은 이름의 파일이 이미 있어서 실패한 경우는 남의 파일이므로 지우지 않는다.
+            // 정리에 실패해도 원래 예외와 응답(ATTACHMENT_STORAGE_FAILED)은 그대로 둔다.
+            if (!(e instanceof FileAlreadyExistsException)) {
+                try {
+                    Files.deleteIfExists(target);
+                } catch (IOException cleanupException) {
+                    log.warn("저장 실패한 파일 정리 실패: {}", storedPath, cleanupException);
+                }
+            }
             throw new BusinessException(ErrorCode.ATTACHMENT_STORAGE_FAILED);
         }
         return storedPath;
