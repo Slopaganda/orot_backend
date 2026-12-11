@@ -19,7 +19,8 @@ public record PracticeFormula(
         String relation,
         BigDecimal right,
         BigDecimal tolerance,
-        List<String> numbers
+        List<String> leftNumbers,
+        List<String> rightNumbers
 ) {
 
     private static final MathContext MATH_CONTEXT = MathContext.DECIMAL64;
@@ -27,6 +28,9 @@ public record PracticeFormula(
     private static final Pattern RELATION = Pattern.compile("!=|>=|<=|≠|≥|≤|==|=|>|<");
     private static final Pattern UNIT_AFTER_NUMBER = Pattern.compile("(?<=[\\d%])\\s*[가-힣A-Za-z]+");
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?");
+    // 괄호와 앞에 붙은 마이너스를 이만큼까지만 겹쳐 쓸 수 있다. 자료 속 계산식은 몇 겹이면 충분하다.
+    // 이 한도가 없으면 아주 깊은 식에서 서버가 StackOverflowError로 멈춘다.
+    private static final int MAX_DEPTH = 50;
 
     /**
      * 계산식 한 줄을 읽고 양쪽을 계산한다.
@@ -40,7 +44,8 @@ public record PracticeFormula(
             throw new IllegalArgumentException("계산식이 비어 있습니다.");
         }
 
-        String expression = UNIT_AFTER_NUMBER.matcher(line.strip()).replaceAll("");
+        // 단위는 빈칸으로 바꾼다. 그냥 지우면 "1ms2"가 "12"로 붙어 버린다. 빈칸이 남으면 연산 기호가 없는 식으로 거절된다.
+        String expression = UNIT_AFTER_NUMBER.matcher(line.strip()).replaceAll(" ");
 
         Matcher relationMatcher = RELATION.matcher(expression);
         if (!relationMatcher.find()) {
@@ -60,11 +65,18 @@ public record PracticeFormula(
         BigDecimal left = leftParser.parseAll();
         BigDecimal right = rightParser.parseAll();
 
-        List<String> numbers = new ArrayList<>(leftParser.numbers);
-        numbers.addAll(rightParser.numbers);
-
         return new PracticeFormula(line.strip(), left, relation, right,
-                tolerance(leftParser, rightParser, left, right), List.copyOf(numbers));
+                tolerance(leftParser, rightParser, left, right),
+                List.copyOf(leftParser.numbers), List.copyOf(rightParser.numbers));
+    }
+
+    /**
+     * 식에 쓴 숫자를 왼쪽부터 순서대로 돌려준다. 바로 앞에 마이너스를 붙여 쓴 숫자는 "-72,000"처럼 부호까지 담는다.
+     * */
+    public List<String> numbers() {
+        List<String> numbers = new ArrayList<>(leftNumbers);
+        numbers.addAll(rightNumbers);
+        return List.copyOf(numbers);
     }
 
     /**
@@ -98,16 +110,22 @@ public record PracticeFormula(
         };
     }
 
+    // 같다고 볼 차이를 정한다.
+    // - 양쪽이 모두 숫자 하나면 계산할 것이 없으므로 정확히 같아야 한다. (1000000000과 1000000001은 다르다)
+    // - 한쪽만 숫자 하나면, 다른 쪽 계산 결과를 그 숫자의 소수 자릿수로 반올림한 차이까지 허용한다. (100 / 3 = 33.3)
+    // - 양쪽이 모두 계산식이면 나눗셈의 아주 작은 오차만 허용한다.
     private static BigDecimal tolerance(Parser leftParser, Parser rightParser, BigDecimal left, BigDecimal right) {
-        BigDecimal tolerance = left.abs().max(right.abs()).max(BigDecimal.ONE).multiply(RELATIVE_TOLERANCE);
+        boolean leftSingle = leftParser.singleNumberScale >= 0;
+        boolean rightSingle = rightParser.singleNumberScale >= 0;
 
-        for (Parser parser : List.of(leftParser, rightParser)) {
-            if (parser.singleNumberScale >= 0) {
-                tolerance = tolerance.max(BigDecimal.ONE.movePointLeft(parser.singleNumberScale).divide(BigDecimal.TWO));
-            }
+        if (leftSingle && rightSingle) {
+            return BigDecimal.ZERO;
         }
-
-        return tolerance;
+        if (leftSingle || rightSingle) {
+            int scale = leftSingle ? leftParser.singleNumberScale : rightParser.singleNumberScale;
+            return BigDecimal.ONE.movePointLeft(scale).divide(BigDecimal.TWO);
+        }
+        return left.abs().max(right.abs()).max(BigDecimal.ONE).multiply(RELATIVE_TOLERANCE);
     }
 
     // 식 = 항 ((+|-) 항)*, 항 = 인수 ((*|/) 인수)*, 인수 = -인수 | 숫자% | (식)
@@ -117,6 +135,8 @@ public record PracticeFormula(
         private final String line;
         private final List<String> numbers = new ArrayList<>();
         private int position;
+        // 지금 몇 겹의 괄호·마이너스 안에 있는지
+        private int depth;
         // 식이 숫자 하나뿐이면 그 숫자의 소수 자릿수, 아니면 -1
         private int singleNumberScale = -1;
 
@@ -135,7 +155,8 @@ public record PracticeFormula(
                 throw error("읽을 수 없는 글자 '" + text.charAt(position) + "'");
             }
 
-            String whole = text.substring(start).strip();
+            // "-15"처럼 마이너스가 붙은 숫자 하나도 숫자 하나로 본다.
+            String whole = text.substring(start).strip().replaceFirst("^[-−]\\s*", "");
             if (numbers.size() == 1 && NUMBER.matcher(whole).matches()) {
                 singleNumberScale = Math.max(new BigDecimal(whole.replace(",", "")).scale(), 0);
             }
@@ -178,11 +199,21 @@ public record PracticeFormula(
         private BigDecimal parseFactor() {
             skipSpaces();
             if (consume('-') || consume('−')) {
-                return parseFactor().negate();
+                skipSpaces();
+                // "-72,000"처럼 숫자 바로 앞의 마이너스는 숫자의 부호다. 자료와 대조할 때 부호까지 본다.
+                if (startsWithNumber()) {
+                    return readNumber(true);
+                }
+                enter();
+                BigDecimal value = parseFactor().negate();
+                depth--;
+                return value;
             }
 
             if (consume('(')) {
+                enter();
                 BigDecimal value = parseExpression();
+                depth--;
                 skipSpaces();
                 if (!consume(')')) {
                     throw error("닫는 괄호가 없습니다");
@@ -190,16 +221,35 @@ public record PracticeFormula(
                 return percent(value);
             }
 
-            Matcher matcher = NUMBER.matcher(text);
-            matcher.region(position, text.length());
-            if (!matcher.lookingAt()) {
+            if (!startsWithNumber()) {
                 throw error(position < text.length() ? "숫자가 있어야 할 자리에 '" + text.charAt(position) + "'" : "식이 끝났습니다");
             }
 
-            numbers.add(matcher.group());
+            return readNumber(false);
+        }
+
+        private void enter() {
+            if (++depth > MAX_DEPTH) {
+                throw error("괄호나 마이너스가 " + MAX_DEPTH + "겹을 넘습니다");
+            }
+        }
+
+        private boolean startsWithNumber() {
+            Matcher matcher = NUMBER.matcher(text);
+            matcher.region(position, text.length());
+            return matcher.lookingAt();
+        }
+
+        private BigDecimal readNumber(boolean negative) {
+            Matcher matcher = NUMBER.matcher(text);
+            matcher.region(position, text.length());
+            matcher.lookingAt();
             position = matcher.end();
 
-            return percent(new BigDecimal(matcher.group().replace(",", "")));
+            numbers.add((negative ? "-" : "") + matcher.group());
+            BigDecimal value = new BigDecimal(matcher.group().replace(",", ""));
+
+            return percent(negative ? value.negate() : value);
         }
 
         private BigDecimal percent(BigDecimal value) {

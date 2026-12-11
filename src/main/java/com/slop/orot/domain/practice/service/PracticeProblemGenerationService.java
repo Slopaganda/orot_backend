@@ -100,14 +100,16 @@ public class PracticeProblemGenerationService {
         // 답이 느리게 오다 끊기면 시간 초과가 아니라 일반 실패로 잡혀 다시 시도한다.
         // 시도마다 시간을 다 쓰면 한 요청이 (시도 횟수 × 대기 시간)만큼 걸리므로, 생성 전체에 쓸 시간을 따로 정한다.
         long deadline = System.nanoTime() + totalTimeout.toNanos();
+        int attempts = 0;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
             if (remaining.isNegative() || remaining.isZero()) {
                 log.warn("연습 문제 생성에 쓸 시간을 다 썼습니다. fieldId={}, difficulty={}, attempts={}",
-                        field.getFieldId(), request.difficulty(), attempt - 1);
-                throw new BusinessException(ErrorCode.PRACTICE_GENERATION_FAILED);
+                        field.getFieldId(), request.difficulty(), attempts);
+                break;
             }
+            attempts = attempt;
             // 남은 시간이 한 번 기다릴 시간보다 짧으면 남은 시간만큼만 기다린다.
             Duration attemptTimeout = remaining.compareTo(timeout) < 0 ? remaining : timeout;
 
@@ -121,10 +123,11 @@ public class PracticeProblemGenerationService {
                         practiceGenerationResponseFormat.schema(), maxTokens, attemptTimeout);
                 draft = practiceGenerationResponseFormat.parse(answer);
             } catch (LlmTimeoutException e) {
-                // 시간 초과는 다시 불러도 같은 결과일 가능성이 높아 바로 멈춘다.
+                // 시간 초과는 다시 불러도 같은 결과일 가능성이 높아 더 시도하지 않는다.
+                // 앞서 검수에 걸려 보관해 둔 초안이 있으면 아래에서 확인 필요로 저장한다.
                 log.warn("연습 문제 생성이 시간 안에 끝나지 않았습니다. fieldId={}, difficulty={}, attempt={}",
                         field.getFieldId(), request.difficulty(), attempt, e);
-                throw new BusinessException(ErrorCode.PRACTICE_GENERATION_FAILED);
+                break;
             } catch (LlmException | IllegalArgumentException e) {
                 log.warn("연습 문제 생성 답변을 받지 못했습니다. attempt={}/{}, reason={}, answer={}",
                         attempt, maxAttempts, e.getMessage(), abbreviate(answer));
@@ -153,8 +156,9 @@ public class PracticeProblemGenerationService {
             return save(field, request, draft, checkReasons, attempt);
         }
 
+        // 시도를 다 썼거나, 시간 초과로 멈췄을 때 검수에 걸린 초안이 있으면 버리지 않고 확인 필요로 저장한다.
         if (checkDraft != null) {
-            return save(field, request, checkDraft, checkDraftReasons, maxAttempts);
+            return save(field, request, checkDraft, checkDraftReasons, attempts);
         }
 
         throw new BusinessException(ErrorCode.PRACTICE_GENERATION_FAILED);

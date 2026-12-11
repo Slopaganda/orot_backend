@@ -36,7 +36,8 @@ class PracticeFormulaTest {
             "130,000 * 60% != 78,000",
             "84 > 200",
             "100 / 3 = 33.4",
-            "20 > 20"
+            "20 > 20",
+            "1000000000 = 1000000001"
     })
     @DisplayName("관계가 틀린 계산식은 holds가 false")
     void holds_false(String line) {
@@ -52,6 +53,25 @@ class PracticeFormulaTest {
         assertThat(formula.relation()).isEqualTo("!=");
     }
 
+    @Test
+    @DisplayName("숫자 바로 앞의 마이너스는 부호까지 모은다")
+    void numbers_negative() {
+        PracticeFormula formula = PracticeFormula.parse("-72,000 < 140,000 - (10,000)");
+
+        assertThat(formula.leftNumbers()).containsExactly("-72,000");
+        assertThat(formula.rightNumbers()).containsExactly("140,000", "10,000");
+    }
+
+    @Test
+    @DisplayName("괄호를 너무 깊게 겹쳐 쓰면 서버 오류 대신 읽을 수 없는 계산식으로 거절한다")
+    void parse_tooDeep() {
+        String deep = "(".repeat(10_000) + "1" + ")".repeat(10_000) + " = 1";
+        String deepMinus = "-".repeat(10_000) + "(1) = 1";
+
+        assertThatThrownBy(() -> PracticeFormula.parse(deep)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PracticeFormula.parse(deepMinus)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "",
@@ -60,7 +80,8 @@ class PracticeFormulaTest {
             "1 = 1 = 1",
             "10 / 0 = 1",
             "(1 + 2 = 3",
-            "실패율 = 5"
+            "실패율 = 5",
+            "1ms2 = 12"
     })
     @DisplayName("읽을 수 없는 계산식은 IllegalArgumentException")
     void parse_invalid(String line) {

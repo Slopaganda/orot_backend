@@ -77,6 +77,26 @@ class PracticeProblemReviewerTest {
     }
 
     @Test
+    @DisplayName("자료에 없는 숫자는 자기 자신과 같다는 식으로 근거를 만들 수 없다")
+    void review_selfReference() {
+        PracticeProblemDraft draft = PracticeProblemDraftFixture.withFormulas(List.of(
+                "90,000 = 90,000",
+                "90,000 * 2 = 180,000"));
+
+        assertThat(reviewer.review(draft)).hasSize(2).allMatch(reason -> reason.contains("90,000"));
+    }
+
+    @Test
+    @DisplayName("자료의 양수를 음수로 바꿔 쓰면 걸리고, 자료 숫자로 계산한 음수 결과는 인정한다")
+    void review_sign() {
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("-72,000 < 140,000"))))
+                .singleElement().asString().contains("-72,000");
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of(
+                "72,000 - 140,000 = -68,000",
+                "-68,000 < 108,000")))).isEmpty();
+    }
+
+    @Test
     @DisplayName("출제 의도의 단서가 자료에 없으면 걸린다")
     void review_clueNotInSituation() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();

@@ -113,6 +113,25 @@ class PracticeProblemGenerationServiceTest {
     }
 
     @Test
+    @DisplayName("검수에 걸린 초안을 보관한 뒤 시간 초과가 나면, 보관한 초안을 확인 필요로 저장한다")
+    void generate_timeoutAfterReview() {
+        givenField();
+        PracticeProblemDraft wrong = PracticeProblemDraftFixture.withFormulas(List.of("150,000 - 10,000 != 140,000"));
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
+                .willReturn(json(wrong))
+                .willThrow(new LlmTimeoutException("시간 초과", null));
+        givenSaved("계산식이 맞지 않습니다");
+
+        PracticeProblemGenerateResponse response = service.generate(REQUEST);
+
+        assertThat(response.attempts()).isEqualTo(2);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<String>> reasons = ArgumentCaptor.forClass(List.class);
+        verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), reasons.capture());
+        assertThat(reasons.getValue()).singleElement().asString().startsWith("계산식이 맞지 않습니다");
+    }
+
+    @Test
     @DisplayName("검수에 걸리면 걸린 이유를 알려 주며 다시 만들고, 고친 초안은 공개 상태로 저장한다")
     void generate_retryAfterReview() {
         givenField();

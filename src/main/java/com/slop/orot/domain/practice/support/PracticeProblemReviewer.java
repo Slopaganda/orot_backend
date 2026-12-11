@@ -54,7 +54,8 @@ public class PracticeProblemReviewer {
 
     /**
      * 자료의 숫자로 계산해 나온 결과 숫자를 모은다. 지원자가 직접 계산해야 하는 합계나 차이는 자료에 적혀 있지 않은 게 정상이다.
-     * "=" 계산식이 실제로 맞고, 그 식에서 자료에 없는 숫자가 하나뿐이며 그 숫자가 한쪽의 값 그대로이면 계산 결과로 본다.
+     * "=" 계산식이 실제로 맞고, 그 식에서 자료에 없는 숫자가 하나뿐이며, 그 숫자가 한쪽에 홀로 적혀 있고
+     * 반대쪽 숫자가 모두 자료나 이미 확인한 계산 결과에 있으면 계산 결과로 본다.
      * 이렇게 얻은 숫자는 다른 계산식에서 자료의 숫자처럼 쓸 수 있다. 모든 숫자가 코드가 확인한 계산을 거쳐 자료로 이어진다.
      * */
     private Set<BigDecimal> derivedNumbers(List<PracticeFormula> formulas, String situation) {
@@ -69,7 +70,7 @@ public class PracticeProblemReviewer {
                 List<String> missing = missingNumbers(formula, situation, derived);
                 // 자료에 없는 숫자가 한쪽 전체의 값(계산 결과)일 때만 인정한다. "90,000 * 2 = 180,000"의 90,000처럼
                 // 계산에 넣은 숫자가 자료에 없으면 지어낸 숫자다.
-                if (missing.size() == 1 && isResultOf(formula, valueOf(missing.get(0)))) {
+                if (missing.size() == 1 && isResultOf(formula, valueOf(missing.get(0)), situation, derived)) {
                     added |= derived.add(valueOf(missing.get(0)));
                 }
             }
@@ -77,17 +78,33 @@ public class PracticeProblemReviewer {
         return derived;
     }
 
-    private boolean isResultOf(PracticeFormula formula, BigDecimal value) {
-        return formula.left().compareTo(value) == 0 || formula.right().compareTo(value) == 0;
+    // 결과 숫자가 한쪽에 홀로 적혀 있고, 반대쪽 숫자가 모두 근거가 있을 때만 계산 결과로 본다.
+    // "90000 = 90000"은 반대쪽의 90000도 근거가 없으므로 자기 자신을 근거로 삼지 못한다.
+    private boolean isResultOf(PracticeFormula formula, BigDecimal value, String situation, Set<BigDecimal> derived) {
+        boolean leftIsResult = isSingle(formula.leftNumbers(), formula.left(), value)
+                && formula.rightNumbers().stream().allMatch(number -> isGrounded(number, situation, derived));
+        boolean rightIsResult = isSingle(formula.rightNumbers(), formula.right(), value)
+                && formula.leftNumbers().stream().allMatch(number -> isGrounded(number, situation, derived));
+        return leftIsResult || rightIsResult;
+    }
+
+    private boolean isSingle(List<String> sideNumbers, BigDecimal sideValue, BigDecimal value) {
+        return sideNumbers.size() == 1 && sideValue.compareTo(value) == 0;
     }
 
     private List<String> missingNumbers(PracticeFormula formula, String situation, Set<BigDecimal> derived) {
         return formula.numbers().stream()
-                .filter(number -> !isUnitConstant(number))
-                .filter(number -> !PracticeTextMatcher.containsValue(number, situation))
-                .filter(number -> derived.stream().noneMatch(value -> value.compareTo(valueOf(number)) == 0))
+                .filter(number -> !isGrounded(number, situation, derived))
                 .distinct()
                 .toList();
+    }
+
+    // 단위 숫자이거나, 자료에 부호까지 같게 적혀 있거나, 이미 확인한 계산 결과면 근거가 있다.
+    // "-72000"은 자료에 "-72,000"이 있어야 한다. 자료의 72,000을 음수로 바꿔 쓴 것은 근거가 아니다.
+    private boolean isGrounded(String number, String situation, Set<BigDecimal> derived) {
+        return isUnitConstant(number)
+                || PracticeTextMatcher.containsValue(number, situation)
+                || derived.stream().anyMatch(value -> value.compareTo(valueOf(number)) == 0);
     }
 
     private void reviewFormula(PracticeFormula formula, String situation, Set<BigDecimal> derived, List<String> reasons) {
