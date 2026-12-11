@@ -249,4 +249,19 @@ class PracticeScoringServiceTest {
         assertThat(judgeScore.getChecks().get(0).evidence()).containsExactly("[비공개 값]");
     }
 
+
+    @Test
+    @DisplayName("찾기 항목의 판정에 조건별 결과가 붙어 오면 0점으로 저장하지 않고 거절한다")
+    void score_findWithChecks_throws() {
+        givenSubmissionAndCriteria();
+
+        assertThatThrownBy(() -> practiceScoringService.score(SUBMISSION_ID, List.of(
+                new PracticeJudgment(FIND_ID, false, List.of(new ConditionCheck(1, true, List.of("3200ms"))), "근거"),
+                new PracticeJudgment(JUDGE_ID, false, List.of(
+                        new ConditionCheck(1, true, List.of("user_id에 인덱스를 추가한다")),
+                        new ConditionCheck(2, false, List.of())), "근거")), "총평"))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(practiceScoreRepository, never()).saveAll(any());
+    }
+
 }

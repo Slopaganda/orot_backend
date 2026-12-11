@@ -61,6 +61,11 @@ public class PracticeScoreCalculator {
 
     private PracticeScore calculateFind(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
                                         PracticeJudgment practiceJudgment, PracticeJudgment displayedJudgment) {
+        // 찾기 항목에 조건별 결과가 오면 판단 항목 모양으로 답한 것이다. met을 믿을 수 없으므로 거절해 다시 받는다.
+        if (practiceJudgment.checks() != null) {
+            throw new IllegalArgumentException("찾기 항목의 판정에 조건별 결과가 있습니다.");
+        }
+
         // 답안에 정답 값이 없으면 LLM이 찾았다고 해도 인정하지 않는다.
         boolean found = practiceJudgment.met()
                 && containsValue(practiceCriteria.getExpectedValue(), practiceSubmission.getContent());

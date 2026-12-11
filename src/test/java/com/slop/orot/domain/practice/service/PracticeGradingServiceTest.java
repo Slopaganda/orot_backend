@@ -25,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -318,9 +320,13 @@ class PracticeGradingServiceTest {
     }
 
     @Test
-    @DisplayName("같은 풀이를 이미 채점하고 있으면 LLM을 다시 부르지 않고 넘어간다")
+    @DisplayName("같은 풀이를 이미 채점하고 있으면 LLM을 동시에 부르지 않고, 채점이 끝난 풀이는 다시 채점하지 않는다")
     void grade_alreadyGrading_skips() throws Exception {
         givenSubmissionAndCriteria();
+        willAnswer(invocation -> {
+            submission.completeEvaluation(70, "총평", LocalDateTime.now());
+            return null;
+        }).given(practiceScoringService).score(eq(SUBMISSION_ID), anyList(), anyString());
         CountDownLatch llmCalled = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
@@ -339,6 +345,31 @@ class PracticeGradingServiceTest {
 
         verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap());
         verify(practiceScoringService, times(1)).score(eq(SUBMISSION_ID), anyList(), anyString());
+    }
+
+
+    @Test
+    @DisplayName("채점 중에 같은 풀이의 요청이 또 오면 지금 채점이 끝난 뒤 한 번 더 확인한다")
+    void grade_requestedWhileGrading_runsAgainAfter() throws Exception {
+        givenSubmissionAndCriteria();
+        CountDownLatch llmCalled = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+            llmCalled.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            throw new LlmException("LLM 서버 오류");
+        }).willReturn(LLM_ANSWER);
+
+        Thread first = new Thread(() -> practiceGradingService.grade(SUBMISSION_ID));
+        first.start();
+        assertThat(llmCalled.await(5, TimeUnit.SECONDS)).isTrue();
+
+        // 첫 채점이 아직 돌고 있을 때 다시 채점 요청이 들어온다. 이 호출은 바로 돌아오고 앞선 채점이 한 번 더 돈다.
+        practiceGradingService.grade(SUBMISSION_ID);
+        release.countDown();
+        first.join(5000);
+
+        verify(practiceSubmissionRepository, times(2)).findWithProblemById(SUBMISSION_ID);
     }
 
 }

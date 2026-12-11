@@ -17,7 +17,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -37,8 +36,10 @@ public class PracticeGradingService {
     private final PracticeScoringService practiceScoringService;
     private final LlmClient llmClient;
     private final int maxAttempts;
-    // 지금 채점하고 있는 풀이 ID. 서버 시작 복구와 새 제출의 채점이 같은 풀이를 동시에 잡지 않게 한다.
-    private final Set<Long> gradingSubmissionIds = ConcurrentHashMap.newKeySet();
+    // 풀이 ID별 채점 요청 수. 1 이상이면 그 풀이를 채점하고 있다.
+    // 채점 중에 같은 풀이의 요청이 또 오면 따로 채점하지 않고, 지금 채점이 끝난 뒤 한 번 더 돈다.
+    // 서버 시작 복구와 새 제출이 겹쳐도 LLM을 동시에 부르지 않고, 실패 직후 들어온 다시 채점 요청도 놓치지 않는다.
+    private final ConcurrentHashMap<Long, Integer> gradingRequests = new ConcurrentHashMap<>();
 
     public PracticeGradingService(
             PracticeSubmissionRepository practiceSubmissionRepository,
@@ -71,11 +72,19 @@ public class PracticeGradingService {
      * @param practiceSubmissionId 채점할 풀이 ID
      * */
     public void grade(Long practiceSubmissionId) {
-        if (!gradingSubmissionIds.add(practiceSubmissionId)) {
-            log.info("이미 채점하고 있는 연습 풀이라 건너뜁니다. practiceSubmissionId={}", practiceSubmissionId);
+        if (gradingRequests.merge(practiceSubmissionId, 1, Integer::sum) > 1) {
+            log.info("이미 채점하고 있는 연습 풀이라 지금 채점이 끝난 뒤 다시 확인합니다. practiceSubmissionId={}",
+                    practiceSubmissionId);
             return;
         }
 
+        // 채점하는 동안 들어온 요청이 있으면 한 번 더 돈다. 이미 끝난 풀이면 gradeOnce가 LLM을 부르지 않고 넘어간다.
+        do {
+            gradeOnce(practiceSubmissionId);
+        } while (gradingRequests.compute(practiceSubmissionId, (id, count) -> count == 1 ? null : 1) != null);
+    }
+
+    private void gradeOnce(Long practiceSubmissionId) {
         try {
             // 1. 채점할 풀이와 평가 항목 읽기
             PracticeSubmission practiceSubmission = practiceSubmissionRepository.findWithProblemById(practiceSubmissionId)
@@ -96,8 +105,6 @@ public class PracticeGradingService {
         } catch (RuntimeException e) {
             log.warn("연습 풀이 채점에 실패했습니다. practiceSubmissionId={}", practiceSubmissionId, e);
             recordFailure(practiceSubmissionId);
-        } finally {
-            gradingSubmissionIds.remove(practiceSubmissionId);
         }
     }
 
