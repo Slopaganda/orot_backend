@@ -30,7 +30,25 @@ public enum ErrorCode {
     PRACTICE_PROBLEM_EXHAUSTED(HttpStatus.NOT_FOUND, "이 분야와 난이도의 연습 문제를 모두 풀었습니다."),
     PRACTICE_ANSWER_TOO_LONG(HttpStatus.BAD_REQUEST, "답안이 최대 글자 수를 초과했습니다."),
     PRACTICE_SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "연습 풀이를 찾을 수 없습니다."),
-    PRACTICE_REGRADE_NOT_ALLOWED(HttpStatus.CONFLICT, "채점에 실패한 풀이만 다시 채점할 수 있습니다.");
+    PRACTICE_REGRADE_NOT_ALLOWED(HttpStatus.CONFLICT, "채점에 실패한 풀이만 다시 채점할 수 있습니다."),
+    // submission
+    SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "풀이를 찾을 수 없습니다."),
+    PROBLEM_NOT_OPEN(HttpStatus.CONFLICT, "모집 중이고 마감 전인 문제만 참여할 수 있습니다."),
+    SUBMISSION_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 참여한 문제입니다."),
+    SUBMISSION_DEADLINE_PASSED(HttpStatus.CONFLICT, "제출 마감 시각이 지났습니다."),
+    SUBMISSION_NOT_EDITABLE(HttpStatus.CONFLICT, "작성 중인 풀이만 수정할 수 있습니다."),
+    SUBMISSION_ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 제출한 풀이입니다."),
+    SUBMISSION_NOT_CANCELABLE(HttpStatus.CONFLICT, "작성 중이거나 제출한 풀이만 취소할 수 있습니다."),
+    // Spring 7에서 UNPROCESSABLE_ENTITY가 deprecated. IDE에서 UNPROCESSABLE_CONTENT가 없으면 UNPROCESSABLE_ENTITY로.
+    PRIVACY_DETECTED(HttpStatus.UNPROCESSABLE_CONTENT, "풀이에 개인정보가 포함되어 있습니다. 개인정보 검토 결과를 확인해 수정해 주세요."),
+
+    // submission 첨부 (최후 우선순위 때 추가해도 됨)
+    ATTACHMENT_NOT_FOUND(HttpStatus.NOT_FOUND, "첨부 파일을 찾을 수 없습니다."),
+    ATTACHMENT_EMPTY(HttpStatus.BAD_REQUEST, "빈 파일은 첨부할 수 없습니다."),
+    ATTACHMENT_TOO_LARGE(HttpStatus.CONTENT_TOO_LARGE, "첨부 파일은 10MB 이하여야 합니다."),
+    ATTACHMENT_INVALID_TYPE(HttpStatus.BAD_REQUEST, "첨부할 수 없는 파일 형식입니다."),
+    ATTACHMENT_LIMIT_EXCEEDED(HttpStatus.BAD_REQUEST, "첨부 파일은 최대 5개까지 올릴 수 있습니다."),
+    ATTACHMENT_STORAGE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "파일 저장에 실패했습니다.");
 
     private final HttpStatus status;
     private final String message;
