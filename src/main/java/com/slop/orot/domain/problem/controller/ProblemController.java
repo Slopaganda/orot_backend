@@ -2,6 +2,7 @@ package com.slop.orot.domain.problem.controller;
 
 import com.slop.orot.domain.problem.dto.ProblemCreateRequest;
 import com.slop.orot.domain.problem.dto.ProblemCreateResponse;
+import com.slop.orot.domain.problem.dto.ProblemDetailResponse;
 import com.slop.orot.domain.problem.dto.ProblemPublishResponse;
 import com.slop.orot.domain.problem.dto.ProblemUpdateRequest;
 import com.slop.orot.domain.problem.dto.ProblemUpdateResponse;
@@ -11,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -69,5 +71,19 @@ public class ProblemController {
                                                                  @PathVariable Long problemId,
                                                                  @Valid @RequestBody ProblemUpdateRequest request) {
         return ResponseEntity.ok(problemService.publishProblem(memberId, problemId, request));
+    }
+
+    /**
+     * 내 기업의 문제 한 건 조회 API
+     * 임시 저장한 문제를 이어서 수정할 때 사용한다.
+     *
+     * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param problemId 조회할 문제 ID
+     * @return 문제의 전체 항목
+     * */
+    @GetMapping("/me/{problemId}")
+    public ResponseEntity<ProblemDetailResponse> getMyProblem(@AuthenticationPrincipal Long memberId,
+                                                              @PathVariable Long problemId) {
+        return ResponseEntity.ok(problemService.getMyProblem(memberId, problemId));
     }
 }
