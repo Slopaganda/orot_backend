@@ -51,6 +51,7 @@ class PracticeProblemGenerationServiceTest {
     private static final int MAX_ATTEMPTS = 3;
     private static final int MAX_TOKENS = 12000;
     private static final long TIMEOUT_SECONDS = 600;
+    private static final long TOTAL_TIMEOUT_SECONDS = 1200;
     private static final PracticeProblemGenerateRequest REQUEST =
             new PracticeProblemGenerateRequest(FIELD_ID, Difficulty.INTERMEDIATE, null);
 
@@ -72,7 +73,7 @@ class PracticeProblemGenerationServiceTest {
         service = new PracticeProblemGenerationService(fieldRepository, practiceProblemRepository,
                 practiceProblemWriter, new PracticeGenerationPromptBuilder(),
                 new PracticeGenerationResponseFormat(jsonMapper), new PracticeProblemDraftValidator(),
-                llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS);
+                llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, TOTAL_TIMEOUT_SECONDS);
 
         field = Field.builder().fieldName("백엔드").build();
         ReflectionTestUtils.setField(field, "fieldId", FIELD_ID);
@@ -127,6 +128,25 @@ class PracticeProblemGenerationServiceTest {
                 .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_GENERATION_FAILED);
         verify(llmClient, times(MAX_ATTEMPTS)).complete(anyString(), anyString(), anyMap(), anyInt(), any());
         verify(practiceProblemWriter, never()).save(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("생성 전체에 쓸 시간을 다 쓰면 남은 시도가 있어도 멈춘다")
+    void generate_totalTimeout() {
+        service = new PracticeProblemGenerationService(fieldRepository, practiceProblemRepository,
+                practiceProblemWriter, new PracticeGenerationPromptBuilder(),
+                new PracticeGenerationResponseFormat(jsonMapper), new PracticeProblemDraftValidator(),
+                llmClient, MAX_ATTEMPTS, MAX_TOKENS, TIMEOUT_SECONDS, 1);
+        givenField();
+        given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any())).willAnswer(invocation -> {
+            Thread.sleep(1100);
+            throw new LlmException("본문을 받다가 끊김");
+        });
+
+        assertThatThrownBy(() -> service.generate(REQUEST))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.PRACTICE_GENERATION_FAILED);
+        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap(), anyInt(), any());
     }
 
     @Test

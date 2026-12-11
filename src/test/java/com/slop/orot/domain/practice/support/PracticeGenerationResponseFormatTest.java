@@ -98,6 +98,20 @@ class PracticeGenerationResponseFormatTest {
     }
 
     @Test
+    @DisplayName("계산식은 오른쪽이 숫자 한 자리여도 받고, 설명 글이나 관계를 이어 쓴 식은 받지 않는다")
+    @SuppressWarnings("unchecked")
+    void schema_formulaPattern() {
+        Map<String, Object> properties = (Map<String, Object>) format.schema().get("properties");
+        Map<String, Object> formulas = (Map<String, Object>) properties.get("formulas");
+        Pattern pattern = Pattern.compile((String) ((Map<String, Object>) formulas.get("items")).get("pattern"));
+
+        assertThat(List.of("1 + 1 = 2", "84 > 4", "1 + 9 = 10", "84 > 40", "(200 + 150) * 2 = 700", "38.2% > 30%"))
+                .allMatch(formula -> pattern.matcher(formula).matches());
+        assertThat(List.of("84 > ", "84 > (", "a = b", "1 = 1 < 2", "정산금 = 72000"))
+                .noneMatch(formula -> pattern.matcher(formula).matches());
+    }
+
+    @Test
     @DisplayName("FIND 정답 값은 숫자, 시각, 날짜 하나만 받는다")
     @SuppressWarnings("unchecked")
     void schema_valuePattern() {

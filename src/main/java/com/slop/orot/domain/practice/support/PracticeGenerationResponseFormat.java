@@ -68,7 +68,9 @@ public class PracticeGenerationResponseFormat {
     // 계산식은 "식 관계 식" 한 가지 모양만 받는다. 숫자, 연산 기호, 괄호, %만 쓰고 관계 기호는 하나만 쓴다.
     // "..."나 설명 글, "a = b < c"처럼 관계를 이어 쓴 식을 막는다.
     private static final String EXPRESSION = "[-(0-9][0-9 ,.%+*/×÷()-]*";
-    private static final String FORMULA_PATTERN = "^" + EXPRESSION + "(=|!=|<|>|<=|>=) *" + EXPRESSION + "[0-9)%]$";
+    // 오른쪽 식은 숫자 하나("84 > 4")이거나, 숫자·닫는 괄호·%로 끝나는 식이다.
+    private static final String RIGHT_EXPRESSION = "(?:[0-9]|" + EXPRESSION + "[0-9)%])";
+    private static final String FORMULA_PATTERN = "^" + EXPRESSION + "(=|!=|<|>|<=|>=) *" + RIGHT_EXPRESSION + "$";
 
     // FIND 정답 값은 자료 속 숫자, 시각, 날짜, 버전 하나만 받는다. 단위나 설명을 붙이지 못하게 한다.
     // 6회차 시험에서 "17965, 22480, 9612", "사파리 38.2%", "30초"처럼 여러 값이나 설명을 붙여 자료와 맞지 않는 일이 가장 많았다.

@@ -61,6 +61,39 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
+    @DisplayName("서버가 붙인 자료 번호는 FIND 정답 값으로 인정하지 않는다")
+    void validate_expectedValueOnlyInMaterialNumber() {
+        List<PracticeCriteriaDraft> criteria = new ArrayList<>(PracticeProblemDraftFixture.valid().criteria());
+        criteria.set(0, new PracticeCriteriaDraft("FIND", "정산금을 찾았는가", "1", List.of(), 30));
+
+        assertThat(validator.validate(withCriteria(criteria)))
+                .anyMatch(problem -> problem.contains("\"1\"") && problem.contains("문제 자료"));
+    }
+
+    @Test
+    @DisplayName("단서 인용이 문제 자료에 없으면 걸린다")
+    void validate_clueQuoteNotInSituation() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new PracticeClueDraft("승인 지연 시간은 999ms", "자료에 없는 인용")),
+                valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+
+        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("999ms") && problem.contains("문제 자료"));
+    }
+
+    @Test
+    @DisplayName("다른 평가 항목의 공개 문구에 FIND 정답 값이 들어 있으면 걸린다")
+    void validate_expectedValueInOtherItem() {
+        List<PracticeCriteriaDraft> criteria = new ArrayList<>(PracticeProblemDraftFixture.valid().criteria());
+        PracticeCriteriaDraft judge = criteria.get(1);
+        criteria.set(1, new PracticeCriteriaDraft("JUDGE", "72,000원의 정산 오류 원인을 설명했는가", "",
+                judge.conditions(), judge.maxScore()));
+
+        assertThat(validator.validate(withCriteria(criteria)))
+                .anyMatch(problem -> problem.contains("다른 평가 항목의 item"));
+    }
+
+    @Test
     @DisplayName("JUDGE 조건이 2~5개가 아니거나 FIND에 조건이 있으면 걸린다")
     void validate_conditionCount() {
         PracticeProblemDraft draft = withCriteria(List.of(

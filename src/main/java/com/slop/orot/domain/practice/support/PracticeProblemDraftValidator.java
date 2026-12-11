@@ -29,8 +29,6 @@ public class PracticeProblemDraftValidator {
     static final int MIN_CONDITIONS = 2;
     static final int MAX_CONDITIONS = 5;
 
-    // 로컬 LLM이 한국어 글에 한자와 가나(노션 11월 25일 시험), 베트남어 단어(qwen4, 12월 10일)를 섞어 쓰는 일이 있었다.
-    // 악센트가 붙은 라틴 글자는 한국어 문제에 쓸 일이 없어 함께 막는다. 곱셈(×)과 나눗셈(÷) 기호는 뺀다.
     // qwen4가 "...(판단 항목)"처럼 자리만 채운 답을 낸 적이 있다(12월 11일 시험). 이런 값은 그대로 공개되면 안 된다.
     private static final Pattern PLACEHOLDER = Pattern.compile("\\.\\.\\.|…");
     // 단서 인용은 글자나 숫자가 이 수만큼은 있어야 한다. "..."만 옮겨 오면 어느 자료든 들어 있어서 검수를 통과한다.
@@ -55,6 +53,8 @@ public class PracticeProblemDraftValidator {
     private static final Pattern MEMO_LABEL = Pattern.compile("(?:^|[\\s.])(?:문제|제품|규모|회사)\\s?:");
     private static final Pattern BROKEN_WORD = Pattern.compile("[가-힣][a-z]{2,}");
     private static final int MIN_SECTIONS = 2;
+    // 서버가 자료마다 붙이는 머리글의 번호("■ 자료 1.")다. LLM이 쓴 내용이 아니므로 정답 값을 찾을 때 뺀다.
+    private static final Pattern MATERIAL_NUMBER = Pattern.compile(SECTION_MARK + " 자료 [0-9]+\\.");
     // 상황과 자료 3~5개를 담으려면 이 정도는 필요하다. 너무 길면 지원자가 시간 안에 읽지 못한다.
     private static final int MIN_SITUATION_LENGTH = 400;
     private static final int MAX_SITUATION_LENGTH = 4000;
@@ -73,7 +73,7 @@ public class PracticeProblemDraftValidator {
         List<String> problems = new ArrayList<>();
 
         validateProblem(draft, problems);
-        validateClues(draft.clues(), problems);
+        validateClues(draft.clues(), draft.situation(), problems);
         validateFormulas(draft.formulas(), problems);
         validateCriteria(draft.criteria(), draft.situation(), problems);
         validateScript(draft, problems);
@@ -125,7 +125,7 @@ public class PracticeProblemDraftValidator {
         }
     }
 
-    private void validateClues(List<PracticeClueDraft> clues, List<String> problems) {
+    private void validateClues(List<PracticeClueDraft> clues, String situation, List<String> problems) {
         if (clues == null || clues.isEmpty()) {
             problems.add("clues가 비어 있습니다. 자료에 넣어 둔 단서를 1개 이상 씁니다.");
             return;
@@ -135,6 +135,14 @@ public class PracticeProblemDraftValidator {
             if (clue == null || isBlank(clue.quote()) || isBlank(clue.meaning())) {
                 problems.add("clues의 quote와 meaning은 비울 수 없습니다.");
                 return;
+            }
+        }
+
+        // 단서 인용은 출제 의도(intent)에 "자료에 이렇게 적혀 있다"는 근거로 저장된다. 자료에 없는 글이면 근거가 거짓이 된다.
+        for (PracticeClueDraft clue : clues) {
+            if (!PracticeTextMatcher.containsQuote(clue.quote(), situation)) {
+                problems.add("clues의 quote \"" + clue.quote().strip() + "\"가 문제 자료에 글자 그대로 없습니다. "
+                        + "자료에 적은 글을 그대로 옮깁니다.");
             }
         }
     }
@@ -204,8 +212,9 @@ public class PracticeProblemDraftValidator {
         } else if (expectedValue.strip().length() > MAX_EXPECTED_VALUE_LENGTH) {
             problems.add(name + "(FIND)의 expected_value가 " + MAX_EXPECTED_VALUE_LENGTH + "자를 넘습니다.");
         } else {
-            // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다.
-            if (!PracticeTextMatcher.containsValue(expectedValue.strip(), situation)) {
+            // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다. 서버가 붙인 자료 번호는 자료 내용이 아니므로 빼고 찾는다.
+            String content = MATERIAL_NUMBER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK + " 자료");
+            if (!PracticeTextMatcher.containsValue(expectedValue.strip(), content)) {
                 problems.add(name + "(FIND)의 expected_value \"" + expectedValue.strip()
                         + "\"가 문제 자료에 글자 그대로 적혀 있지 않습니다.");
             }
@@ -388,6 +397,14 @@ public class PracticeProblemDraftValidator {
                         || PracticeTextMatcher.containsValue(value, requirement)) {
                     problems.add("찾아야 할 값 \"" + value + "\"이 background나 requirement에 적혀 있습니다. "
                             + "이 값은 materials 안에만 두고, 어디가 이상한지는 알려 주지 않습니다.");
+                }
+                // 제목과 평가 항목 문구도 풀기 전에 참여자에게 보인다. 다른 항목 문구에 정답이 있어도 답이 미리 드러난다.
+                // 찾기 항목 자기 문구는 validateFind가 따로 본다.
+                if (PracticeTextMatcher.containsValue(value, draft.title())
+                        || draft.criteria().stream().anyMatch(other -> other != null && other != criterion
+                                && PracticeTextMatcher.containsValue(value, other.item()))) {
+                    problems.add("찾아야 할 값 \"" + value + "\"이 title이나 다른 평가 항목의 item에 적혀 있습니다. "
+                            + "참여자에게 보이는 글에서 이 값을 뺍니다.");
                 }
             }
         }
