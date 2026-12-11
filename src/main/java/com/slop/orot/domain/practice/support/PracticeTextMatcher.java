@@ -10,6 +10,10 @@ public final class PracticeTextMatcher {
 
     private static final Pattern DIGIT_GROUPING_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?!\\d))");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    // 숫자 하나를 잇는 기호: 자릿수 쉼표와 소수점
+    private static final String NUMBER_SEPARATORS = ",.";
+    // 숫자 덩어리를 잇는 기호: 시각(14:02:05), 날짜(2026-03-12, 11/12), 범위(10~20)까지
+    private static final String CHUNK_SEPARATORS = ",.:/-~";
 
     private PracticeTextMatcher() {
     }
@@ -38,6 +42,24 @@ public final class PracticeTextMatcher {
      * @return 값이 있으면 true, 값이 비었으면 false
      * */
     public static boolean containsValue(String value, String text) {
+        return containsValue(value, text, NUMBER_SEPARATORS);
+    }
+
+    /**
+     * 값이 글에 덩어리째로 있는지 본다. containsValue보다 엄격해서, 문제 자료에 정답 값이 그대로 적혀 있는지 볼 때 쓴다.
+     * 값이 더 긴 시각이나 날짜의 일부로만 들어 있으면(14:02를 찾는데 14:02:05, 12를 찾는데 2026-03-12) 없는 것으로 본다.
+     * 뒤에 붙은 %나 단위는 따지지 않는다. 정답 값에는 단위를 붙이지 않으므로 자료의 "37%"에서 "37"을 찾는 것이 정상이다.
+     * 채점은 답안을 쓰는 방식을 너그럽게 봐야 하므로 이 메서드를 쓰지 않는다.
+     *
+     * @param value 찾을 값
+     * @param text 찾을 곳
+     * @return 값이 덩어리째로 있으면 true, 값이 비었으면 false
+     * */
+    public static boolean containsWholeValue(String value, String text) {
+        return containsValue(value, text, CHUNK_SEPARATORS);
+    }
+
+    private static boolean containsValue(String value, String text, String separators) {
         if (value == null || value.isBlank() || text == null) {
             return false;
         }
@@ -47,7 +69,7 @@ public final class PracticeTextMatcher {
 
         int start = source.indexOf(target);
         while (start >= 0) {
-            if (!isPartOfLongerNumber(source, start, start + target.length())) {
+            if (!isPartOfLongerNumber(source, start, start + target.length(), separators)) {
                 return true;
             }
             start = source.indexOf(target, start + 1);
@@ -56,15 +78,15 @@ public final class PracticeTextMatcher {
         return false;
     }
 
-    // 찾은 자리의 숫자가 앞이나 뒤로 더 이어지는지 본다. 자릿수 구분 쉼표와 소수점도 이어진 것으로 본다.
-    private static boolean isPartOfLongerNumber(String text, int start, int end) {
+    // 찾은 자리의 숫자가 앞이나 뒤로 더 이어지는지 본다. 숫자 사이에 낀 기호(separators)도 이어진 것으로 본다.
+    private static boolean isPartOfLongerNumber(String text, int start, int end, String separators) {
         boolean continuesBefore = Character.isDigit(text.charAt(start))
                 && (isDigitAt(text, start - 1)
-                || (isNumberSeparatorAt(text, start - 1) && isDigitAt(text, start - 2)));
+                || (isSeparatorAt(text, start - 1, separators) && isDigitAt(text, start - 2)));
 
         boolean continuesAfter = Character.isDigit(text.charAt(end - 1))
                 && (isDigitAt(text, end)
-                || (isNumberSeparatorAt(text, end) && isDigitAt(text, end + 1)));
+                || (isSeparatorAt(text, end, separators) && isDigitAt(text, end + 1)));
 
         return continuesBefore || continuesAfter;
     }
@@ -73,8 +95,8 @@ public final class PracticeTextMatcher {
         return index >= 0 && index < text.length() && Character.isDigit(text.charAt(index));
     }
 
-    private static boolean isNumberSeparatorAt(String text, int index) {
-        return index >= 0 && index < text.length() && (text.charAt(index) == ',' || text.charAt(index) == '.');
+    private static boolean isSeparatorAt(String text, int index, String separators) {
+        return index >= 0 && index < text.length() && separators.indexOf(text.charAt(index)) >= 0;
     }
 
     private static String removeDigitGrouping(String text) {

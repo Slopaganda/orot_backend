@@ -234,7 +234,8 @@ public class PracticeProblemDraftValidator {
         } else {
             // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다. 서버가 붙인 자료 번호는 자료 내용이 아니므로 빼고 찾는다.
             String content = PracticeGenerationResponseFormat.withoutMaterialNumbers(situation);
-            if (!PracticeTextMatcher.containsValue(expectedValue.strip(), content)) {
+            // 채점보다 엄격하게 본다. "14:02:05"만 적힌 자료에서 "14:02"를 찾았다고 하지 않는다.
+            if (!PracticeTextMatcher.containsWholeValue(expectedValue.strip(), content)) {
                 problems.add(name + "(FIND)의 expected_value \"" + expectedValue.strip()
                         + "\"가 문제 자료에 글자 그대로 적혀 있지 않습니다.");
             }

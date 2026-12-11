@@ -28,15 +28,19 @@ public class PracticeProblemReviewer {
             new BigDecimal("1"), new BigDecimal("2"), new BigDecimal("7"), new BigDecimal("12"),
             new BigDecimal("24"), new BigDecimal("30"), new BigDecimal("60"), new BigDecimal("100"),
             new BigDecimal("365"), new BigDecimal("1000"), new BigDecimal("1024"));
-    // 자료 속 숫자 하나. 자릿수 쉼표가 있는 숫자를 먼저 본다. 앞뒤로 숫자가 더 이어지면 같은 숫자의 일부다.
-    private static final Pattern SITUATION_NUMBER =
-            Pattern.compile("(?<![0-9.,])(\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?)(?![0-9])");
+    // 숫자와 기호(. , : / - ~)가 빈칸 없이 붙어 있는 덩어리 하나. "10.0.2", "14:02:05", "2026-03-12"가 통째로 잡힌다.
+    private static final Pattern NUMBER_CHUNK = Pattern.compile("\\d+(?:[.,:/~∼\\-−–]\\d+)*");
+    // 덩어리 전체가 이 모양일 때만 자료의 숫자로 본다. 자릿수 쉼표와 소수점 하나까지다.
+    // 버전, 시각, 날짜, IP 주소를 하나씩 가려내지 않는다. 평범한 숫자가 아닌 덩어리는 통째로 버려서
+    // "배포 버전 10.0.2"의 10이나 "14:02:05"의 14가 계산식 숫자의 근거가 되지 않게 한다.
+    private static final Pattern PLAIN_NUMBER = Pattern.compile("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?");
 
     /**
      * 자료에 적힌 숫자 하나.
      *
      * @param magnitude 부호와 %를 뺀 크기
-     * @param negative 앞에 부호로 마이너스가 붙었는지. "10-20"이나 "2024-03-11"처럼 숫자·글자 바로 뒤의 -는 부호가 아니다
+     * @param negative 앞에 부호로 마이너스가 붙었는지. "A-45"처럼 글자 바로 뒤의 -는 부호가 아니다.
+     *                 "10-20"이나 "2024-03-11"은 숫자 덩어리라서 아예 자료 숫자로 읽지 않는다
      * @param percent 바로 뒤에 %가 붙었는지
      * */
     private record SituationNumber(BigDecimal magnitude, boolean negative, boolean percent) {
@@ -164,8 +168,11 @@ public class PracticeProblemReviewer {
         String text = PracticeGenerationResponseFormat.withoutMaterialNumbers(situation);
         List<SituationNumber> numbers = new ArrayList<>();
 
-        Matcher matcher = SITUATION_NUMBER.matcher(text);
+        Matcher matcher = NUMBER_CHUNK.matcher(text);
         while (matcher.find()) {
+            if (!PLAIN_NUMBER.matcher(matcher.group()).matches()) {
+                continue;
+            }
             int before = matcher.start() - 1;
             boolean negative = before >= 0 && (text.charAt(before) == '-' || text.charAt(before) == '−')
                     && (before == 0 || !Character.isLetterOrDigit(text.charAt(before - 1)));
@@ -177,7 +184,7 @@ public class PracticeProblemReviewer {
             }
             boolean percent = after < text.length() && text.charAt(after) == '%';
 
-            numbers.add(new SituationNumber(new BigDecimal(matcher.group(1).replace(",", "")), negative, percent));
+            numbers.add(new SituationNumber(new BigDecimal(matcher.group().replace(",", "")), negative, percent));
         }
         return numbers;
     }

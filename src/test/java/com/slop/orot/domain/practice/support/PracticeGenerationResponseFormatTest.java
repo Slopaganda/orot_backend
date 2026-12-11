@@ -65,6 +65,25 @@ class PracticeGenerationResponseFormatTest {
     }
 
     @Test
+    @DisplayName("정수 칸에 소수가 오면 잘라 읽지 않고 IllegalArgumentException")
+    void parse_decimalInIntegerField() {
+        String answer = """
+                {"title":"제목","background":"배경","materials":[{"title":"서버 로그","content":"로그 내용"},{"title":"메일","content":"메일 내용"}],"requirement":"요구",
+                 "clues":[{"quote":"인용","meaning":"의미"}],
+                 "formulas":["1 + 1 = 2"],
+                 "estimated_minutes":60,"pass_score":65,
+                 "find_items":[{"item":"찾기 항목","expected_value":"72,000","weight":2}],
+                 "judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+
+        assertThat(format.parse(answer).passScore()).isEqualTo(65);
+        assertThatThrownBy(() -> format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":70.9")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse(answer.replace("\"weight\":2", "\"weight\":2.5")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("빈 평가 항목이나 서버 머리글 표시(■)가 든 답변은 IllegalArgumentException")
     void parse_nullItemOrSectionMark() {
         String nullItem = """

@@ -51,7 +51,9 @@ public record PracticeFormula(
     // 덧셈·뺄셈·곱셈과 %는 자릿수를 끊지 않고 정확히 계산한다. 16자리에서 끊으면 "10000000000000000 + 1"의 1이 사라진다.
     // 나눗셈만 몫이 끝나지 않을 수 있어 34자리에서 끊는다.
     private static final MathContext DIVISION_CONTEXT = MathContext.DECIMAL128;
-    private static final BigDecimal RELATIVE_TOLERANCE = new BigDecimal("1e-9");
+    // 나눗셈 오차로 볼 차이의 비율. 34자리에서 끊은 나눗셈의 오차는 이보다 훨씬 작다.
+    // 1e-9로 두면 10억이 넘는 값에서 1 차이가 오차에 묻혀 "2,000,000,000 / 2 + 1 <= 1,000,000,000"이 맞는 식이 된다.
+    private static final BigDecimal RELATIVE_TOLERANCE = new BigDecimal("1e-15");
     private static final Pattern RELATION = Pattern.compile("!=|>=|<=|≠|≥|≤|==|=|>|<");
     private static final Pattern UNIT_AFTER_NUMBER = Pattern.compile("(?<=[\\d%])\\s*[가-힣A-Za-z]+");
     private static final Pattern NUMBER = Pattern.compile("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?");
@@ -74,6 +76,10 @@ public record PracticeFormula(
         }
         if (line.strip().length() > MAX_LINE_LENGTH) {
             throw new IllegalArgumentException("계산식 한 줄이 " + MAX_LINE_LENGTH + "자를 넘습니다.");
+        }
+        // 계산식은 한 줄에 하나씩 이어 붙여 저장한다. 식 안에 줄바꿈이 있으면 식 하나가 두 줄로 저장된다.
+        if (line.strip().contains("\n") || line.strip().contains("\r")) {
+            throw new IllegalArgumentException("계산식 하나는 줄을 바꾸지 않고 한 줄에 씁니다: " + line.strip());
         }
 
         // 단위는 빈칸으로 바꾼다. 그냥 지우면 "1ms2"가 "12"로 붙어 버린다. 빈칸이 남으면 연산 기호가 없는 식으로 거절된다.

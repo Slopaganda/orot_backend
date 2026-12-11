@@ -71,6 +71,29 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
+    @DisplayName("더 긴 시각의 일부로만 적힌 값은 FIND 정답 값으로 인정하지 않고, %가 붙은 숫자는 인정한다")
+    void validate_expectedValueInsideLongerChunk() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        List<PracticeCriteriaDraft> time = new ArrayList<>(valid.criteria());
+        time.set(0, new PracticeCriteriaDraft("FIND", "장애가 시작된 시각을 찾았는가", "14:02", List.of(), 30));
+
+        assertThat(validator.validate(withSituation(valid.situation() + "장애 시작: 14:02:05\n", time)))
+                .singleElement().asString().contains("\"14:02\"").contains("문제 자료");
+        assertThat(validator.validate(withSituation(valid.situation() + "장애 시작: 14:02\n", time))).isEmpty();
+
+        // 정답 값에는 단위를 붙이지 않으므로 자료의 "60%"에서 "60"을 찾는다.
+        List<PracticeCriteriaDraft> percent = new ArrayList<>(valid.criteria());
+        percent.set(0, new PracticeCriteriaDraft("FIND", "강사에게 돌아가는 비율을 찾았는가", "60", List.of(), 30));
+        assertThat(validator.validate(withSituation(valid.situation(), percent))).isEmpty();
+    }
+
+    private PracticeProblemDraft withSituation(String situation, List<PracticeCriteriaDraft> criteria) {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        return new PracticeProblemDraft(valid.title(), situation, valid.requirement(), valid.clues(), valid.formulas(),
+                valid.estimatedMinutes(), valid.passScore(), criteria);
+    }
+
+    @Test
     @DisplayName("단서 인용이 문제 자료에 있는지는 형식 검증에서 보지 않는다 (검수가 본다)")
     void validate_clueQuoteNotInSituation() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();

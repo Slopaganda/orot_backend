@@ -154,11 +154,15 @@ class PracticeFormulaTest {
         // 반올림한 값과의 차이는 오차가 아니라 실제 차이다.
         assertThat(List.of("1 / 3 * 3 >= 1", "1 / 3 * 3 <= 1", "2 / 3 > 0.66", "2 / 3 < 0.67"))
                 .allMatch(line -> PracticeFormula.parse(line).holds());
+        // 값이 커도 1 차이는 오차가 아니다.
+        assertThat(PracticeFormula.parse("2,000,000,000 / 2 + 1 <= 1,000,000,000").holds()).isFalse();
+        assertThat(PracticeFormula.parse("2,000,000,000 / 2 + 1 > 1,000,000,000").holds()).isTrue();
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             "",
+            "200,000 -\n20,000 = 180,000",
             "250 / 5000 * 100",
             "a + b = 3",
             "1 = 1 = 1",

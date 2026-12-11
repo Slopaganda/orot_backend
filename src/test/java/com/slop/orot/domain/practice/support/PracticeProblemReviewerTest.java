@@ -86,12 +86,31 @@ class PracticeProblemReviewerTest {
         assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("3% < 72,000"))))
                 .singleElement().asString().contains("3%");
 
-        PracticeProblemDraft negativeOnly = new PracticeProblemDraft(PracticeProblemDraftFixture.valid().title(),
-                PracticeProblemDraftFixture.SITUATION + "\n전월 대비 차이: -45,000", PracticeProblemDraftFixture.valid().requirement(),
-                PracticeProblemDraftFixture.valid().clues(), List.of("45,000 < 72,000", "-45,000 < 72,000"),
-                PracticeProblemDraftFixture.valid().estimatedMinutes(), PracticeProblemDraftFixture.valid().passScore(),
-                PracticeProblemDraftFixture.valid().criteria());
-        assertThat(reviewer.review(negativeOnly)).singleElement().asString().contains("45,000 < 72,000");
+        // 두 식을 따로 검수한다. 걸린 이유에는 식이 그대로 들어가므로, 한꺼번에 검수하면 "-45,000 < 72,000"이 걸려도
+        // "45,000 < 72,000"이라는 글자가 들어 있어 어느 식이 걸렸는지 구별하지 못한다.
+        String negativeOnly = "전월 대비 차이: -45,000\n";
+        assertThat(reviewer.review(withMoreMaterial(negativeOnly, List.of("45,000 < 72,000")))).hasSize(1);
+        assertThat(reviewer.review(withMoreMaterial(negativeOnly, List.of("-45,000 < 72,000")))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("버전, 시각, 날짜처럼 기호로 이어진 숫자 덩어리는 계산식 숫자의 근거가 아니다")
+    void review_numberChunks() {
+        String chunks = "배포 버전 10.0.2\n장애 시작 14:02:05\n점검일 2026-03-12\n접속 주소 10.20.3.14\n기준 9건\n";
+
+        assertThat(reviewer.review(withMoreMaterial(chunks, List.of("10 > 9"))))
+                .singleElement().asString().contains("숫자 10");
+        assertThat(reviewer.review(withMoreMaterial(chunks, List.of("14 > 9")))).hasSize(1);
+        assertThat(reviewer.review(withMoreMaterial(chunks, List.of("2026 > 9")))).hasSize(1);
+        // 같은 숫자가 평범한 숫자로 따로 적혀 있으면 근거가 된다.
+        assertThat(reviewer.review(withMoreMaterial(chunks + "재시도 10회\n", List.of("10 > 9")))).isEmpty();
+    }
+
+    // 기본 초안의 마지막 자료 뒤에 글을 덧붙인 초안
+    private static PracticeProblemDraft withMoreMaterial(String text, List<String> formulas) {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        return new PracticeProblemDraft(valid.title(), PracticeProblemDraftFixture.SITUATION + text,
+                valid.requirement(), valid.clues(), formulas, valid.estimatedMinutes(), valid.passScore(), valid.criteria());
     }
 
     @Test

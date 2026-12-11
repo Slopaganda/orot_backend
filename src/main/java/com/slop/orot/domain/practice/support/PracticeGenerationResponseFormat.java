@@ -9,6 +9,7 @@ import com.slop.orot.domain.practice.entity.CriteriaType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -157,7 +158,9 @@ public class PracticeGenerationResponseFormat {
 
         Answer answer;
         try {
-            answer = jsonMapper.readValue(content.substring(start, end + 1), Answer.class);
+            // 정수 칸(pass_score, weight)에 70.9 같은 소수가 오면 70으로 잘라 읽지 않는다. 읽기 실패로 돌려 다시 만들게 한다.
+            answer = jsonMapper.readerFor(Answer.class).without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                    .readValue(content.substring(start, end + 1));
         } catch (JacksonException e) {
             throw new IllegalArgumentException("문제 생성 답변을 JSON으로 읽을 수 없습니다.", e);
         }
