@@ -118,6 +118,14 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
+    @DisplayName("읽을 수 없는 계산식이 있으면 걸린다")
+    void validate_unreadableFormula() {
+        PracticeProblemDraft draft = PracticeProblemDraftFixture.withFormulas(List.of("실결제액 * 0.6 = 정산금"));
+
+        assertThat(validator.validate(draft)).anyMatch(problem -> problem.contains("계산식"));
+    }
+
+    @Test
     @DisplayName("한자가 섞여 있으면 걸린다")
     void validate_foreignScript() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();

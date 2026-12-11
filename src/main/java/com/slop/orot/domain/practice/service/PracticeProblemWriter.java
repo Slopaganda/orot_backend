@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * 형식 검증을 마친 문제 초안을 문제와 평가 기준으로 한 번에 저장한다.
+ * 검증과 검수를 마친 문제 초안을 문제와 평가 기준으로 한 번에 저장한다.
  * LLM 호출은 오래 걸려서 트랜잭션 밖에서 하고, 저장만 여기서 트랜잭션으로 묶는다.
  * */
 @Component
@@ -29,15 +29,16 @@ public class PracticeProblemWriter {
     private final PracticeCriteriaRepository practiceCriteriaRepository;
 
     /**
-     * 문제와 평가 기준을 공개(PUBLISHED) 상태로 저장한다.
+     * 문제와 평가 기준을 저장한다. 검수 사유가 있으면 확인 필요(NEEDS_CHECK)로, 없으면 공개(PUBLISHED)로 저장된다.
      *
      * @param field 분야
      * @param difficulty 난이도
      * @param draft 형식 검증을 통과한 문제 초안
+     * @param checkReasons 검수에 걸린 이유. 없으면 빈 목록
      * @return 저장된 문제
      * */
     @Transactional
-    public PracticeProblem save(Field field, Difficulty difficulty, PracticeProblemDraft draft) {
+    public PracticeProblem save(Field field, Difficulty difficulty, PracticeProblemDraft draft, List<String> checkReasons) {
         PracticeProblem practiceProblem = practiceProblemRepository.save(PracticeProblem.builder()
                 .field(field)
                 .difficulty(difficulty)
@@ -49,6 +50,7 @@ public class PracticeProblemWriter {
                 // 예상 시간은 난이도로 정한다. LLM이 쓴 estimated_minutes는 지시문의 값을 옮겨 적은 것이라 틀릴 수 있다.
                 .estimatedMinutes(difficulty.getEstimatedMinutes())
                 .passScore(draft.passScore())
+                .checkReason(checkReasons.isEmpty() ? null : String.join("\n", checkReasons))
                 .build());
 
         practiceCriteriaRepository.saveAll(draft.criteria().stream()

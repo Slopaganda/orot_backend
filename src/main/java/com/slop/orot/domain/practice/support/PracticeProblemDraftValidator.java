@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 /**
  * LLM이 만든 문제 초안이 저장할 수 있는 모양인지 확인한다. (PRAC-001)
  * 여기서 걸린 초안은 저장하지 않고 다시 만든다. 걸린 이유는 다음 요청에 함께 보낸다.
+ * 숫자가 맞는지 같은 내용 검수는 PracticeProblemReviewer가 한다.
  * */
 @Component
 public class PracticeProblemDraftValidator {
@@ -155,6 +156,15 @@ public class PracticeProblemDraftValidator {
     private void validateFormulas(List<String> formulas, List<String> problems) {
         if (formulas == null || formulas.isEmpty()) {
             problems.add("formulas가 비어 있습니다. 자료 속 숫자 관계를 1줄 이상 씁니다.");
+            return;
+        }
+
+        for (String formula : formulas) {
+            try {
+                PracticeFormula.parse(formula);
+            } catch (IllegalArgumentException e) {
+                problems.add(e.getMessage());
+            }
         }
     }
 
