@@ -18,6 +18,13 @@ public enum ErrorCode {
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
     INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, "유효하지 않은 Refresh Token입니다."),
 
+    COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업 정보를 찾을 수 없습니다."),
+    PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 문제를 찾을 수 없습니다."),
+    COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 문제를 출제할 수 있습니다."),
+    PROBLEM_NOT_EDITABLE(HttpStatus.CONFLICT, "임시 저장 상태의 문제만 수정할 수 있습니다."),
+    FIELD_NOT_FOUND(HttpStatus.BAD_REQUEST, "존재하지 않는 분야입니다."),
+    PROBLEM_INCOMPLETE(HttpStatus.BAD_REQUEST, "게시하려면 문제 상황, 요구사항, 평가 기준, 마감일, 분야, 태그를 모두 입력해야 합니다."),
+
     PRACTICE_PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "연습 문제를 찾을 수 없습니다."),
     PRACTICE_PROBLEM_EXHAUSTED(HttpStatus.NOT_FOUND, "이 분야와 난이도의 연습 문제를 모두 풀었습니다."),
     PRACTICE_ANSWER_TOO_LONG(HttpStatus.BAD_REQUEST, "답안이 최대 글자 수를 초과했습니다."),
