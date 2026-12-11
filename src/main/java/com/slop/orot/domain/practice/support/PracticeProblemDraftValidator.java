@@ -391,7 +391,7 @@ public class PracticeProblemDraftValidator {
      * 자료에 숨긴 함정을 문제가 먼저 알려 주는지 본다. (지시문 4번)
      * 3회차 시험에서 게시된 4개 중 2개가 요구사항이나 상황 설명에 "메일의 배치 건수와 설정값이 다르다"처럼 정답을 적어 두었다.
      * - 상황 설명(자료 앞부분)이나 요구사항에 FIND 정답 값이 적혀 있으면 안 된다.
-     * - 요구사항에 단서 인용이 그대로 들어 있으면 안 된다.
+     * - 상황 설명이나 요구사항에 단서 인용이 그대로 들어 있으면 안 된다.
      * - 상황 설명은 회사 안 사람이 쓴 글이므로 "지원자"가 나올 일이 없다.
      * */
     private void validateHiddenClues(PracticeProblemDraft draft, List<String> problems) {
@@ -449,6 +449,13 @@ public class PracticeProblemDraftValidator {
                         && PracticeTextMatcher.containsQuote(clue.quote(), requirement)) {
                     problems.add("requirement에 단서 \"" + clue.quote().strip() + "\"가 그대로 적혀 있습니다. "
                             + "requirement에는 할 일과 제출물만 쓰고, 단서가 어디 있는지는 알려 주지 않습니다.");
+                }
+                // 배경은 참여자가 가장 먼저 읽는 글이다. 단서가 배경에 있으면 자료를 읽지 않아도 어디가 이상한지 안다.
+                // 같은 글이 자료에도 있는지는 따지지 않는다. 자료에만 있는 단서는 여기에 걸리지 않는다.
+                if (clue != null && !isBlank(clue.quote())
+                        && PracticeTextMatcher.containsQuote(clue.quote(), backgroundText)) {
+                    problems.add("background에 clues의 quote \"" + clue.quote().strip() + "\"가 그대로 적혀 있습니다. "
+                            + "이 글은 materials 안에만 두고, background에는 회사 상황만 씁니다.");
                 }
             }
         }

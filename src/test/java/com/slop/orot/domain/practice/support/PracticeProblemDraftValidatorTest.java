@@ -195,6 +195,21 @@ class PracticeProblemDraftValidatorTest {
     }
 
     @Test
+    @DisplayName("배경에 단서 인용이 그대로 있으면 걸리고, 자료에만 있으면 통과")
+    void validate_clueInBackground() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String backgroundSentence = "이번 달 정산 뒤 강사 정산금이 맞지 않는다는 문의가 들어왔습니다.";
+        PracticeProblemDraft draft = new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(),
+                List.of(new PracticeClueDraft(backgroundSentence, "정산금이 맞지 않는다.")), valid.formulas(),
+                valid.estimatedMinutes(), valid.passScore(), valid.criteria());
+
+        assertThat(validator.validate(draft)).singleElement().asString()
+                .startsWith("background에 clues의 quote \"" + backgroundSentence + "\"");
+        // 기본 초안의 단서("강사정산금: 72,000")는 자료 1에만 있다
+        assertThat(validator.validate(valid)).isEmpty();
+    }
+
+    @Test
     @DisplayName("background에 지시문을 옮겨 적거나 요구사항에 영어가 붙으면 걸린다")
     void validate_echoedInstruction() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
