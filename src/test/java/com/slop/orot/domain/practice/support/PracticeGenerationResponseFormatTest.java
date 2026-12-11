@@ -77,6 +77,17 @@ class PracticeGenerationResponseFormatTest {
                 """;
 
         assertThat(format.parse(answer).passScore()).isEqualTo(65);
+        assertThat(format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":65.0")).passScore()).isEqualTo(65);
+        assertThat(format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":6.5e1")).passScore()).isEqualTo(65);
+        assertThat(format.parse(answer.replace("\"weight\":2", "\"weight\":2.00")).criteria()).isEqualTo(format.parse(answer).criteria());
+        assertThatThrownBy(() -> format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":65.0000000000000001")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse(answer.replace("\"estimated_minutes\":60", "\"estimated_minutes\":59.5")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":1e10")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse(answer.replace("\"weight\":5", "\"weight\":true")))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> format.parse(answer.replace("\"pass_score\":65", "\"pass_score\":70.9")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> format.parse(answer.replace("\"weight\":2", "\"weight\":2.5")))

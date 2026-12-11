@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.ArrayList;
@@ -158,9 +159,11 @@ public class PracticeGenerationResponseFormat {
 
         Answer answer;
         try {
-            // 정수 칸(pass_score, weight)에 70.9 같은 소수가 오면 70으로 잘라 읽지 않는다. 읽기 실패로 돌려 다시 만들게 한다.
-            answer = jsonMapper.readerFor(Answer.class).without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                    .readValue(content.substring(start, end + 1));
+            // 소수는 BigDecimal로 읽어 65.0000000000000001 같은 값이 double로 65.0이 되지 않게 한다.
+            JsonNode tree = jsonMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readTree(content.substring(start, end + 1));
+            rejectFractionalIntegers(tree);
+            answer = jsonMapper.treeToValue(tree, Answer.class);
         } catch (JacksonException e) {
             throw new IllegalArgumentException("문제 생성 답변을 JSON으로 읽을 수 없습니다.", e);
         }
@@ -196,6 +199,24 @@ public class PracticeGenerationResponseFormat {
 
     // ■는 서버가 붙이는 머리글 표시다. LLM이 배경이나 자료에 ■를 쓰면 "■ 자료"를 기준으로 배경을 나누는 검사가 엉뚱한 곳에서
     // 끊겨, 그 뒤 배경 글이 정답 노출 검사를 건너뛴다. 스키마도 ■를 막지만 스키마를 지키지 않는 LLM 서버도 있어 여기서 한 번 더 본다.
+    // 정수 칸(estimated_minutes, pass_score, weight)에 70.9 같은 소수가 오면 70으로 잘라 읽지 않고 다시 만들게 한다.
+    // 65.0처럼 소수점 아래가 0이면 JSON에서 정수와 같은 값이라 그대로 65로 읽는다.
+    private static void rejectFractionalIntegers(JsonNode tree) {
+        List<JsonNode> integers = new ArrayList<>();
+        integers.add(tree.path("estimated_minutes"));
+        integers.add(tree.path("pass_score"));
+        for (String items : List.of("find_items", "judge_items")) {
+            for (JsonNode item : tree.path(items)) {
+                integers.add(item.path("weight"));
+            }
+        }
+        for (JsonNode number : integers) {
+            if (number.isFloatingPointNumber() && number.decimalValue().stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("estimated_minutes, pass_score, weight에는 소수가 아닌 정수를 씁니다: " + number);
+            }
+        }
+    }
+
     private static void rejectSectionMark(Answer answer) {
         List<String> texts = new ArrayList<>();
         texts.add(answer.background());
