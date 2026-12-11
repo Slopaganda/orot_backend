@@ -48,7 +48,7 @@ public class SecurityConfig {
      * - CSRF: Access Token을 Authorization 헤더로 받으므로 끔
      * - 세션: 로그인 상태를 서버 세션에 저장하지 않음(STATELESS)
      * - 예외: 인증 실패(401)와 권한 부족(403) 응답은 SecurityExceptionHandler가 처리
-     * - 권한: 로그아웃을 제외한 /api/auth/**는 누구나, /api/admin/**은 관리자만, 나머지는 로그인한 회원만 접근
+     * - 권한: 로그아웃을 제외한 /api/auth/**는 누구나, 나머지는 로그인한 회원만 접근
      * - JWT 필터: 요청의 Access Token을 확인해 인증 정보를 등록
      *
      * @param http 보안 규칙을 조립하는 객체
@@ -66,7 +66,6 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/logout").authenticated()
                         .requestMatchers("/api/auth/**").permitAll()
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
