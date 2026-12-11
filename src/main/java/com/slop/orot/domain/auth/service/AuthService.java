@@ -131,6 +131,11 @@ public class AuthService {
             throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
         }
 
+        // 로그인 화면의 회원 유형과 다르면 토큰을 발급하지 않음.
+        if (member.getRole() != loginRequest.role()) {
+            throw new BusinessException(ErrorCode.LOGIN_ROLE_MISMATCH);
+        }
+
         String accessToken = jwtProvider.createAccessToken(member.getMemberId(), member.getRole());
         String refreshToken = jwtProvider.createRefreshToken(member.getMemberId());
 

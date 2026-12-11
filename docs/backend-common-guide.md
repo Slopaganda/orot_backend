@@ -228,7 +228,7 @@ com.slop.orot
 **가입·로그인·재발급·로그아웃 (구현됨)**
 - `POST /api/auth/signup/user` 참여자 가입 (이메일, 비밀번호, 닉네임) → 201 + 회원 ID
 - `POST /api/auth/signup/company` 기업 가입 (이메일, 비밀번호, 회사명, 사업자번호, 업종, 소개) → 201 + 회원 ID, 상태 `PENDING`
-- `POST /api/auth/login` (`{ email, password }`) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키
+- `POST /api/auth/login` (`{ email, password, role }`) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키. 계정의 실제 유형과 `role`이 다르면 403 `LOGIN_ROLE_MISMATCH`
 - `POST /api/auth/reissue` (본문 없음, `refresh_token` 쿠키 필요) → 200 + `{ accessToken, role }` + 새 `refresh_token` 쿠키. 실패하면 401 `INVALID_REFRESH_TOKEN`
 - `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204 + 쿠키 삭제. 로그인한 회원만 호출할 수 있다
 - 비밀번호: 영문+숫자 8자 이상, UTF-8 72바이트 이하, BCrypt로 저장
