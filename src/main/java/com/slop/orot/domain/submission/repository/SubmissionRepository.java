@@ -2,9 +2,11 @@ package com.slop.orot.domain.submission.repository;
 
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -52,4 +54,14 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     boolean existsPassedByOwnerCompany(@Param("submissionId") Long submissionId,
                                        @Param("memberId") Long memberId);
 
+    // [SUB-001, 002, 005, 006] 본인 풀이만 쓰기 잠금을 걸고 읽는다. 저장·제출·취소·첨부가 겹쳐도 상태 확인이 한 번씩만 통과한다.
+    // 문제 상태 확인용으로 problem도 함께 가져온다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Submission s
+            join fetch s.problem
+            where s.submissionId = :submissionId and s.user.userId = :userId
+            """)
+    Optional<Submission> findByIdAndUserIdForUpdate(@Param("submissionId") Long submissionId,
+                                                    @Param("userId") Long userId);
 }
