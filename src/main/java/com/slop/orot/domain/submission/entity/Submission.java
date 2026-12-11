@@ -65,4 +65,12 @@ public class Submission {
         this.deadlineAt = deadlineAt;
         this.status = SubmissionStatus.DRAFT;
     }
+
+    // [USER-002] 제출할 때 익명 번호를 붙인다. 번호는 AnonymousNoGenerator.issueTo()로 만든다.
+    public void assignAnonymousNo(String anonymousNo) {
+        if (anonymousNo == null || anonymousNo.isBlank()) {
+            throw new IllegalArgumentException("익명 번호가 비어 있습니다.");
+        }
+        this.anonymousNo = anonymousNo;
+    }
 }
