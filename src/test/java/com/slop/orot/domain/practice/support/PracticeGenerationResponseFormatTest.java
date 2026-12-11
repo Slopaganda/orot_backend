@@ -1,0 +1,114 @@
+package com.slop.orot.domain.practice.support;
+
+import com.slop.orot.domain.practice.dto.PracticeProblemDraft;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class PracticeGenerationResponseFormatTest {
+
+    private final PracticeGenerationResponseFormat format = new PracticeGenerationResponseFormat(JsonMapper.builder().build());
+
+    @Test
+    @DisplayName("스키마는 모든 값을 필수로 하고 다른 값을 막는다")
+    @SuppressWarnings("unchecked")
+    void schema() {
+        Map<String, Object> schema = format.schema();
+
+        assertThat((List<String>) schema.get("required")).containsExactly("plan", "title", "background", "materials", "requirement",
+                "clues", "formulas", "estimated_minutes", "pass_score", "find_items", "judge_items");
+        assertThat(schema.get("additionalProperties")).isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("앞뒤에 다른 글이 붙어도 JSON을 초안으로 읽는다")
+    void parse() {
+        String answer = """
+                생각 끝.
+                {"title":"제목","background":"배경","materials":[{"title":"서버 로그","content":"로그 내용"},{"title":"메일","content":"메일 내용"}],"requirement":"요구",
+                 "clues":[{"quote":"인용","meaning":"의미"}],
+                 "formulas":["1 + 1 = 2"],
+                 "estimated_minutes":60,"pass_score":65,
+                 "find_items":[{"item":"찾기 항목","expected_value":"72,000","weight":2}],
+                 "judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+
+        PracticeProblemDraft draft = format.parse(answer);
+
+        assertThat(draft.title()).isEqualTo("제목");
+        assertThat(draft.clues().get(0).quote()).isEqualTo("인용");
+        assertThat(draft.estimatedMinutes()).isEqualTo(60);
+        assertThat(draft.situation()).isEqualTo("■ 상황\n배경\n\n■ 자료 1. 서버 로그\n로그 내용\n\n■ 자료 2. 메일\n메일 내용");
+        assertThat(draft.criteria()).hasSize(2);
+        assertThat(draft.criteria().get(0).itemType()).isEqualTo("FIND");
+        assertThat(draft.criteria().get(0).expectedValue()).isEqualTo("72,000");
+        assertThat(draft.criteria().get(0).conditions()).isEmpty();
+        assertThat(draft.criteria().get(0).maxScore()).isEqualTo(30);
+        assertThat(draft.criteria().get(1).maxScore()).isEqualTo(70);
+        assertThat(draft.criteria().get(1).itemType()).isEqualTo("JUDGE");
+        assertThat(draft.criteria().get(1).expectedValue()).isEmpty();
+        assertThat(draft.criteria().get(1).conditions()).containsExactly("조건 1", "조건 2");
+    }
+
+    @Test
+    @DisplayName("JSON이 없거나 깨지면 IllegalArgumentException")
+    void parse_invalid() {
+        assertThatThrownBy(() -> format.parse("답이 없습니다")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse("{\"title\": }")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("중요도를 5점 단위 배점으로 나누면 합계가 100이다")
+    void scoresOf_sumsTo100() {
+        assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(3, 3, 3))).containsExactly(35, 35, 30);
+        assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(1, 5, 5, 4, 2)))
+                .allMatch(score -> score % 5 == 0 && score >= 5)
+                .satisfies(scores -> assertThat(scores.stream().mapToInt(Integer::intValue).sum()).isEqualTo(100));
+    }
+
+    @Test
+    @DisplayName("중요도가 범위를 벗어나면 배점을 비워 둔다")
+    void scoresOf_invalidWeight() {
+        assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.Arrays.asList(3, null))).containsOnlyNulls();
+        assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(3, 9))).containsOnlyNulls();
+    }
+
+    @Test
+    @DisplayName("문제 글 칸은 한글과 영문 기호만 받고, 한자와 \"...\"는 받지 않는다")
+    @SuppressWarnings("unchecked")
+    void schema_textPattern() {
+        Map<String, Object> properties = (Map<String, Object>) format.schema().get("properties");
+        Pattern pattern = Pattern.compile((String) ((Map<String, Object>) properties.get("requirement")).get("pattern"));
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+
+        assertThat(pattern.matcher(valid.situation()).matches()).isTrue();
+        assertThat(pattern.matcher(valid.requirement()).matches()).isTrue();
+        assertThat(pattern.matcher("■ 자료 1. 로그 (v1.2, ../config) → 72,000원").matches()).isTrue();
+        assertThat(pattern.matcher("서로 다름을明确指出한다").matches()).isFalse();
+        assertThat(pattern.matcher("과제: ... 제출물").matches()).isFalse();
+        assertThat(pattern.matcher("과제…").matches()).isFalse();
+        assertThat(((Map<String, Object>) properties.get("plan")).get("pattern")).isNull();
+    }
+
+    @Test
+    @DisplayName("FIND 정답 값은 숫자, 시각, 날짜 하나만 받는다")
+    @SuppressWarnings("unchecked")
+    void schema_valuePattern() {
+        Map<String, Object> properties = (Map<String, Object>) format.schema().get("properties");
+        Map<String, Object> findItems = (Map<String, Object>) properties.get("find_items");
+        Map<String, Object> item = (Map<String, Object>) ((Map<String, Object>) findItems.get("items")).get("properties");
+        Pattern pattern = Pattern.compile((String) ((Map<String, Object>) item.get("expected_value")).get("pattern"));
+
+        assertThat(List.of("72,000", "14:02:05", "2024-03-11 14:20", "38.2%", "-15", "1.2.3"))
+                .allMatch(value -> pattern.matcher(value).matches());
+        assertThat(List.of("30초", "사파리 38.2%", "17965, 22480, 9612", "12,480 - 12,360 = 120", "read:order", "68, 41", "8, 1"))
+                .noneMatch(value -> pattern.matcher(value).matches());
+    }
+}
