@@ -22,7 +22,7 @@ public record SubmissionSummaryResponse(
                 s.getProblem().getProblemId(),
                 s.getProblem().getTitle(),
                 s.getStatus(),
-                s.getStatus() == SubmissionStatus.DRAFT && now.isAfter(s.getDeadlineAt()),
+                s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
                 s.getDeadlineAt(),
                 s.getSubmittedAt()
         );

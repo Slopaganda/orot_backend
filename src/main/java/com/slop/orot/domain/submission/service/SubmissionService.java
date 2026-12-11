@@ -83,8 +83,9 @@ public class SubmissionService {
         }
         LocalDateTime deadlineAt = calculateDeadline(problem, now);
 
+        // 잠근 뒤에 상태를 확인해야, 동시에 들어온 재참여 요청이 둘 다 CANCELED를 보고 restart하지 않는다.
         Optional<Submission> existing =
-                submissionRepository.findByProblemProblemIdAndUserUserId(problem.getProblemId(), user.getUserId());
+                submissionRepository.findByProblemIdAndUserIdForUpdate(problem.getProblemId(), user.getUserId());
         if (existing.isPresent()) {
             Submission submission = existing.get();
             boolean publicProblem = problem.getTimeLimitMinutes() == null;

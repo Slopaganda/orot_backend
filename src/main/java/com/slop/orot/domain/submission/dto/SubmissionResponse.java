@@ -32,7 +32,7 @@ public record SubmissionResponse(
                 s.getSubmissionId(),
                 s.getProblem().getProblemId(),
                 s.getStatus(),
-                s.getStatus() == SubmissionStatus.DRAFT && now.isAfter(s.getDeadlineAt()),
+                s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
                 s.getContent(),
                 s.getAiUsage(),
                 s.getAnonymousNo(),
