@@ -42,7 +42,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 | 언어·프레임워크 | **Java 25, Spring Boot 4.2.0**, Gradle | |
 | 웹·보안 | Spring Web MVC, Spring Security, JWT(jjwt 0.13.0) | 세션 없음(STATELESS) |
 | DB | **PostgreSQL 17** (Docker `pgvector/pgvector:pg17`) | JPA `ddl-auto=validate` |
-| 캐시 | **Redis 7** | Refresh Token 저장에 사용 중. 이메일 인증번호 저장용으로도 쓸 예정 |
+| 캐시 | **Redis 7** | Refresh Token, 이메일 인증번호·인증 토큰 저장 |
 | 기타 | Lombok, Bean Validation | |
 | 코드 리뷰 | CodeRabbit | `dev`로 가는 PR 자동 리뷰(한국어) |
 
@@ -50,7 +50,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 
 **설계 원칙 2가지**
 - LLM·S3 같은 외부 시스템은 `infra/` 패키지를 통해서만 호출한다. 도메인 코드가 HTTP 클라이언트를 직접 만들지 않는다.
-- 시크릿(DB 비밀번호, JWT 키, API 키)은 `application-secret.properties`와 `infra/local/.env`에만 둔다. 두 파일 모두 `.gitignore`에 들어 있고, **절대 커밋하지 않는다.**
+- 시크릿(DB 비밀번호, JWT 키, API 키, 메일 앱 비밀번호)은 `application-secret.properties`와 `infra/local/.env`에만 둔다. 두 파일 모두 `.gitignore`에 들어 있고, **절대 커밋하지 않는다.**
 
 ---
 
@@ -80,6 +80,9 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
   spring.data.redis.host=localhost
   spring.data.redis.port=6379
   spring.data.redis.password=
+  # 인증번호 메일을 보낼 Gmail 주소와 앱 비밀번호(띄어쓰기 없이)
+  spring.mail.username=
+  spring.mail.password=
   ```
 
   5. 서버를 실행한다. (`./gradlew bootRun` 또는 IntelliJ 실행)
@@ -95,7 +98,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 ```
 com.slop.orot
 ├── domain                 # 기능별 폴더. 담당 단위 = 폴더 하나
-│   ├── auth               # 가입, 로그인, 재발급, 로그아웃 (controller / service / repository / dto / support)
+│   ├── auth               # 이메일 인증, 가입, 로그인, 재발급, 로그아웃 (controller / service / repository / dto / support)
 │   ├── member             # 공통 계정(이메일·비밀번호·역할·상태)
 │   ├── user               # 참여자 프로필(닉네임, 동의 여부)
 │   ├── company            # 기업 정보, 승인 상태
@@ -109,7 +112,7 @@ com.slop.orot
 │   ├── exception          # ErrorCode, BusinessException, ErrorResponse,
 │   │                      # GlobalExceptionHandler, SecurityExceptionHandler
 │   └── validation         # @MaxBytes 같은 커스텀 검증
-└── infra                  # (예정) ai, storage
+└── infra                  # ai, mail / (예정) storage
 ```
 
 앞으로 추가할 도메인: `evaluation`(AI 평가), `contact`(연락처 요청), `notification`(알림). 이름은 이걸로 통일한다.
@@ -169,6 +172,10 @@ com.slop.orot
 | 403 | `ACCESS_DENIED` | 역할 부족, 남의 자원 |
 | 403 | `INACTIVE_MEMBER` | 탈퇴·비활성 계정 |
 | 409 | `DUPLICATE_EMAIL` / `DUPLICATE_NICKNAME` / `DUPLICATE_BUSINESS_NUMBER` | 가입 중복 |
+| 400 | `EMAIL_CODE_EXPIRED` / `EMAIL_CODE_MISMATCH` / `EMAIL_CODE_ATTEMPTS_EXCEEDED` | 인증번호 만료 / 틀림 / 5번 틀림 |
+| 400 | `EMAIL_NOT_VERIFIED` | 이메일 인증을 하지 않고 가입 |
+| 429 | `EMAIL_SEND_LIMITED` | 인증번호를 너무 자주 요청 |
+| 502 | `EMAIL_SEND_FAILED` | 인증 메일 발송 실패 |
 
 **에러 코드 추가 규칙 (제안):** 새 에러는 `ErrorCode`에 `대상_상황` 형태로 추가한다. (예: `PROBLEM_NOT_FOUND`, `DEADLINE_PASSED`) 다른 사람이 만든 코드와 겹치지 않는지 PR 전에 확인한다.
 
@@ -183,7 +190,7 @@ com.slop.orot
 | **배포 환경변수 `CORS_ALLOWED_ORIGINS`** | 기본값이 `http://localhost:5173`이라 배포된 프론트의 요청을 브라우저가 막는다 |
 | **프론트·백엔드 배포 도메인 맞추기** | 쿠키가 `SameSite=Strict`라서 도메인이 아예 다르면 전송되지 않아 재발급이 안 된다 |
 | **500·잘못된 JSON 에러 핸들러** (`GlobalExceptionHandler`) | 에러 응답 모양이 두 가지가 돼서 프론트가 따로 처리해야 한다 |
-| **DB 유니크 충돌을 409로 변환** (`GlobalExceptionHandler`) | 두 사람이 같은 이메일로 동시에 가입하면 중복 검사를 둘 다 통과하고, DB가 막으면서 409가 아니라 500이 나간다 |
+| **DB 유니크 충돌을 409로 변환** (`GlobalExceptionHandler`) | 가입은 `AuthService`에서 409로 처리했다. 다른 기능에서 유니크 값을 저장할 때는 동시에 요청하면 500이 나갈 수 있다 |
 | **배포 서버 시간대 Asia/Seoul** | AWS 서버는 보통 UTC라서 마감 시각 판단이 9시간 어긋난다 |
 | **API 문서 도구 결정** (Swagger 추가 또는 명세서 엑셀 유지) | 프론트가 API 요청·응답 모양을 확인할 곳이 없다 |
 
@@ -225,9 +232,12 @@ com.slop.orot
 
 ## 9. 핵심 흐름 요약
 
-**가입·로그인·재발급·로그아웃 (구현됨)**
-- `POST /api/auth/signup/user` 참여자 가입 (이메일, 비밀번호, 닉네임) → 201 + 회원 ID
-- `POST /api/auth/signup/company` 기업 가입 (이메일, 비밀번호, 회사명, 사업자번호, 업종, 소개) → 201 + 회원 ID, 상태 `PENDING`
+**이메일 인증·가입·로그인·재발급·로그아웃 (구현됨)**
+- `POST /api/auth/email/verification-codes` (`{ email }`) 인증번호 발송 → 200 + `{ expiresInSeconds }`
+- `POST /api/auth/email/verify` (`{ email, code }`) 인증번호 확인 → 200 + `{ emailToken }`
+- `POST /api/auth/duplicates` (`{ type, value }`, type은 `EMAIL`·`NICKNAME`·`BUSINESS_NUMBER`) 중복 확인 → 200 + `{ available }`
+- `POST /api/auth/signup/user` 참여자 가입 (이메일, 비밀번호, 닉네임, `emailToken`) → 201 + 회원 ID
+- `POST /api/auth/signup/company` 기업 가입 (이메일, 비밀번호, 회사명, 사업자번호, 업종, 소개, `emailToken`) → 201 + 회원 ID, 상태 `PENDING`
 - `POST /api/auth/login` (`{ email, password, role }`) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키. 계정의 실제 유형과 `role`이 다르면 403 `LOGIN_ROLE_MISMATCH`
 - `POST /api/auth/reissue` (본문 없음, `refresh_token` 쿠키 필요) → 200 + `{ accessToken, role }` + 새 `refresh_token` 쿠키. 실패하면 401 `INVALID_REFRESH_TOKEN`
 - `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204 + 쿠키 삭제. 로그인한 회원만 호출할 수 있다
@@ -240,7 +250,14 @@ com.slop.orot
 - 로그아웃하면 Redis에서 삭제한다. 이미 발급된 Access Token은 만료(15분)까지 유효하다. (12장 참고)
 - 필터는 Refresh Token으로 API 인증을 하지 않는다. Refresh Token을 `Authorization` 헤더에 넣으면 401이다.
 
-**아직 없는 인증 기능:** 회원 탈퇴, 이메일 인증번호, 기업 승인(ADMIN)
+**이메일 인증 규칙**
+- 가입 순서: 인증번호 발송 → 인증번호 확인(`emailToken` 발급) → 가입 요청에 `emailToken`을 함께 보낸다.
+- 인증번호는 5분, `emailToken`은 30분 동안 쓸 수 있다. 인증번호를 새로 받으면 이전 번호는 쓸 수 없다.
+- 발송은 이메일마다 1분에 1번, 1시간에 5번까지다. 인증번호를 5번 틀리면 새로 받아야 한다.
+- Redis 키: `EV:CODE`(인증번호), `EV:COOLDOWN`·`EV:COUNT`(발송 제한), `EV:TOKEN`(인증 토큰) 뒤에 `:{email}`을 붙인다.
+- 메일 계정을 설정하지 않으면 인증번호 발송이 502 `EMAIL_SEND_FAILED`로 실패한다. (3장 참고)
+
+**아직 없는 인증 기능:** 회원 탈퇴, 기업 승인(ADMIN)
 
 **문제 출제:** DRAFT로 임시 저장 → 분야·태그 확정 → 게시하면 OPEN. 마감일은 현재 이후여야 한다. 승인된 기업만 게시할 수 있다.
 

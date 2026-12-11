@@ -2,6 +2,7 @@ package com.slop.orot.domain.auth.controller;
 
 import com.slop.orot.domain.auth.dto.*;
 import com.slop.orot.domain.auth.service.AuthService;
+import com.slop.orot.domain.auth.service.EmailVerificationService;
 import com.slop.orot.domain.auth.support.RefreshTokenCookieFactory;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,43 @@ public class AuthController {
 
     private final AuthService authService;
     private final RefreshTokenCookieFactory refreshTokenCookieFactory;
+    private final EmailVerificationService emailVerificationService;
+
+    /**
+     * 중복 확인 API
+     * 이메일이 주소(URL)에 남지 않도록 GET 대신 POST 본문으로 받는다.
+     *
+     * @param duplicateCheckRequest 확인할 항목(이메일, 닉네임, 사업자등록번호)과 값
+     * @return 사용할 수 있는지 여부
+     * */
+    @PostMapping("/duplicates")
+    public ResponseEntity<DuplicateCheckResponse> checkDuplicate(@Valid @RequestBody DuplicateCheckRequest duplicateCheckRequest) {
+        return ResponseEntity.ok(authService.checkDuplicate(duplicateCheckRequest));
+    }
+
+    /**
+     * 이메일 인증번호 발송 API
+     *
+     * @param emailCodeRequest 인증번호를 받을 이메일
+     * @return 인증번호 유효 시간(초)
+     * */
+    @PostMapping("/email/verification-codes")
+    public ResponseEntity<EmailCodeResponse> sendEmailCode(
+            @Valid @RequestBody EmailCodeRequest emailCodeRequest) {
+        return ResponseEntity.ok(emailVerificationService.sendCode(emailCodeRequest.email()));
+    }
+
+    /**
+     * 이메일 인증번호 확인 API
+     *
+     * @param emailVerifyRequest 이메일과 6자리 인증번호
+     * @return 가입할 때 함께 보낼 이메일 인증 토큰
+     * */
+    @PostMapping("/email/verify")
+    public ResponseEntity<EmailVerifyResponse> verifyEmailCode(@Valid @RequestBody EmailVerifyRequest emailVerifyRequest) {
+        return ResponseEntity.ok(emailVerificationService.verifyCode(emailVerifyRequest.email(), emailVerifyRequest.code()));
+    }
+
 
     /**
      * 개인 회원가입 API
