@@ -159,6 +159,7 @@ class PracticeProblemServiceTest {
         assertThat(response.title()).isEqualTo("느린 주문 조회 API");
         assertThat(response.estimatedMinutes()).isEqualTo(30);
         assertThat(response.passScore()).isEqualTo(60);
+        assertThat(response.maxAnswerLength()).isEqualTo(3000);
     }
 
     @Test
