@@ -2,9 +2,11 @@ package com.slop.orot.domain.submission.repository;
 
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -52,4 +54,24 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     boolean existsPassedByOwnerCompany(@Param("submissionId") Long submissionId,
                                        @Param("memberId") Long memberId);
 
+    // [SUB-001, 002, 005, 006] 본인 풀이만 쓰기 잠금을 걸고 읽는다. 저장·제출·취소·첨부가 겹쳐도 상태 확인이 한 번씩만 통과한다.
+    // join fetch로 problem을 함께 읽으면 FOR UPDATE가 문제 행까지 잠가서, 같은 문제의 다른 참여자 요청이 줄을 선다.
+    // 그래서 풀이 행만 잠그고, problem은 필요할 때 트랜잭션 안에서 지연 로딩으로 읽는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Submission s
+            where s.submissionId = :submissionId and s.user.userId = :userId
+            """)
+    Optional<Submission> findByIdAndUserIdForUpdate(@Param("submissionId") Long submissionId,
+                                                    @Param("userId") Long userId);
+
+    // [SUB-001, 005] 참여하기에서 기존 풀이를 잠그고 읽는다. 취소한 풀이로 동시에 다시 참여해도 restart가 한 번만 실행된다.
+    // 문제 행은 잠그지 않도록 problem을 join fetch하지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Submission s
+            where s.problem.problemId = :problemId and s.user.userId = :userId
+            """)
+    Optional<Submission> findByProblemIdAndUserIdForUpdate(@Param("problemId") Long problemId,
+                                                           @Param("userId") Long userId);
 }

@@ -52,3 +52,6 @@ application-*.properties
 
 ### Claude Code ###
 .claude/
+
+### Uploads ###
+uploads/
