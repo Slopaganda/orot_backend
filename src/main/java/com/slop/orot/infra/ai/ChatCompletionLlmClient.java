@@ -18,7 +18,6 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * OpenAI 호환 채팅 API(/chat/completions)로 LLM을 부른다.
@@ -38,8 +37,6 @@ public class ChatCompletionLlmClient implements LlmClient {
     private final HttpClient httpClient;
     private final String baseUrl;
     private final Duration timeout;
-    // 기다릴 시간마다 RestClient를 하나씩 만들어 다시 쓴다. 채점용과 문제 생성용 두 개 정도다.
-    private final Map<Duration, RestClient> restClients = new ConcurrentHashMap<>();
     private final JsonMapper jsonMapper;
     private final String model;
     private final double temperature;
@@ -156,16 +153,17 @@ public class ChatCompletionLlmClient implements LlmClient {
         }
     }
 
+    // 기다릴 시간이 부를 때마다 다를 수 있어서(문제 생성은 남은 시간만큼 기다린다) RestClient를 부를 때마다 만든다.
+    // 시간마다 만들어 보관하면 남은 시간 값마다 하나씩 쌓여 지워지지 않는다.
+    // 연결을 맺고 다시 쓰는 일은 함께 쓰는 httpClient가 하므로, RestClient를 새로 만드는 비용은 LLM 호출에 비해 아주 작다.
     private RestClient restClientFor(Duration timeout) {
-        return restClients.computeIfAbsent(timeout, readTimeout -> {
-            JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-            requestFactory.setReadTimeout(readTimeout);
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        requestFactory.setReadTimeout(timeout);
 
-            return RestClient.builder()
-                    .baseUrl(baseUrl)
-                    .requestFactory(requestFactory)
-                    .build();
-        });
+        return RestClient.builder()
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
     }
 
     private static String abbreviate(String text) {

@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 /**
@@ -79,7 +80,11 @@ public class PracticeGenerationResponseFormat {
 
     // 문제에 남는 글은 한글, 키보드로 칠 수 있는 영문·숫자·기호, 표와 목록에 쓰는 몇 가지 기호만 쓰게 한다.
     // qwen4가 한자("明确指出", "方案的")를 섞어 써서 1회차 시험 10건 중 절반 넘게 버려졌다. LLM 서버는 이 모양 밖의 글자를 내지 못한다.
-    private static final String LETTER = "[ -\\-/-~\\n\\t가-힣ㄱ-ㆎ·×÷±≥≤≠℃’‘“”–—■□▲△▶▷○●◆◇★☆→←↑↓↔①-⑳─-╿]";
+    // ■는 서버가 "■ 상황", "■ 자료 1." 머리글에만 쓴다. LLM이 쓰면 검사가 머리글과 LLM 글을 구분하지 못해 넣지 못하게 한다.
+    private static final String LETTER = "[ -\\-/-~\\n\\t가-힣ㄱ-ㆎ·×÷±≥≤≠℃’‘“”–—□▲△▶▷○●◆◇★☆→←↑↓↔①-⑳─-╿]";
+    private static final String SECTION_MARK = "■";
+    // 서버가 붙이는 자료 머리글의 번호 부분 ("■ 자료 1.")
+    private static final Pattern MATERIAL_NUMBER = Pattern.compile(SECTION_MARK + " 자료 [0-9]+\\.");
     // "..."처럼 점을 세 번 이어 쓰지 못하게 한다. qwen4가 값을 "...(과제와 제출물)..."처럼 자리만 채워 내는 일이 많았다.
     private static final String TEXT_PATTERN = "^(" + LETTER + "|\\." + LETTER + "|\\.\\." + LETTER + ")*\\.{0,2}$";
 
@@ -152,6 +157,11 @@ public class PracticeGenerationResponseFormat {
 
         List<FindItem> findItems = answer.findItems() == null ? List.of() : answer.findItems();
         List<JudgeItem> judgeItems = answer.judgeItems() == null ? List.of() : answer.judgeItems();
+        // 빈 항목이 섞여 있으면 아래에서 weight()를 부를 때 서버 오류가 난다. 답변 형식 오류로 돌려 다시 만들게 한다.
+        if (findItems.contains(null) || judgeItems.contains(null)) {
+            throw new IllegalArgumentException("find_items와 judge_items에 빈 항목(null)을 넣지 않습니다.");
+        }
+        rejectSectionMark(answer);
 
         List<Integer> weights = new ArrayList<>();
         findItems.forEach(find -> weights.add(find.weight()));
@@ -170,6 +180,37 @@ public class PracticeGenerationResponseFormat {
 
         return new PracticeProblemDraft(answer.title(), situationOf(answer), answer.requirement(), answer.clues(),
                 answer.formulas(), answer.estimatedMinutes(), answer.passScore(), criteria);
+    }
+
+    // ■는 서버가 붙이는 머리글 표시다. LLM이 배경이나 자료에 ■를 쓰면 "■ 자료"를 기준으로 배경을 나누는 검사가 엉뚱한 곳에서
+    // 끊겨, 그 뒤 배경 글이 정답 노출 검사를 건너뛴다. 스키마도 ■를 막지만 스키마를 지키지 않는 LLM 서버도 있어 여기서 한 번 더 본다.
+    private static void rejectSectionMark(Answer answer) {
+        List<String> texts = new ArrayList<>();
+        texts.add(answer.background());
+        if (answer.materials() != null) {
+            answer.materials().stream().filter(Objects::nonNull).forEach(material -> {
+                texts.add(material.title());
+                texts.add(material.content());
+            });
+        }
+        if (answer.clues() != null) {
+            answer.clues().stream().filter(Objects::nonNull).forEach(clue -> texts.add(clue.quote()));
+        }
+        if (texts.stream().anyMatch(text -> text != null && text.contains(SECTION_MARK))) {
+            throw new IllegalArgumentException("background, materials, clues에는 " + SECTION_MARK
+                    + "를 쓰지 않습니다. " + SECTION_MARK + " 머리글은 서버가 붙입니다.");
+        }
+    }
+
+    /**
+     * 상황 글에서 서버가 붙인 자료 번호("■ 자료 1.")를 뺀다. 정답이나 계산식의 숫자를 자료와 대조할 때 이 번호를 자료 숫자로 보면 안 된다.
+     * LLM은 ■를 쓸 수 없으므로(rejectSectionMark) "■ 자료 숫자."는 언제나 서버가 붙인 머리글이다.
+     *
+     * @param situation 상황 글
+     * @return 자료 번호를 뺀 상황 글
+     * */
+    public static String withoutMaterialNumbers(String situation) {
+        return MATERIAL_NUMBER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK + " 자료");
     }
 
     // 배경과 자료를 지원자에게 보일 상황 글 하나로 합친다.
@@ -207,18 +248,20 @@ public class PracticeGenerationResponseFormat {
         int totalWeight = weights.stream().mapToInt(Integer::intValue).sum();
         int spareUnits = units - weights.size();
 
+        // 나눗셈을 소수로 하면 같은 중요도인데 나머지가 0.6666666666666665와 0.666666666666667로 달라져 배점이 갈린다.
+        // 그래서 몫과 나머지를 정수로 구한다. 나머지가 같으면 앞 항목부터 준다(sorted는 순서를 지킨다).
         int[] given = new int[weights.size()];
-        double[] remainders = new double[weights.size()];
+        int[] remainders = new int[weights.size()];
         int givenUnits = 0;
         for (int i = 0; i < weights.size(); i++) {
-            double share = (double) spareUnits * weights.get(i) / totalWeight;
-            given[i] = 1 + (int) Math.floor(share);
-            remainders[i] = share - Math.floor(share);
+            int share = spareUnits * weights.get(i);
+            given[i] = 1 + share / totalWeight;
+            remainders[i] = share % totalWeight;
             givenUnits += given[i];
         }
 
         List<Integer> order = IntStream.range(0, weights.size()).boxed()
-                .sorted((a, b) -> Double.compare(remainders[b], remainders[a]))
+                .sorted((a, b) -> Integer.compare(remainders[b], remainders[a]))
                 .toList();
         for (int i = 0; givenUnits < units; i++, givenUnits++) {
             given[order.get(i % order.size())]++;

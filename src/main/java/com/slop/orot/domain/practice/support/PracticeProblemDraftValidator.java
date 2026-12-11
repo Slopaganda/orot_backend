@@ -53,8 +53,6 @@ public class PracticeProblemDraftValidator {
     private static final Pattern MEMO_LABEL = Pattern.compile("(?:^|[\\s.])(?:문제|제품|규모|회사)\\s?:");
     private static final Pattern BROKEN_WORD = Pattern.compile("[가-힣][a-z]{2,}");
     private static final int MIN_SECTIONS = 2;
-    // 서버가 자료마다 붙이는 머리글의 번호("■ 자료 1.")다. LLM이 쓴 내용이 아니므로 정답 값을 찾을 때 뺀다.
-    private static final Pattern MATERIAL_NUMBER = Pattern.compile(SECTION_MARK + " 자료 [0-9]+\\.");
     // 상황과 자료 3~5개를 담으려면 이 정도는 필요하다. 너무 길면 지원자가 시간 안에 읽지 못한다.
     private static final int MIN_SITUATION_LENGTH = 400;
     private static final int MAX_SITUATION_LENGTH = 4000;
@@ -213,7 +211,7 @@ public class PracticeProblemDraftValidator {
             problems.add(name + "(FIND)의 expected_value가 " + MAX_EXPECTED_VALUE_LENGTH + "자를 넘습니다.");
         } else {
             // 핵심 값이 자료에 없으면 지원자가 찾을 수 없다. 서버가 붙인 자료 번호는 자료 내용이 아니므로 빼고 찾는다.
-            String content = MATERIAL_NUMBER.matcher(Objects.toString(situation, "")).replaceAll(SECTION_MARK + " 자료");
+            String content = PracticeGenerationResponseFormat.withoutMaterialNumbers(situation);
             if (!PracticeTextMatcher.containsValue(expectedValue.strip(), content)) {
                 problems.add(name + "(FIND)의 expected_value \"" + expectedValue.strip()
                         + "\"가 문제 자료에 글자 그대로 적혀 있지 않습니다.");
@@ -349,7 +347,7 @@ public class PracticeProblemDraftValidator {
         String situation = Objects.toString(draft.situation(), "");
         int sections = situation.split(SECTION_MARK, -1).length - 1;
         if (!isBlank(situation) && sections < MIN_SECTIONS) {
-            problems.add("문제 자료를 \"■ 상황\", \"■ 자료 1. 서버 로그\"처럼 ■ 머리글로 나눠 씁니다.");
+            problems.add("materials를 " + (MIN_SECTIONS - 1) + "개 이상 씁니다.");
         }
     }
 

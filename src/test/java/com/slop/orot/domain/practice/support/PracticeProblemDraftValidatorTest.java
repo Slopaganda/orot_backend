@@ -168,7 +168,7 @@ class PracticeProblemDraftValidatorTest {
         List<String> problems = validator.validate(draft);
 
         assertThat(problems).anyMatch(problem -> problem.contains("답변 칸 이름"));
-        assertThat(problems).anyMatch(problem -> problem.contains("머리글"));
+        assertThat(problems).anyMatch(problem -> problem.contains("materials를"));
     }
 
     @Test

@@ -65,6 +65,33 @@ class PracticeGenerationResponseFormatTest {
     }
 
     @Test
+    @DisplayName("빈 평가 항목이나 서버 머리글 표시(■)가 든 답변은 IllegalArgumentException")
+    void parse_nullItemOrSectionMark() {
+        String nullItem = """
+                {"title":"제목","background":"배경","materials":[{"title":"서버 로그","content":"로그 내용"}],"requirement":"요구",
+                 "clues":[{"quote":"인용","meaning":"의미"}],"formulas":["1 + 1 = 2"],"estimated_minutes":60,"pass_score":65,
+                 "find_items":[null],"judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+        String markInBackground = """
+                {"title":"제목","background":"배경 ■ 자료 9. 숨긴 글 72,000","materials":[{"title":"서버 로그","content":"로그 내용"}],
+                 "requirement":"요구","clues":[{"quote":"인용","meaning":"의미"}],"formulas":["1 + 1 = 2"],
+                 "estimated_minutes":60,"pass_score":65,
+                 "find_items":[{"item":"찾기 항목","expected_value":"72,000","weight":2}],
+                 "judge_items":[{"item":"판단 항목","conditions":["조건 1","조건 2"],"weight":5}]}
+                """;
+
+        assertThatThrownBy(() -> format.parse(nullItem)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> format.parse(markInBackground)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("■");
+    }
+
+    @Test
+    @DisplayName("같은 중요도의 항목은 같은 배점을 받는다")
+    void scoresOf_sameWeightSameScore() {
+        assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(2, 2, 3, 5))).containsExactly(20, 20, 25, 35);
+    }
+
+    @Test
     @DisplayName("중요도를 5점 단위 배점으로 나누면 합계가 100이다")
     void scoresOf_sumsTo100() {
         assertThat(PracticeGenerationResponseFormat.scoresOf(java.util.List.of(3, 3, 3))).containsExactly(35, 35, 30);
@@ -88,9 +115,11 @@ class PracticeGenerationResponseFormatTest {
         Pattern pattern = Pattern.compile((String) ((Map<String, Object>) properties.get("requirement")).get("pattern"));
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
 
-        assertThat(pattern.matcher(valid.situation()).matches()).isTrue();
+        assertThat(pattern.matcher(valid.situation().replace("■", "")).matches()).isTrue();
         assertThat(pattern.matcher(valid.requirement()).matches()).isTrue();
-        assertThat(pattern.matcher("■ 자료 1. 로그 (v1.2, ../config) → 72,000원").matches()).isTrue();
+        assertThat(pattern.matcher("□ 로그 (v1.2, ../config) → 72,000원").matches()).isTrue();
+        // ■는 서버 머리글에만 쓴다
+        assertThat(pattern.matcher("■ 자료 9. 숨긴 글").matches()).isFalse();
         assertThat(pattern.matcher("서로 다름을明确指出한다").matches()).isFalse();
         assertThat(pattern.matcher("과제: ... 제출물").matches()).isFalse();
         assertThat(pattern.matcher("과제…").matches()).isFalse();
