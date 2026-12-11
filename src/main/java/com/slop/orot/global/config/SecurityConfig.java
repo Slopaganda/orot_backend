@@ -90,6 +90,8 @@ public class SecurityConfig {
 
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         configuration.setAllowCredentials(true);
+        // 첨부 다운로드 때 프론트가 파일 이름을 읽을 수 있게 한다.
+        configuration.setExposedHeaders(List.of("Content-Disposition"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
