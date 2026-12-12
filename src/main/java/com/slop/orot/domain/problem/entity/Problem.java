@@ -6,6 +6,7 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.BatchSize;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -61,6 +62,8 @@ public class Problem {
     private LocalDateTime updatedAt;
 
     // AI가 추출하고 기업이 확정한 기술 키워드 (컬렉션 타입)
+    // 문제마다 조회하지 않고 30개씩 묶어서 가져온다 (N+1 문제)
+    @BatchSize(size = 30)
     @ElementCollection
     @CollectionTable(name = "tbl_problem_tag", joinColumns = @JoinColumn(name = "problem_id"))
     @Column(name = "tag_name", nullable = false, length = 30)

@@ -1,4 +1,4 @@
-package com.slop.orot.domain.problem.dto;
+package com.slop.orot.domain.problem.dto.company;
 
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
