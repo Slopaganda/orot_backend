@@ -22,4 +22,8 @@ public interface ProblemFieldRepository extends JpaRepository<ProblemField, Long
     // 문제에 연결된 분야를 분야 정보까지 한 번에 조회한다.
     @Query("select pf from ProblemField pf join fetch pf.field where pf.problem = :problem")
     List<ProblemField> findAllWithField(@Param("problem") Problem problem);
+
+    // 여러 문제에 연결된 분야를 분야 정보까지 한 번에 조회한다. 목록에서 N+1을 막는다.
+    @Query("select pf from ProblemField pf join fetch pf.field where pf.problem in :problems order by pf.problemFieldId")
+    List<ProblemField> findAllWithFieldByProblems(@Param("problems") List<Problem> problems);
 }

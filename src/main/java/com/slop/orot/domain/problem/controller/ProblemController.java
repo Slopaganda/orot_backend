@@ -1,11 +1,11 @@
 package com.slop.orot.domain.problem.controller;
 
-import com.slop.orot.domain.problem.dto.ProblemCreateRequest;
-import com.slop.orot.domain.problem.dto.ProblemCreateResponse;
-import com.slop.orot.domain.problem.dto.ProblemDetailResponse;
-import com.slop.orot.domain.problem.dto.ProblemPublishResponse;
-import com.slop.orot.domain.problem.dto.ProblemUpdateRequest;
-import com.slop.orot.domain.problem.dto.ProblemUpdateResponse;
+import com.slop.orot.domain.problem.dto.company.ProblemCreateRequest;
+import com.slop.orot.domain.problem.dto.company.ProblemCreateResponse;
+import com.slop.orot.domain.problem.dto.company.ProblemDetailResponse;
+import com.slop.orot.domain.problem.dto.company.ProblemPublishResponse;
+import com.slop.orot.domain.problem.dto.company.ProblemUpdateRequest;
+import com.slop.orot.domain.problem.dto.company.ProblemUpdateResponse;
 import com.slop.orot.domain.problem.service.ProblemService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
