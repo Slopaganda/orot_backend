@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
 
 public interface ProblemRepository extends JpaRepository<Problem, Long> {
@@ -18,6 +19,10 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Problem p where p.problemId = :problemId and p.company.companyId = :companyId")
     Optional<Problem> findByIdForUpdate(@Param("problemId") Long problemId, @Param("companyId") Long companyId);
+
+    // 참여자용 상세 조회. 열람할 수 있는 상태의 문제만, 기업까지 한 번에 가져온다.
+    @Query("select p from Problem p join fetch p.company where p.problemId = :problemId and p.status in :statuses")
+    Optional<Problem> findViewableById(@Param("problemId") Long problemId, @Param("statuses") Collection<ProblemStatus> statuses);
 
     // 참여자용 목록 조회. 상태, 분야, 검색어, 풀이 방식으로 거르고 기업까지 한 번에 가져온다.
     // 검색어는 "%검색어%" 모양의 소문자 패턴이다. 검색어가 없으면 모두 해당하는 "%"를 넘긴다.

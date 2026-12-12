@@ -4,10 +4,13 @@ import com.slop.orot.domain.problem.dto.user.ProblemListRequest;
 import com.slop.orot.domain.problem.dto.user.ProblemListResponse;
 import com.slop.orot.domain.problem.dto.user.ProblemSort;
 import com.slop.orot.domain.problem.dto.user.ProblemSummaryResponse;
+import com.slop.orot.domain.problem.dto.user.ProblemUserDetailResponse;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.problem.repository.ProblemFieldRepository;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
+import com.slop.orot.global.exception.BusinessException;
+import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -28,6 +31,9 @@ import java.util.stream.Collectors;
 public class ProblemUserService {
 
     private static final int DEFAULT_PAGE_SIZE = 6;
+
+    // 참여자가 상세를 볼 수 있는 상태. 임시 저장, 숨김, 취소는 볼 수 없다.
+    private static final List<ProblemStatus> VIEWABLE_STATUSES = List.of(ProblemStatus.OPEN, ProblemStatus.CLOSED);
 
     private final ProblemRepository problemRepository;
     private final ProblemFieldRepository problemFieldRepository;
@@ -88,7 +94,31 @@ public class ProblemUserService {
                 problems.getTotalElements(), problems.getTotalPages());
     }
 
-    // 검색어를 소문자 LIKE 패턴으로 바꾼다. %, _ 는 글자 그대로 찾도록 !로 이스케이프한다.
+    /**
+     * 문제 한 건의 상세를 조회한다. 모집 중(OPEN)이거나 마감된(CLOSED) 문제만 볼 수 있다.
+     * 없는 문제와 볼 수 없는 상태의 문제는 구분하지 않고 같은 404 에러를 던져 준다.
+     * 본문, 분야, 태그를 나눠 읽으므로 REPEATABLE_READ로 같은 시점의 데이터를 본다.
+     *
+     * @param problemId 조회할 문제 ID
+     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보
+     * @throws BusinessException 문제가 없거나 볼 수 없는 상태이면 PROBLEM_NOT_FOUND
+     */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ProblemUserDetailResponse getProblem(Long problemId) {
+        // 볼 수 있는 상태의 문제를 기업과 함께 읽는다. 없으면 404
+        Problem problem = problemRepository.findViewableById(problemId, VIEWABLE_STATUSES)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
+
+        // 분야는 별도 엔티티라 따로 읽어 이름만 모은다
+        List<String> fieldNames = problemFieldRepository.findAllWithField(problem).stream()
+                .map(pf -> pf.getField().getFieldName())
+                .toList();
+
+        // 문제 본문과 분야, 태그, 기업 정보를 응답으로 반환
+        return ProblemUserDetailResponse.from(problem, fieldNames);
+    }
+
+    // 검색어를 소문자 LIKE 패턴으로 바꾼다.
     // 검색어가 없으면 모든 값에 맞는 "%"를 돌려준다.
     private String toLikePattern(String keyword) {
         if (!StringUtils.hasText(keyword)) {
