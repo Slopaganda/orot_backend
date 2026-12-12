@@ -2,6 +2,8 @@ package com.slop.orot.domain.user.controller;
 
 import com.slop.orot.domain.user.dto.NicknameCheckRequest;
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
+import com.slop.orot.domain.user.dto.SolutionHistoryRequest;
+import com.slop.orot.domain.user.dto.SolutionHistoryResponse;
 import com.slop.orot.domain.user.dto.UserProfileResponse;
 import com.slop.orot.domain.user.dto.UserProfileUpdateRequest;
 import com.slop.orot.domain.user.service.UserService;
@@ -62,5 +64,21 @@ public class UserController {
             @AuthenticationPrincipal Long memberId,
             @Valid @RequestBody UserProfileUpdateRequest userProfileUpdateRequest) {
         return ResponseEntity.ok(userService.updateMyProfile(memberId, userProfileUpdateRequest));
+    }
+
+    /**
+     * [USER-003] 내 문제 풀이 내역 API
+     * 실무 풀이와 연습 풀이를 한 목록으로 최신순 조회한다. (예: GET /api/users/me/solutions?type=PRACTICE&page=0&size=20)
+     * 항목의 type이 COMPANY면 GET /api/submissions/{submissionId}, PRACTICE면 GET /api/practice/submissions/{submissionId}로 상세를 본다.
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param solutionHistoryRequest 종류(COMPANY·PRACTICE, 없으면 둘 다), 페이지 번호·크기
+     * @return 풀이 내역 한 페이지
+     * */
+    @GetMapping("/me/solutions")
+    public ResponseEntity<SolutionHistoryResponse> getMySolutions(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @ModelAttribute SolutionHistoryRequest solutionHistoryRequest) {
+        return ResponseEntity.ok(userService.getMySolutions(memberId, solutionHistoryRequest));
     }
 }

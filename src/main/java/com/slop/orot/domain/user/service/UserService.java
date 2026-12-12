@@ -1,9 +1,13 @@
 package com.slop.orot.domain.user.service;
 
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
+import com.slop.orot.domain.user.dto.SolutionHistoryItemResponse;
+import com.slop.orot.domain.user.dto.SolutionHistoryRequest;
+import com.slop.orot.domain.user.dto.SolutionHistoryResponse;
 import com.slop.orot.domain.user.dto.UserProfileResponse;
 import com.slop.orot.domain.user.dto.UserProfileUpdateRequest;
 import com.slop.orot.domain.user.entity.User;
+import com.slop.orot.domain.user.repository.SolutionHistoryRepository;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
@@ -12,11 +16,17 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
+    private static final int DEFAULT_PAGE_SIZE = 20;
+
     private final UserRepository userRepository;
+    private final SolutionHistoryRepository solutionHistoryRepository;
 
     /**
      * 내 프로필을 조회한다.
@@ -80,6 +90,32 @@ public class UserService {
         }
 
         return UserProfileResponse.from(user);
+    }
+
+    /**
+     * [USER-003] 내가 푼 실무 문제와 AI 연습 문제를 한 목록으로 최신순 조회한다.
+     * 실무 풀이는 제출 시각(제출 전이면 마지막으로 저장한 시각), 연습 풀이는 제출 시각으로 정렬한다. 취소한 실무 풀이는 뺀다.
+     * 항목을 누르면 type에 따라 실무 풀이 상세(SUB-003)나 연습 이력 상세(PRAC-006)로 이동한다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param request 종류(실무·연습, 없으면 둘 다), 페이지 번호·크기
+     * @return 풀이 내역 한 페이지와 페이지 정보
+     * @throws BusinessException 참여자 계정이 아닐 때
+     * */
+    @Transactional(readOnly = true)
+    public SolutionHistoryResponse getMySolutions(Long memberId, SolutionHistoryRequest request) {
+        User user = findUser(memberId);
+        int page = request.page() == null ? 0 : request.page();
+        int size = request.size() == null ? DEFAULT_PAGE_SIZE : request.size();
+
+        // 페이지 번호가 아주 크면 int 곱셈이 넘쳐 음수가 되므로 long으로 계산한다
+        long offset = (long) page * size;
+        List<SolutionHistoryItemResponse> items = solutionHistoryRepository.findPage(
+                user.getUserId(), request.type(), LocalDateTime.now(), offset, size);
+        long totalElements = solutionHistoryRepository.count(user.getUserId(), request.type());
+        int totalPages = (int) ((totalElements + size - 1) / size);
+
+        return new SolutionHistoryResponse(items, page, size, totalElements, totalPages);
     }
 
     private User findUser(Long memberId) {

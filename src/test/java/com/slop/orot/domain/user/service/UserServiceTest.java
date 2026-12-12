@@ -2,9 +2,14 @@ package com.slop.orot.domain.user.service;
 
 import com.slop.orot.domain.member.entity.Member;
 import com.slop.orot.domain.member.entity.Role;
+import com.slop.orot.domain.user.dto.SolutionHistoryItemResponse;
+import com.slop.orot.domain.user.dto.SolutionHistoryRequest;
+import com.slop.orot.domain.user.dto.SolutionHistoryResponse;
+import com.slop.orot.domain.user.dto.SolutionType;
 import com.slop.orot.domain.user.dto.UserProfileResponse;
 import com.slop.orot.domain.user.dto.UserProfileUpdateRequest;
 import com.slop.orot.domain.user.entity.User;
+import com.slop.orot.domain.user.repository.SolutionHistoryRepository;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
@@ -15,14 +20,23 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,8 +44,13 @@ class UserServiceTest {
 
     private static final Long MEMBER_ID = 10L;
 
+    private static final Long USER_ID = 7L;
+
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private SolutionHistoryRepository solutionHistoryRepository;
 
     @InjectMocks
     private UserService userService;
@@ -133,6 +152,83 @@ class UserServiceTest {
         assertThat(response.nickname()).isEqualTo("범수");
         verify(userRepository, never()).existsByNickname("범수");
         verify(userRepository, never()).flush();
+    }
+
+    @Test
+    @DisplayName("풀이 내역을 조건 없이 조회하면 실무·연습을 함께 첫 페이지 20개로 조회한다")
+    void getMySolutions_defaults_firstPageOfBoth() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(userWithId()));
+        SolutionHistoryItemResponse item = new SolutionHistoryItemResponse(SolutionType.PRACTICE, 3L, 9L, "제목",
+                "DONE", LocalDateTime.now(), null, false, "백엔드", null, 80, true);
+        given(solutionHistoryRepository.findPage(eq(USER_ID), isNull(), any(), eq(0L), eq(20)))
+                .willReturn(List.of(item));
+        given(solutionHistoryRepository.count(USER_ID, null)).willReturn(45L);
+
+        SolutionHistoryResponse response = userService.getMySolutions(MEMBER_ID, new SolutionHistoryRequest(null, null, null));
+
+        assertThat(response.items()).containsExactly(item);
+        assertThat(response.page()).isZero();
+        assertThat(response.size()).isEqualTo(20);
+        assertThat(response.totalElements()).isEqualTo(45L);
+        assertThat(response.totalPages()).isEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("종류를 고르면 그 종류만 조회하고, 페이지 번호와 크기로 건너뛸 개수를 계산한다")
+    void getMySolutions_typeAndPage_passedToRepository() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(userWithId()));
+        given(solutionHistoryRepository.findPage(eq(USER_ID), eq(SolutionType.COMPANY), any(), eq(20L), eq(10)))
+                .willReturn(List.of());
+        given(solutionHistoryRepository.count(USER_ID, SolutionType.COMPANY)).willReturn(20L);
+
+        SolutionHistoryResponse response = userService.getMySolutions(MEMBER_ID,
+                new SolutionHistoryRequest(SolutionType.COMPANY, 2, 10));
+
+        assertThat(response.items()).isEmpty();
+        assertThat(response.totalPages()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("페이지 번호가 아주 커도 건너뛸 개수가 음수로 넘치지 않는다")
+    void getMySolutions_hugePage_offsetDoesNotOverflow() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(userWithId()));
+        long expectedOffset = (long) Integer.MAX_VALUE * 100;
+        given(solutionHistoryRepository.findPage(eq(USER_ID), isNull(), any(), eq(expectedOffset), eq(100)))
+                .willReturn(List.of());
+
+        userService.getMySolutions(MEMBER_ID, new SolutionHistoryRequest(null, Integer.MAX_VALUE, 100));
+
+        verify(solutionHistoryRepository).findPage(eq(USER_ID), isNull(), any(), eq(expectedOffset), eq(100));
+    }
+
+    @Test
+    @DisplayName("풀이가 하나도 없으면 전체 페이지 수는 0이다")
+    void getMySolutions_empty_zeroPages() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(userWithId()));
+        given(solutionHistoryRepository.findPage(anyLong(), any(), any(), anyLong(), anyInt())).willReturn(List.of());
+        given(solutionHistoryRepository.count(USER_ID, null)).willReturn(0L);
+
+        SolutionHistoryResponse response = userService.getMySolutions(MEMBER_ID, new SolutionHistoryRequest(null, null, null));
+
+        assertThat(response.totalElements()).isZero();
+        assertThat(response.totalPages()).isZero();
+    }
+
+    @Test
+    @DisplayName("참여자가 아닌 계정(기업·관리자)이 풀이 내역을 조회하면 접근을 막는다")
+    void getMySolutions_notUser_throwsAccessDenied() {
+        given(userRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> userService.getMySolutions(MEMBER_ID, new SolutionHistoryRequest(null, null, null)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.ACCESS_DENIED);
+        verifyNoInteractions(solutionHistoryRepository);
+    }
+
+    private User userWithId() {
+        User user = userOf("범수");
+        ReflectionTestUtils.setField(user, "userId", USER_ID);
+        return user;
     }
 
     private User userOf(String nickname) {
