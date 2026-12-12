@@ -2,12 +2,14 @@ package com.slop.orot.domain.problem.controller;
 
 import com.slop.orot.domain.problem.dto.user.ProblemListRequest;
 import com.slop.orot.domain.problem.dto.user.ProblemListResponse;
+import com.slop.orot.domain.problem.dto.user.ProblemUserDetailResponse;
 import com.slop.orot.domain.problem.service.ProblemUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -29,5 +31,18 @@ public class ProblemUserController {
     @GetMapping
     public ResponseEntity<ProblemListResponse> getProblems(@Valid @ModelAttribute ProblemListRequest request) {
         return ResponseEntity.ok(problemUserService.getProblems(request));
+    }
+
+    /**
+     * 문제 상세 조회 API
+     * 모집 중(OPEN)이거나 마감된(CLOSED) 문제의 본문과 출제 기업 정보를 내려준다.
+     * 평가 기준은 내려주지 않는다. 볼 수 없는 문제는 없는 문제와 같은 404다.
+     *
+     * @param problemId 조회할 문제 ID
+     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보
+     * */
+    @GetMapping("/{problemId}")
+    public ResponseEntity<ProblemUserDetailResponse> getProblem(@PathVariable Long problemId) {
+        return ResponseEntity.ok(problemUserService.getProblem(problemId));
     }
 }
