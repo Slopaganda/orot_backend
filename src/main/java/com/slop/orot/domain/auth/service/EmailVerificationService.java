@@ -13,6 +13,7 @@ import org.springframework.mail.MailException;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -38,19 +39,21 @@ public class EmailVerificationService {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
 
-        if (!emailVerificationRepository.reserveSend(email)) {
+        String sendId = UUID.randomUUID().toString();
+
+        if (!emailVerificationRepository.reserveSend(email, sendId)) {
             throw new BusinessException(ErrorCode.EMAIL_SEND_LIMITED);
         }
 
-        String code = String.format("%06d", RANDOM.nextInt(1_000_000));
-        emailVerificationRepository.saveCode(email, code);
+        String code = String.format(Locale.ROOT, "%06d", RANDOM.nextInt(1_000_000));
+        emailVerificationRepository.saveCode(email, code, sendId);
 
         try {
             verificationMailSender.send(email, code);
         } catch (MailException e) {
             // 예외 메세지에 이메일 주소가 들어 있을 수 있어 종류만 남긴다.
             log.error("인증 메일 발송 실패: {}", e.getClass().getSimpleName());
-            emailVerificationRepository.cancelSend(email);
+            emailVerificationRepository.cancelSend(email, sendId);
             throw new BusinessException(ErrorCode.EMAIL_SEND_FAILED);
         }
 

@@ -15,12 +15,16 @@ import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import com.slop.orot.global.jwt.JwtProvider;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -91,7 +95,7 @@ public class AuthService {
 
         saveOrThrow(userRepository, user, ErrorCode.DUPLICATE_NICKNAME);
 
-        emailVerificationRepository.deleteToken(userSignupRequest.email());
+        deleteTokenAfterCommit(userSignupRequest.email(), userSignupRequest.emailToken());
 
         return member.getMemberId();
     }
@@ -135,7 +139,7 @@ public class AuthService {
                 .build();
 
         saveOrThrow(companyRepository, company, ErrorCode.DUPLICATE_BUSINESS_NUMBER);
-        emailVerificationRepository.deleteToken(companySignupRequest.email());
+        deleteTokenAfterCommit(companySignupRequest.email(), companySignupRequest.emailToken());
 
         return member.getMemberId();
     }
@@ -239,6 +243,23 @@ public class AuthService {
         if (!emailVerificationRepository.isVerified(email,  emailToken)) {
             throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
+    }
+
+    // DB 저장이 확정(commit)된 뒤에 토큰을 지운다. 확정에 실패하면 토큰이 남아 다시 가입할 수 있다.
+    private void deleteTokenAfterCommit(String email, String emailToken) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            emailVerificationRepository.deleteToken(email, emailToken);
+                        } catch (RuntimeException e) {
+                            // 가입은 이미 끝났으므로 실패로 응답하지 않는다. 남은 토큰은 30분 뒤 사라진다.
+                            log.warn("이메일 인증 토큰 삭제 실패: {}", e.getClass().getSimpleName());
+                        }
+                    }
+                }
+        );
     }
 
     // 중복 검사를 동시에 통과한 요청은 DB의 유니크 제약이 막음. 이때 500 대신 409로 응답

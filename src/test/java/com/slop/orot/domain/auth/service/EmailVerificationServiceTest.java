@@ -47,12 +47,12 @@ class EmailVerificationServiceTest {
     @Test
     @DisplayName("저장한 6자리 번호를 메일로 보낸다")
     void sendCode_sendsSavedCode() {
-        given(emailVerificationRepository.reserveSend(EMAIL)).willReturn(true);
+        given(emailVerificationRepository.reserveSend(eq(EMAIL), anyString())).willReturn(true);
 
         long expiresInSeconds = emailVerificationService.sendCode(EMAIL).expiresInSeconds();
 
         ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
-        verify(emailVerificationRepository).saveCode(eq(EMAIL), code.capture());
+        verify(emailVerificationRepository).saveCode(eq(EMAIL), code.capture(), anyString());
         verify(verificationMailSender).send(EMAIL, code.getValue());
         assertThat(code.getValue()).matches("[0-9]{6}");
         assertThat(expiresInSeconds).isEqualTo(300);
@@ -70,7 +70,7 @@ class EmailVerificationServiceTest {
     @Test
     @DisplayName("너무 자주 요청하면 메일을 보내지 않는다")
     void sendCode_limited() {
-        given(emailVerificationRepository.reserveSend(EMAIL)).willReturn(false);
+        given(emailVerificationRepository.reserveSend(eq(EMAIL), anyString())).willReturn(false);
 
         assertErrorCode(() -> emailVerificationService.sendCode(EMAIL), ErrorCode.EMAIL_SEND_LIMITED);
         verify(verificationMailSender, never()).send(any(), any());
@@ -79,11 +79,11 @@ class EmailVerificationServiceTest {
     @Test
     @DisplayName("메일 발송에 실패하면 바로 다시 요청할 수 있게 되돌린다")
     void sendCode_mailFailed() {
-        given(emailVerificationRepository.reserveSend(EMAIL)).willReturn(true);
+        given(emailVerificationRepository.reserveSend(eq(EMAIL), anyString())).willReturn(true);
         willThrow(new MailSendException("실패")).given(verificationMailSender).send(anyString(), anyString());
 
         assertErrorCode(() -> emailVerificationService.sendCode(EMAIL), ErrorCode.EMAIL_SEND_FAILED);
-        verify(emailVerificationRepository).cancelSend(EMAIL);
+        verify(emailVerificationRepository).cancelSend(eq(EMAIL), anyString());
     }
 
     @Test
