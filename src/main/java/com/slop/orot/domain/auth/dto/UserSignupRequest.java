@@ -20,5 +20,8 @@ public record UserSignupRequest (
 
         @NotBlank(message = "닉네임은 필수입니다.")
         @Size(min = 2, max = 20, message = "닉네임은 2~20자여야 합니다.")
-        String nickname
+        String nickname,
+
+        @NotBlank(message = "이메일 인증이 필요합니다.")
+        String emailToken
         ) { }

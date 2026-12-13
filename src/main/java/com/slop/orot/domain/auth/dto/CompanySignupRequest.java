@@ -32,5 +32,8 @@ public record CompanySignupRequest (
         String industry,
 
         @CodePointLength(max = 1000, message = "기업 소개는 1000자 이하여야 합니다.")
-        String introduction
+        String introduction,
+
+        @NotBlank(message = "이메일 인증이 필요합니다.")
+        String emailToken
         ) { }

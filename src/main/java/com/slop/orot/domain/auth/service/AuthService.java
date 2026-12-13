@@ -1,9 +1,7 @@
 package com.slop.orot.domain.auth.service;
 
-import com.slop.orot.domain.auth.dto.CompanySignupRequest;
-import com.slop.orot.domain.auth.dto.LoginRequest;
-import com.slop.orot.domain.auth.dto.TokenResult;
-import com.slop.orot.domain.auth.dto.UserSignupRequest;
+import com.slop.orot.domain.auth.dto.*;
+import com.slop.orot.domain.auth.repository.EmailVerificationRepository;
 import com.slop.orot.domain.auth.repository.RefreshTokenRepository;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.repository.CompanyRepository;
@@ -17,10 +15,16 @@ import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import com.slop.orot.global.jwt.JwtProvider;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -31,6 +35,28 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final EmailVerificationRepository emailVerificationRepository;
+
+    /**
+     * 가입 전에 이미 사용 중인 값인지 확인한다.
+     *
+     * @param duplicateCheckRequest 확인할 항목과 값
+     * @return 사용할 수 있으면 available이 true
+     * */
+    @Transactional(readOnly = true)
+    public DuplicateCheckResponse checkDuplicate(
+            DuplicateCheckRequest duplicateCheckRequest) {
+
+        String value = duplicateCheckRequest.value();
+
+        boolean exists = switch (duplicateCheckRequest.type()) {
+            case EMAIL -> memberRepository.existsByEmail(value);
+            case NICKNAME -> userRepository.existsByNickname(value);
+            case BUSINESS_NUMBER ->  companyRepository.existsByBusinessNumber(value);
+        };
+
+        return new DuplicateCheckResponse(!exists);
+    }
 
     /**
      * 개인 회원가입을 처리한다.
@@ -38,12 +64,14 @@ public class AuthService {
      *
      * @param userSignupRequest 이메일, 비밀번호, 닉네임이 담긴 가입 요청
      * @return 생성된 회원의 memberId
-     * @throws BusinessException 이메일 또는 닉네임이 이미 사용 중 일때
+     * @throws BusinessException 이메일 인증을 하지 않았거나, 이메일 또는 닉네임이 이미 사용 중일 때
      *
      */
 
     @Transactional
     public Long signupUser(UserSignupRequest userSignupRequest) {
+        validateEmailVerified(userSignupRequest.email(), userSignupRequest.emailToken());
+
         if (memberRepository.existsByEmail(userSignupRequest.email())) {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
@@ -57,13 +85,17 @@ public class AuthService {
                 .password(passwordEncoder.encode(userSignupRequest.password()))
                 .role(Role.USER)
                 .build();
-        memberRepository.save(member);
+
+        saveOrThrow(memberRepository, member, ErrorCode.DUPLICATE_EMAIL);
 
         User user = User.builder()
                 .member(member)
                 .nickname(userSignupRequest.nickname())
                 .build();
-        userRepository.save(user);
+
+        saveOrThrow(userRepository, user, ErrorCode.DUPLICATE_NICKNAME);
+
+        deleteTokenAfterCommit(userSignupRequest.email(), userSignupRequest.emailToken());
 
         return member.getMemberId();
     }
@@ -75,11 +107,13 @@ public class AuthService {
      *
      * @param companySignupRequest 이메일, 비밀번호, 회사 정보가 담긴 가입요청
      * @return 생성된 회원의 memberId
-     * @throws BusinessException 이메일 또는 사업자등록번호가 이미 사용 중일 때
+     * @throws BusinessException 이메일 인증을 하지 않았거나, 이메일 또는 사업자 등록번호가 이미 사용 중일 때
      *
      */
     @Transactional
     public Long signupCompany(CompanySignupRequest companySignupRequest) {
+        validateEmailVerified(companySignupRequest.email(),  companySignupRequest.emailToken());
+
         if (memberRepository.existsByEmail(companySignupRequest.email())) {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
@@ -93,7 +127,8 @@ public class AuthService {
                 .password(passwordEncoder.encode(companySignupRequest.password()))
                 .role(Role.COMPANY)
                 .build();
-        memberRepository.save(member);
+
+        saveOrThrow(memberRepository, member, ErrorCode.DUPLICATE_EMAIL);
 
         Company company = Company.builder()
                 .member(member)
@@ -102,7 +137,9 @@ public class AuthService {
                 .industry(companySignupRequest.industry())
                 .introduction(companySignupRequest.introduction())
                 .build();
-        companyRepository.save(company);
+
+        saveOrThrow(companyRepository, company, ErrorCode.DUPLICATE_BUSINESS_NUMBER);
+        deleteTokenAfterCommit(companySignupRequest.email(), companySignupRequest.emailToken());
 
         return member.getMemberId();
     }
@@ -200,5 +237,37 @@ public class AuthService {
      * */
     public void logout(Long memberId) {
         refreshTokenRepository.delete(memberId);
+    }
+
+    private void validateEmailVerified(String email, String emailToken) {
+        if (!emailVerificationRepository.isVerified(email,  emailToken)) {
+            throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+        }
+    }
+
+    // DB 저장이 확정(commit)된 뒤에 토큰을 지운다. 확정에 실패하면 토큰이 남아 다시 가입할 수 있다.
+    private void deleteTokenAfterCommit(String email, String emailToken) {
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        try {
+                            emailVerificationRepository.deleteToken(email, emailToken);
+                        } catch (RuntimeException e) {
+                            // 가입은 이미 끝났으므로 실패로 응답하지 않는다. 남은 토큰은 30분 뒤 사라진다.
+                            log.warn("이메일 인증 토큰 삭제 실패: {}", e.getClass().getSimpleName());
+                        }
+                    }
+                }
+        );
+    }
+
+    // 중복 검사를 동시에 통과한 요청은 DB의 유니크 제약이 막음. 이때 500 대신 409로 응답
+    private <T> void saveOrThrow(JpaRepository<T, Long> repository, T entity, ErrorCode duplicateErrorCode) {
+        try {
+            repository.saveAndFlush(entity);
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(duplicateErrorCode);
+        }
     }
 }
