@@ -53,4 +53,16 @@ public class Company {
         this.introduction = introduction;
         this.industry = industry;
     }
+
+    // 산업 분야와 기업 소개를 저장한다. 반려된 기업은 저장하면 다시 심사 대상이 되고, 그 밖의 상태는 그대로다.
+    public void updateProfile(String industry, String introduction) {
+        this.industry = industry;
+        this.introduction = introduction;
+        if (this.processStatus == CompanyStatus.REJECTED) {
+            this.processStatus = CompanyStatus.PENDING;
+            this.processedAt = null;
+        }
+        // 관리자 목록에서 최신순으로 다시 올라오도록 회원의 수정 시각도 갱신한다
+        this.member.touchUpdatedAt();
+    }
 }

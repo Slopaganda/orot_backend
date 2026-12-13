@@ -52,4 +52,9 @@ public class Member {
         this.status = MemberStatus.ACTIVE;
     }
 
+    // 기업 정보처럼 회원 테이블 밖의 값을 저장해도 마지막 저장 시각이 남도록 수정 시각을 갱신한다.
+    public void touchUpdatedAt() {
+        this.updatedAt = LocalDateTime.now();
+    }
+
 }
