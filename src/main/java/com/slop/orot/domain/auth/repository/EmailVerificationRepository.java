@@ -37,6 +37,7 @@ public class EmailVerificationRepository {
             if redis.call('INCR', KEYS[2]) == 1 then
                 redis.call('PEXPIRE', KEYS[2], ARGV[3])
             end
+            redis.call('SET', KEYS[3], '1', 'PX', math.max(redis.call('PTTL', KEYS[2]), 1))
             return 1
             """, Long.class);
 
@@ -56,7 +57,7 @@ public class EmailVerificationRepository {
             if redis.call('HGET', KEYS[3], 'sendId') == ARGV[1] then
                 redis.call('DEL', KEYS[3])
             end
-            if tonumber(redis.call('GET', KEYS[2]) or '0') > 0 then
+            if redis.call('DEL', KEYS[4]) == 1 and tonumber(redis.call('GET', KEYS[2]) or '0') > 0 then
                 redis.call('DECR', KEYS[2])
             end
             return 1
@@ -101,7 +102,7 @@ public class EmailVerificationRepository {
     public boolean reserveSend(String email, String sendId) {
         Long result = redisTemplate.execute(
                 RESERVE_SCRIPT,
-                List.of(cooldownKey(email), sendCountKey(email)),
+                List.of(cooldownKey(email), sendCountKey(email), sendKey(sendId)),
                 String.valueOf(MAX_SEND_COUNT),
                 String.valueOf(COOLDOWN.toMillis()),
                 String.valueOf(SEND_COUNT_TTL.toMillis()), sendId);
@@ -132,7 +133,7 @@ public class EmailVerificationRepository {
     public void cancelSend(String email, String sendId) {
         redisTemplate.execute(
                 CANCEL_SEND_SCRIPT,
-                List.of(cooldownKey(email), sendCountKey(email), codeKey(email)),
+                List.of(cooldownKey(email), sendCountKey(email), codeKey(email), sendKey(sendId)),
                 sendId);
     }
 
@@ -181,7 +182,7 @@ public class EmailVerificationRepository {
      * 그 사이 같은 이메일로 새로 받은 토큰을 지우지 않도록, 가입에 쓴 토큰과 같을 때만 지운다.
      *
      * @param email 가입한 이메일
-     * @param token 가입에 쓴 토
+     * @param token 가입에 쓴 토큰
      * */
     public void deleteToken(String email, String token) {
         redisTemplate.execute(DELETE_TOKEN_SCRIPT, List.of(tokenKey(email)), token);
@@ -201,6 +202,11 @@ public class EmailVerificationRepository {
 
     private String tokenKey(String email) {
         return "EV:TOKEN:" + normalize(email);
+    }
+
+    // 이 발송이 지금 집계 구간에 속한다는 표시. 발송 횟수 키와 같이 만료된다
+    private String sendKey(String sendId) {
+        return "EV:SEND:" + sendId;
     }
 
     // 대소문자만 바꿔서 발송 횟수 제한을 피하지 못하게 한다
