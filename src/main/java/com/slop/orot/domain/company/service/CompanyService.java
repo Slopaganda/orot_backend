@@ -20,7 +20,7 @@ public class CompanyService {
      * 기업 ID를 받지 않고 로그인한 회원 ID로만 찾아, 남의 기업 정보는 볼 수 없다.
      *
      * @param memberId 로그인한 회원 ID
-     * @return 기업명, 사업자등록번호, 가입 일시, 산업 분야, 기업 소개, 대표 이미지, 인증 상태
+     * @return 기업명, 사업자등록번호, 가입 일시, 마지막 저장 시각, 산업 분야, 기업 소개, 대표 이미지, 인증 상태
      * @throws BusinessException 로그인한 회원의 기업 정보가 없으면 COMPANY_NOT_FOUND
      */
     @Transactional(readOnly = true)
