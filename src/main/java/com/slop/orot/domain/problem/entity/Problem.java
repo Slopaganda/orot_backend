@@ -106,4 +106,11 @@ public class Problem {
         this.status = ProblemStatus.OPEN;
         this.publishedAt = LocalDateTime.now();
     }
+
+    // 모집 중(OPEN)인 문제를 마감(CLOSED)으로 바꾼다.
+    public void close() {
+        if (this.status == ProblemStatus.OPEN) {
+            this.status = ProblemStatus.CLOSED;
+        }
+    }
 }
