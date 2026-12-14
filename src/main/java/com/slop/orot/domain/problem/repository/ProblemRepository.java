@@ -10,7 +10,9 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface ProblemRepository extends JpaRepository<Problem, Long> {
@@ -19,6 +21,11 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Problem p where p.problemId = :problemId and p.company.companyId = :companyId")
     Optional<Problem> findByIdForUpdate(@Param("problemId") Long problemId, @Param("companyId") Long companyId);
+
+    // 마감 시각이 지난 문제를 잠그고 조회한다. 자동 마감에 쓰며, 상태는 OPEN을 넘긴다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Problem p where p.status = :status and p.deadlineAt <= :now")
+    List<Problem> findExpiredForUpdate(@Param("status") ProblemStatus status, @Param("now") LocalDateTime now);
 
     // 참여자용 상세 조회. 열람할 수 있는 상태의 문제만, 기업까지 한 번에 가져온다.
     @Query("select p from Problem p join fetch p.company where p.problemId = :problemId and p.status in :statuses")
