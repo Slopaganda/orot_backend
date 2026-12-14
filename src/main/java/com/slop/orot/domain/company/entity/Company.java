@@ -65,4 +65,10 @@ public class Company {
         // 관리자 목록에서 최신순으로 다시 올라오도록 회원의 수정 시각도 갱신한다
         this.member.touchUpdatedAt();
     }
+
+    // 대표 이미지 주소를 바꾼다. null이면 기본 이미지로 돌아간다. 수정 시각도 갱신한다
+    public void changeImageUrl(String imageUrl) {
+        this.imageUrl = imageUrl;
+        this.member.touchUpdatedAt();
+    }
 }
