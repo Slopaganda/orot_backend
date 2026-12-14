@@ -94,7 +94,8 @@ public class SecurityConfig {
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         configuration.setAllowCredentials(true);
         // 첨부 다운로드 때 프론트가 파일 이름을 읽을 수 있게 한다.
-        configuration.setExposedHeaders(List.of("Content-Disposition"));
+        // Date는 풀이 화면 타이머가 서버 시각과 브라우저 시각의 차이를 계산할 때 읽는다.
+        configuration.setExposedHeaders(List.of("Content-Disposition", "Date"));
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", configuration);
