@@ -4,6 +4,7 @@ import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
+import com.slop.orot.domain.problem.repository.ProblemFieldRepository;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
 import com.slop.orot.domain.submission.dto.PrivacyCheckRequest;
 import com.slop.orot.domain.submission.dto.PrivacyCheckResponse;
@@ -56,6 +57,7 @@ public class SubmissionService {
     private final SubmissionRepository submissionRepository;
     private final SubmissionFileRepository submissionFileRepository;
     private final ProblemRepository problemRepository;
+    private final ProblemFieldRepository problemFieldRepository;
     private final UserRepository userRepository;
     private final EvaluationRepository evaluationRepository;
     private final PrivacyChecker privacyChecker;
@@ -189,7 +191,7 @@ public class SubmissionService {
      *
      * @param memberId     로그인한 회원 ID
      * @param submissionId 조회할 풀이 ID
-     * @return 풀이 상세, 평가 상태, 첨부 목록
+     * @return 풀이 상세, 문제 카드(평가 기준 제외), 평가 상태, 첨부 목록
      * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없을 때
      */
     // 풀이·평가·첨부를 따로 SELECT하므로, 조회 중에 재참여가 커밋돼도 한 응답 안의 값이 섞이지 않게 같은 스냅샷에서 읽는다.
@@ -199,9 +201,13 @@ public class SubmissionService {
         Submission submission = submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
 
+        // 문제 카드에 쓸 분야 이름. 기업명은 같은 트랜잭션 안에서 지연 로딩으로 읽는다.
+        List<String> fieldNames = problemFieldRepository.findAllWithField(submission.getProblem()).stream()
+                .map(problemField -> problemField.getField().getFieldName())
+                .toList();
         Evaluation evaluation = evaluationRepository.findBySubmissionSubmissionId(submissionId).orElse(null);
         List<SubmissionFile> files = submissionFileRepository.findBySubmissionSubmissionId(submissionId);
-        return SubmissionResponse.from(submission, evaluation, files, LocalDateTime.now());
+        return SubmissionResponse.from(submission, fieldNames, evaluation, files, LocalDateTime.now());
     }
 
     /**
