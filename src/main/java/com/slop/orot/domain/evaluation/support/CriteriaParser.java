@@ -22,7 +22,9 @@ public class CriteriaParser {
     // 목록 기호(-, *, •, 1., 1), ①)와 마크다운 강조·제목 기호를 지운다.
     // 기호 뒤에 공백이 있을 때만 목록으로 본다. "1.5초", "-1 이상"의 숫자는 그대로 둔다.
     private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])\\s+");
-    private static final Pattern MARKUP = Pattern.compile("^#+\\s*|\\*\\*|__");
+    private static final Pattern HEADING = Pattern.compile("^#+\\s*");
+    // 짝이 맞는 **굵게**만 푼다. "__init__" 같은 식별자와 `코드` 구간은 건드리지 않는다.
+    private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
 
     public EvaluationCriteria parse(String criteria) {
         List<String> required = new ArrayList<>();
@@ -82,8 +84,17 @@ public class CriteriaParser {
     }
 
     private static String clean(String line) {
-        String trimmed = MARKUP.matcher(line.trim()).replaceAll("").trim();
+        String trimmed = stripBold(HEADING.matcher(line.trim()).replaceFirst("")).trim();
         trimmed = BULLET.matcher(trimmed).replaceFirst("").trim();
         return StringUtils.hasText(trimmed) ? trimmed : "";
+    }
+
+    // 백틱으로 나눠 코드 구간(홀수 번째)은 그대로 두고, 나머지에서만 굵게 표시를 지운다.
+    private static String stripBold(String line) {
+        String[] parts = line.split("`", -1);
+        for (int i = 0; i < parts.length; i += 2) {
+            parts[i] = BOLD.matcher(parts[i]).replaceAll("$1");
+        }
+        return String.join("`", parts);
     }
 }

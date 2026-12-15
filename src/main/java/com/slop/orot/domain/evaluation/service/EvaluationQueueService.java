@@ -51,14 +51,13 @@ public class EvaluationQueueService {
      * 두 번째로 FAILED가 되면 다시 돌리지 않는다. 풀이는 그동안 계속 평가 중(EVALUATING)이다.
      *
      * @param now        기준 시각
-     * @param maxRetries 한 번에 시도하는 횟수 (company.evaluation.max-retries)
      * @param retryDelay 실패 뒤 다시 돌릴 때까지 기다리는 시간
      * @return 다시 돌린 평가 수
      * */
     @Transactional
-    public int requeueFailed(LocalDateTime now, int maxRetries, Duration retryDelay) {
+    public int requeueFailed(LocalDateTime now, Duration retryDelay) {
         List<Evaluation> failed = evaluationRepository.findRequeueableForUpdate(
-                maxRetries, now.minus(retryDelay), PageRequest.of(0, ENQUEUE_BATCH_SIZE));
+                now.minus(retryDelay), PageRequest.of(0, ENQUEUE_BATCH_SIZE));
         failed.forEach(Evaluation::requeue);
         return failed.size();
     }

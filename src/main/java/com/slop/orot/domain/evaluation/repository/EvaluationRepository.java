@@ -39,16 +39,15 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, Long> {
     @Query("select e from Evaluation e join fetch e.submission where e.evaluationId = :evaluationId")
     Optional<Evaluation> findByIdForUpdate(@Param("evaluationId") Long evaluationId);
 
-    // 첫 번째 실패(retryCount = maxRetries) 뒤 정해진 시간이 지난 평가를 잠그고 읽는다. 자동 재시도에 쓴다.
+    // 아직 재시도하지 않은 FAILED 평가 중 실패 뒤 정해진 시간이 지난 것을 잠그고 읽는다. 자동 재시도에 쓴다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select e from Evaluation e
             where e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.FAILED
-              and e.retryCount = :maxRetries
+              and e.requeued = false
               and e.evaluatedAt <= :failedBefore
             order by e.evaluationId
             """)
-    List<Evaluation> findRequeueableForUpdate(@Param("maxRetries") int maxRetries,
-                                              @Param("failedBefore") LocalDateTime failedBefore,
+    List<Evaluation> findRequeueableForUpdate(@Param("failedBefore") LocalDateTime failedBefore,
                                               Pageable pageable);
 }

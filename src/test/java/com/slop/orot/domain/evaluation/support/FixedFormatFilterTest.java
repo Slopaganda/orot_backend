@@ -34,6 +34,8 @@ class FixedFormatFilterTest {
     void meaningful() {
         assertThat(filter.isMeaningless(NORMAL)).isFalse();
         assertThat(filter.isMeaningless("## 원인\n----------\n" + NORMAL + " ㅎㅎ")).isFalse();
+        assertThat(filter.isMeaningless("コネクションプールが枯渇して応答が遅れました。スロークエリログでインデックス漏れを確認しました。")).isFalse();
+        assertThat(filter.isMeaningless("Пул соединений исчерпан, поэтому ответы задерживались; добавим индекс.")).isFalse();
         assertThat(filter.isMeaningless("timeout을 1.5초로 줄이고 retry는 3회로 제한해 연쇄 장애를 막습니다.")).isFalse();
     }
 
@@ -55,5 +57,14 @@ class FixedFormatFilterTest {
         assertThat(masked.disqualifying().getFirst().reason()).isEqualTo("[가림] 언급");
         assertThat(masked.disqualifying().getFirst().quote()).isEmpty();
         assertThat(masked.participantFeedback()).isEqualTo(pii);
+    }
+
+    @Test
+    @DisplayName("이메일·휴대폰 번호·URL이 겹치면 한 번만 가리고 주변 문장은 보존한다")
+    void maskOverlapping() {
+        assertThat(filter.mask("번호 01012345678@mail.com 입니다"))
+                .isEqualTo("번호 [가림] 입니다");
+        assertThat(filter.mask("주소 https://site.com/u/me@mail.com 와 010-1111-2222 참고"))
+                .isEqualTo("주소 [가림] 와 [가림] 참고");
     }
 }

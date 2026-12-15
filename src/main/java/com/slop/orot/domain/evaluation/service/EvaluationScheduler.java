@@ -32,7 +32,6 @@ public class EvaluationScheduler {
     private final CompanyEvaluationService companyEvaluationService;
     private final TaskExecutor executor;
     private final int batchSize;
-    private final int maxRetries;
     private final Duration retryDelay;
     // 실행기에 넘겼고 아직 끝나지 않은 평가 ID. 다음 차례에 같은 평가를 또 넘기지 않는다.
     private final Set<Long> inFlight = ConcurrentHashMap.newKeySet();
@@ -43,14 +42,12 @@ public class EvaluationScheduler {
             CompanyEvaluationService companyEvaluationService,
             @Qualifier(AsyncConfig.COMPANY_EVALUATION_EXECUTOR) TaskExecutor executor,
             @Value("${company.evaluation.batch-size}") int batchSize,
-            @Value("${company.evaluation.max-retries}") int maxRetries,
             @Value("${company.evaluation.retry-delay-minutes}") long retryDelayMinutes) {
         this.evaluationQueueService = evaluationQueueService;
         this.evaluationRepository = evaluationRepository;
         this.companyEvaluationService = companyEvaluationService;
         this.executor = executor;
         this.batchSize = batchSize;
-        this.maxRetries = maxRetries;
         this.retryDelay = Duration.ofMinutes(retryDelayMinutes);
     }
 
@@ -61,7 +58,7 @@ public class EvaluationScheduler {
             if (enqueued > 0) {
                 log.info("평가 대기열에 올린 풀이 {}건", enqueued);
             }
-            int requeued = evaluationQueueService.requeueFailed(LocalDateTime.now(), maxRetries, retryDelay);
+            int requeued = evaluationQueueService.requeueFailed(LocalDateTime.now(), retryDelay);
             if (requeued > 0) {
                 log.info("실패했던 평가 {}건을 한 번 더 대기열에 올렸습니다.", requeued);
             }

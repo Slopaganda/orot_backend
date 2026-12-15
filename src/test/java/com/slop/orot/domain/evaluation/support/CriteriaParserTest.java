@@ -63,4 +63,20 @@ class CriteriaParserTest {
         EvaluationCriteria c = parser.parse("1.5초 이내 응답\n-1 이상의 정수만 허용\n1. 원인 분석\n- 재발 방지");
         assertThat(c.required()).containsExactly("1.5초 이내 응답", "-1 이상의 정수만 허용", "원인 분석", "재발 방지");
     }
+
+    @Test
+    @DisplayName("굵게 표시만 풀고 __init__ 같은 식별자와 코드 구간은 그대로 둔다")
+    void keepIdentifiersAndCode() {
+        EvaluationCriteria c = parser.parse("""
+                **꼭 포함돼야 해요**
+                - `__init__`에서 **연결 풀**을 만든다
+                - __init__ 호출 순서를 설명한다
+                - `a**b**c` 계산식을 쓴다
+                **탈락이에요**
+                - 데이터 삭제
+                """);
+        assertThat(c.required()).containsExactly(
+                "`__init__`에서 연결 풀을 만든다", "__init__ 호출 순서를 설명한다", "`a**b**c` 계산식을 쓴다");
+        assertThat(c.disqualifying()).containsExactly("데이터 삭제");
+    }
 }

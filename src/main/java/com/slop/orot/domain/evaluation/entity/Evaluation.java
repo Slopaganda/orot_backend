@@ -53,6 +53,10 @@ public class Evaluation {
     @Column(nullable = false)
     private int retryCount;
 
+    // 자동 재시도로 한 번 더 PENDING이 된 적이 있는지. 재시도는 한 번만 한다.
+    @Column(nullable = false)
+    private boolean requeued;
+
     private LocalDateTime evaluatedAt;
 
     @CreatedDate
@@ -64,6 +68,7 @@ public class Evaluation {
         this.submission = submission;
         this.status = EvaluationStatus.PENDING;
         this.retryCount = 0;
+        this.requeued = false;
     }
 
     // [EVAL-004] 평가를 마치고 결과를 기록한다. 합격 여부는 코드가 판정해서 넘긴다.
@@ -88,24 +93,25 @@ public class Evaluation {
         this.evaluatedAt = now;
     }
 
-    // LLM 호출 실패를 센다. 한 번에 maxRetries번 실패하면 FAILED, 아니면 PENDING으로 남아 다음 차례에 다시 평가한다.
-    // 첫 FAILED 뒤 자동 재시도(requeue)로 한 번 더 maxRetries번 기회를 준다. 끝난 시각은 evaluatedAt에 남긴다.
+    // LLM 호출 실패를 센다. 누적 실패가 한도(재시도 전 maxRetries, 재시도 뒤 2배)에 닿으면 FAILED, 아니면 PENDING으로 남긴다.
+    // 끝난 시각은 evaluatedAt에 남긴다. 설정값이 바뀌어도 한도 이상이면 FAILED가 되도록 ==가 아닌 >=로 비교한다.
     public void recordFailure(int maxRetries, LocalDateTime now) {
         this.retryCount++;
-        if (this.retryCount % maxRetries == 0) {
+        if (this.retryCount >= maxRetries * (this.requeued ? 2 : 1)) {
             this.status = EvaluationStatus.FAILED;
             this.evaluatedAt = now;
         }
     }
 
-    // 첫 번째로 FAILED가 된 평가만 한 번 더 PENDING으로 돌린다.
-    public boolean canRequeue(int maxRetries) {
-        return this.status == EvaluationStatus.FAILED && this.retryCount == maxRetries;
+    // 아직 재시도하지 않은 FAILED 평가만 한 번 더 PENDING으로 돌린다. 판단은 설정값이 아닌 requeued 값으로 한다.
+    public boolean canRequeue() {
+        return this.status == EvaluationStatus.FAILED && !this.requeued;
     }
 
     public void requeue() {
         this.status = EvaluationStatus.PENDING;
         this.evaluatedAt = null;
+        this.requeued = true;
     }
 
     public boolean isPending() {
