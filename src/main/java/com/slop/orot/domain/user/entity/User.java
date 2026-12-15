@@ -47,4 +47,27 @@ public class User {
     public void changeNickname(String nickname) {
         this.nickname = nickname;
     }
+
+    /**
+     * [USER-004] 기업에 이메일을 제공하는 데 다시 동의한다. 동의 시각을 지금으로 새로 적는다.
+     * 이미 동의한 상태면 처음 동의한 시각을 지키려고 아무것도 바꾸지 않는다.
+     *
+     * @param now 동의 시각
+     * */
+    public void agreeEmailProvision(LocalDateTime now) {
+        if (this.isAgreed) {
+            return;
+        }
+        this.isAgreed = true;
+        this.agreedAt = now;
+    }
+
+    /**
+     * [USER-004] 이메일 제공 동의를 철회한다. 동의하지 않은 상태이므로 동의 시각도 비운다.
+     * 이미 기업에 제공된 이메일은 되돌리지 않는다(이후 요청만 막힌다).
+     * */
+    public void revokeEmailProvision() {
+        this.isAgreed = false;
+        this.agreedAt = null;
+    }
 }

@@ -1,5 +1,7 @@
 package com.slop.orot.domain.user.service;
 
+import com.slop.orot.domain.user.dto.EmailConsentResponse;
+import com.slop.orot.domain.user.dto.EmailConsentUpdateRequest;
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
 import com.slop.orot.domain.user.dto.SolutionHistoryItemResponse;
 import com.slop.orot.domain.user.dto.SolutionHistoryRequest;
@@ -116,6 +118,41 @@ public class UserService {
         int totalPages = (int) ((totalElements + size - 1) / size);
 
         return new SolutionHistoryResponse(items, page, size, totalElements, totalPages);
+    }
+
+    /**
+     * [USER-004] 가입 때 정한 이메일 제공 동의 상태를 조회한다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @return 동의 여부와 동의 시각
+     * @throws BusinessException 참여자 계정이 아닐 때
+     * */
+    @Transactional(readOnly = true)
+    public EmailConsentResponse getMyEmailConsent(Long memberId) {
+        return EmailConsentResponse.from(findUser(memberId));
+    }
+
+    /**
+     * [USER-004] 이메일 제공 동의를 철회하거나 다시 동의한다.
+     * 철회하면 이후 기업의 이메일 요청(MATCH-003)이 막히고, 이미 제공된 이메일은 되돌리지 않는다.
+     * 지금과 같은 값을 보내면 바꾸지 않는다(동의 시각도 그대로).
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param request  동의 여부 (true 동의, false 철회)
+     * @return 바뀐 동의 상태
+     * @throws BusinessException 참여자 계정이 아닐 때
+     * */
+    @Transactional
+    public EmailConsentResponse updateMyEmailConsent(Long memberId, EmailConsentUpdateRequest request) {
+        User user = findUser(memberId);
+
+        if (request.agreed()) {
+            user.agreeEmailProvision(LocalDateTime.now());
+        } else {
+            user.revokeEmailProvision();
+        }
+
+        return EmailConsentResponse.from(user);
     }
 
     private User findUser(Long memberId) {

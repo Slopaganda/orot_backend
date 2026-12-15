@@ -1,5 +1,7 @@
 package com.slop.orot.domain.user.controller;
 
+import com.slop.orot.domain.user.dto.EmailConsentResponse;
+import com.slop.orot.domain.user.dto.EmailConsentUpdateRequest;
 import com.slop.orot.domain.user.dto.NicknameCheckRequest;
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
 import com.slop.orot.domain.user.dto.SolutionHistoryRequest;
@@ -80,5 +82,31 @@ public class UserController {
             @AuthenticationPrincipal Long memberId,
             @Valid @ModelAttribute SolutionHistoryRequest solutionHistoryRequest) {
         return ResponseEntity.ok(userService.getMySolutions(memberId, solutionHistoryRequest));
+    }
+
+    /**
+     * [USER-004] 내 이메일 제공 동의 조회 API
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @return 동의 여부와 동의 시각
+     * */
+    @GetMapping("/me/email-consent")
+    public ResponseEntity<EmailConsentResponse> getMyEmailConsent(@AuthenticationPrincipal Long memberId) {
+        return ResponseEntity.ok(userService.getMyEmailConsent(memberId));
+    }
+
+    /**
+     * [USER-004] 내 이메일 제공 동의 철회·재동의 API
+     * (예: PATCH /api/users/me/email-consent {"agreed": false} 철회, {"agreed": true} 다시 동의)
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param emailConsentUpdateRequest 동의 여부
+     * @return 바뀐 동의 상태
+     * */
+    @PatchMapping("/me/email-consent")
+    public ResponseEntity<EmailConsentResponse> updateMyEmailConsent(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @RequestBody EmailConsentUpdateRequest emailConsentUpdateRequest) {
+        return ResponseEntity.ok(userService.updateMyEmailConsent(memberId, emailConsentUpdateRequest));
     }
 }
