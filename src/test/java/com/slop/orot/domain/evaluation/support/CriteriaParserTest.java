@@ -56,4 +56,11 @@ class CriteriaParserTest {
         assertThat(c.required()).containsExactly("원인 분석", "탈락 위험 설명", "재발 방지책 제시");
         assertThat(c.disqualifying()).isEmpty();
     }
+
+    @Test
+    @DisplayName("목록 기호 뒤에 공백이 있을 때만 지우고, 소수점과 음수 부호는 남긴다")
+    void keepNumbers() {
+        EvaluationCriteria c = parser.parse("1.5초 이내 응답\n-1 이상의 정수만 허용\n1. 원인 분석\n- 재발 방지");
+        assertThat(c.required()).containsExactly("1.5초 이내 응답", "-1 이상의 정수만 허용", "원인 분석", "재발 방지");
+    }
 }

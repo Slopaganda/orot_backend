@@ -20,7 +20,8 @@ public class CriteriaParser {
     private enum Section { REQUIRED, DISQUALIFYING, GUIDELINE }
 
     // 목록 기호(-, *, •, 1., 1), ①)와 마크다운 강조·제목 기호를 지운다.
-    private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])\\s*");
+    // 기호 뒤에 공백이 있을 때만 목록으로 본다. "1.5초", "-1 이상"의 숫자는 그대로 둔다.
+    private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])\\s+");
     private static final Pattern MARKUP = Pattern.compile("^#+\\s*|\\*\\*|__");
 
     public EvaluationCriteria parse(String criteria) {

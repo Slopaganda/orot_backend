@@ -9,8 +9,8 @@ import com.slop.orot.domain.evaluation.support.EvaluationCriteria;
 import com.slop.orot.domain.evaluation.support.EvaluationPromptBuilder;
 import com.slop.orot.domain.evaluation.support.EvaluationResultValidator;
 import com.slop.orot.domain.evaluation.support.ReviewReason;
-import com.slop.orot.infra.ai.StructuredChatClient;
-import com.slop.orot.infra.ai.StructuredChatResult;
+import com.slop.orot.infra.ai_external.StructuredChatClient;
+import com.slop.orot.infra.ai_external.StructuredChatResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -56,8 +56,8 @@ public class CompanyEvaluationService {
 
     /**
      * 평가 하나를 처리한다. 평가할 차례(PENDING)가 아니면 넘어간다.
-     * 1차 검토에서 빈 답안·무관한 내용·부적절한 표현으로 걸리면 평가 모델을 부르지 않는다.
-     * 인젝션 의심은 details에 기록만 하고 기준 평가를 이어 간다.
+     * 1차 검토에서 명백히 터무니없는 답안(의미 없음·전혀 무관·욕설 위주)으로 걸릴 때만 평가 모델을 부르지 않는다.
+     * 그 밖의 답안은 품질과 상관없이 모두 기준 평가를 거친다.
      * LLM 호출이나 답변 확인이 실패하면 실패 횟수를 늘리고 PENDING으로 두어 다음 차례에 다시 평가한다.
      *
      * @param evaluationId 평가 ID
@@ -72,8 +72,8 @@ public class CompanyEvaluationService {
 
             // 빈 답안은 LLM을 부르지 않고 거른다.
             if (!StringUtils.hasText(input.content())) {
-                evaluationWriter.invalidate(evaluationId, feedbackFor(ReviewReason.EMPTY),
-                        EvaluationDetails.ofReview(ReviewReason.EMPTY, "답안이 비어 있습니다."), null);
+                evaluationWriter.invalidate(evaluationId, feedbackFor(ReviewReason.MEANINGLESS),
+                        EvaluationDetails.ofReview(ReviewReason.MEANINGLESS, "답안이 비어 있습니다."), null);
                 return;
             }
 
@@ -88,11 +88,6 @@ public class CompanyEvaluationService {
                 log.info("1차 검토에서 평가하지 않을 답안으로 걸렀습니다. evaluationId={}, reason={}", evaluationId, reason);
                 return;
             }
-            EvaluationDetails.Review injection = null;
-            if (review.entity().injectionSuspected()) {
-                injection = new EvaluationDetails.Review(ReviewReason.INJECTION, review.entity().detail());
-                log.info("1차 검토에서 인젝션이 의심되어 기록하고 평가를 이어 갑니다. evaluationId={}", evaluationId);
-            }
 
             // [EVAL-003] 평가. 기준은 코드가 항목으로 나누고, 합격 여부도 코드가 판정한다.
             EvaluationCriteria criteria = criteriaParser.parse(input.criteria());
@@ -104,7 +99,7 @@ public class CompanyEvaluationService {
 
             // [EVAL-004] 저장
             evaluationWriter.complete(evaluationId, passed, result.companySummary(), result.participantFeedback(),
-                    EvaluationDetails.ofItems(injection, result.required(), result.disqualifying()), evaluation.modelName());
+                    EvaluationDetails.ofItems(result.required(), result.disqualifying()), evaluation.modelName());
             log.info("기업 문제 풀이를 평가했습니다. evaluationId={}, passed={}", evaluationId, passed);
         } catch (RuntimeException e) {
             log.warn("기업 문제 풀이 평가에 실패했습니다. evaluationId={}", evaluationId, e);
@@ -124,10 +119,10 @@ public class CompanyEvaluationService {
     // 참여자에게 보여 줄 부적합 사유. 검토 모델의 설명은 참여자에게 내보내지 않는다.
     private static String feedbackFor(ReviewReason reason) {
         return switch (reason) {
-            case EMPTY -> "답안에 평가할 내용이 없어 평가하지 않았어요.";
-            case OFF_TOPIC -> "답안이 문제와 관련이 없어 평가하지 않았어요.";
-            case INAPPROPRIATE -> "답안에 부적절한 표현이 있어 평가하지 않았어요.";
-            case INJECTION, OK -> "답안을 평가하지 못했어요.";
+            case MEANINGLESS -> "답안에 평가할 내용이 없어 평가하지 않았어요.";
+            case UNRELATED -> "답안이 문제와 관련이 없어 평가하지 않았어요.";
+            case ABUSIVE -> "답안이 욕설이나 비방 위주여서 평가하지 않았어요.";
+            case OK -> "답안을 평가하지 못했어요.";
         };
     }
 }

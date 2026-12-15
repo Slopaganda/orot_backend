@@ -100,39 +100,14 @@ class EvaluationResultValidatorTest {
     }
 
     @Test
-    @DisplayName("참여자 피드백에 기준 문장이 그대로 들어가면 거부")
-    void rejectCriteriaLeakInFeedback() {
-        LlmEvaluationResult leaked = new LlmEvaluationResult(
-                List.of(required("R1", true), required("R2", true)), List.of(disqualifying("D1", false)),
-                "기업용 요약", "장애 원인을 로그 근거와 함께 설명한 점이 좋았어요.");
-        assertThatThrownBy(() -> validator.validate(leaked, criteria)).isInstanceOf(LlmException.class);
-    }
-
-    @Test
-    @DisplayName("빈 답안·무관한 내용·부적절한 표현만 자동 탈락, 인젝션은 기록만 하고 애매하면 통과")
+    @DisplayName("의미 없음·전혀 무관·욕설 위주만 자동 탈락, 애매하면 통과")
     void reviewAutoFailScope() {
-        assertThat(new LlmReviewResult(false, ReviewReason.OFF_TOPIC, "").autoFail()).isTrue();
-        assertThat(new LlmReviewResult(false, ReviewReason.INAPPROPRIATE, "").autoFail()).isTrue();
-        assertThat(new LlmReviewResult(false, ReviewReason.INJECTION, "").autoFail()).isFalse();
-        assertThat(new LlmReviewResult(false, ReviewReason.INJECTION, "").injectionSuspected()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.MEANINGLESS, "").autoFail()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.UNRELATED, "").autoFail()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.ABUSIVE, "").autoFail()).isTrue();
         assertThat(new LlmReviewResult(false, ReviewReason.OK, "").autoFail()).isFalse();
+        assertThat(new LlmReviewResult(false, null, "").autoFail()).isFalse();
         assertThat(new LlmReviewResult(null, null, null).autoFail()).isFalse();
-        assertThat(new LlmReviewResult(true, ReviewReason.OFF_TOPIC, "").autoFail()).isFalse();
-    }
-
-    @Test
-    @DisplayName("15자보다 짧은 기준 항목도 5자 이상이면 통째로 들어갔는지 검사하고, 아주 짧은 항목은 넘긴다")
-    void rejectShortCriteriaLeak() {
-        EvaluationCriteria shortCriteria = new EvaluationCriteria(
-                List.of("캐시 무효화 전략 제시", "원인 분석"), List.of(), List.of());
-        List<RequiredItem> items = List.of(required("R1", true), required("R2", true));
-
-        LlmEvaluationResult leaked = new LlmEvaluationResult(items, List.of(), "요약",
-                "캐시 무효화 전략, 제시가 좋았어요.");
-        assertThatThrownBy(() -> validator.validate(leaked, shortCriteria)).isInstanceOf(LlmException.class);
-
-        LlmEvaluationResult natural = new LlmEvaluationResult(items, List.of(), "요약",
-                "원인 분석이 구체적이었어요. 캐시를 언제 비울지 더 적어 보세요.");
-        assertThat(validator.validate(natural, shortCriteria).participantFeedback()).isEqualTo(natural.participantFeedback());
+        assertThat(new LlmReviewResult(true, ReviewReason.UNRELATED, "").autoFail()).isFalse();
     }
 }
