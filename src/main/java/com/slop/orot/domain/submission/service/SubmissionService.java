@@ -40,7 +40,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -61,13 +60,12 @@ public class SubmissionService {
     private final UserRepository userRepository;
     private final EvaluationRepository evaluationRepository;
     private final PrivacyChecker privacyChecker;
-    private final SubmissionAttachmentService submissionAttachmentService;
 
     /**
      * [API-SUB-01] 풀이 시작(참여하기)
      * 모집 중(OPEN)이고 마감 전인 문제만 참여할 수 있다. 문제당 풀이는 1개.
      * 마감 시각 = min(참여 시각 + 제한시간, 문제 마감일). 제한시간이 없으면 문제 마감일.
-     * 공개 문제(제한시간 없음)를 취소했던 경우만 같은 행을 초기화해 다시 도전하게 한다(SUB-005).
+     * 공개 문제(제한시간 없음)를 취소했던 경우만 새 풀이로 다시 도전하게 한다(SUB-005).
      *
      * @param memberId 로그인한 회원 ID
      * @param request  참여할 문제 ID
@@ -76,7 +74,9 @@ public class SubmissionService {
      */
     @Transactional
     public SubmissionCreateResponse start(Long memberId, SubmissionCreateRequest request) {
-        User user = findUser(memberId);
+        // 같은 사용자의 참여 요청이 동시에 와도 아래 검사를 하나씩 하도록 사용자 행을 잠근다.
+        User user = userRepository.findByMemberIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
         Problem problem = problemRepository.findById(request.problemId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
 
@@ -84,23 +84,22 @@ public class SubmissionService {
         if (problem.getStatus() != ProblemStatus.OPEN || !now.isBefore(problem.getDeadlineAt())) {
             throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
         }
-        LocalDateTime deadlineAt = calculateDeadline(problem, now);
 
-        // 잠근 뒤에 상태를 확인해야, 동시에 들어온 재참여 요청이 둘 다 CANCELED를 보고 restart하지 않는다.
-        Optional<Submission> existing =
-                submissionRepository.findByProblemIdAndUserIdForUpdate(problem.getProblemId(), user.getUserId());
-        if (existing.isPresent()) {
-            Submission submission = existing.get();
-            boolean publicProblem = problem.getTimeLimitMinutes() == null;
-            if (submission.getStatus() == SubmissionStatus.CANCELED && publicProblem) {
-                // 잠금을 기다리는 동안 마감이 지났을 수 있으므로, 잠금을 얻은 시점에 다시 확인한다.
-                if (!LocalDateTime.now().isBefore(problem.getDeadlineAt())) {
-                    throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
-                }
-                submissionAttachmentService.deleteAll(submission.getSubmissionId());
-                submission.restart(deadlineAt);
-                return SubmissionCreateResponse.from(submission);
-            }
+        // 취소하지 않은 풀이가 있으면 이미 참여한 것이다.
+        if (submissionRepository.findActiveByProblemIdAndUserIdForUpdate(problem.getProblemId(), user.getUserId())
+                .isPresent()) {
+            throw new BusinessException(ErrorCode.SUBMISSION_ALREADY_EXISTS);
+        }
+        // 잠금을 기다리는 동안 마감이 지났을 수 있으므로, 잠금을 얻은 시각으로 다시 확인하고 마감 시각을 계산한다.
+        now = LocalDateTime.now();
+        if (!now.isBefore(problem.getDeadlineAt())) {
+            throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
+        }
+        LocalDateTime deadlineAt = calculateDeadline(problem, now);
+        // 취소 후 다시 도전은 공개 문제만 된다. 취소한 행은 그대로 두고 새 행을 만든다.
+        boolean publicProblem = problem.getTimeLimitMinutes() == null;
+        if (!publicProblem && submissionRepository.existsByProblemProblemIdAndUserUserIdAndStatus(
+                problem.getProblemId(), user.getUserId(), SubmissionStatus.CANCELED)) {
             throw new BusinessException(ErrorCode.SUBMISSION_ALREADY_EXISTS);
         }
 
@@ -110,7 +109,7 @@ public class SubmissionService {
                 .deadlineAt(deadlineAt)
                 .build();
         try {
-            // 참여하기를 동시에 두 번 누르면 위 중복 확인을 둘 다 통과하고 UNIQUE(problem_id, user_id)에 걸린다.
+            // 참여하기를 동시에 두 번 누르면 위 중복 확인을 둘 다 통과하고 부분 유니크 인덱스(취소 제외)에 걸린다.
             // 바로 flush해서 그 충돌을 여기서 409로 바꾼다. (안 하면 커밋 때 터져서 500)
             submissionRepository.saveAndFlush(submission);
         } catch (DataIntegrityViolationException e) {

@@ -18,6 +18,16 @@ repositories {
     mavenCentral()
 }
 
+ext {
+    set('springAiVersion', '2.1.0')
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
+    }
+}
+
 dependencies {
     // Web, 검증, 보안
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

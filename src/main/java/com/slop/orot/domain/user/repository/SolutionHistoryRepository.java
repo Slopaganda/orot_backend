@@ -27,8 +27,7 @@ public class SolutionHistoryRepository {
     // :includeCompany, :includePractice가 false인 쪽은 행이 나오지 않는다.
     // 정렬 시각이 같으면 종류, 풀이 ID 순으로 한 번 더 정렬해 페이지를 넘겨도 순서가 흔들리지 않게 한다.
     // 실무 풀이의 정렬 시각은 제출했으면 제출 시각, 아직 제출 전이면 마지막으로 저장한 시각(updated_at)이다.
-    // created_at을 쓰면, 취소한 공개 문제에 다시 참여했을 때(restart는 같은 행을 다시 쓴다) 처음 참여한 옛 시각으로 밀려난다.
-    // updated_at은 다시 참여할 때와 임시 저장할 때마다 바뀌므로, 작성 중인 풀이는 마지막으로 손댄 순서로 올라온다.
+    // updated_at은 임시 저장할 때마다 바뀌므로, 작성 중인 풀이는 마지막으로 손댄 순서로 올라온다.
     private static final String PAGE_SQL = """
             select h.*
             from (
