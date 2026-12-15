@@ -18,6 +18,16 @@ repositories {
     mavenCentral()
 }
 
+ext {
+    set('springAiVersion', '2.1.0')
+}
+
+dependencyManagement {
+    imports {
+        mavenBom "org.springframework.ai:spring-ai-bom:${springAiVersion}"
+    }
+}
+
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-security'
@@ -27,6 +37,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-redis'
     // 이메일 인증번호 발송
     implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // 기업 문제 AI 1차 평가 (OpenAI GPT)
+    implementation 'org.springframework.ai:spring-ai-starter-model-openai'
     // JWT Dependencies
     implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
