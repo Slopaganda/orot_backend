@@ -74,7 +74,9 @@ public class SubmissionService {
      */
     @Transactional
     public SubmissionCreateResponse start(Long memberId, SubmissionCreateRequest request) {
-        User user = findUser(memberId);
+        // 같은 사용자의 참여 요청이 동시에 와도 아래 검사를 하나씩 하도록 사용자 행을 잠근다.
+        User user = userRepository.findByMemberIdForUpdate(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
         Problem problem = problemRepository.findById(request.problemId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
 
@@ -82,13 +84,18 @@ public class SubmissionService {
         if (problem.getStatus() != ProblemStatus.OPEN || !now.isBefore(problem.getDeadlineAt())) {
             throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
         }
-        LocalDateTime deadlineAt = calculateDeadline(problem, now);
 
         // 취소하지 않은 풀이가 있으면 이미 참여한 것이다.
         if (submissionRepository.findActiveByProblemIdAndUserIdForUpdate(problem.getProblemId(), user.getUserId())
                 .isPresent()) {
             throw new BusinessException(ErrorCode.SUBMISSION_ALREADY_EXISTS);
         }
+        // 잠금을 기다리는 동안 마감이 지났을 수 있으므로, 잠금을 얻은 시각으로 다시 확인하고 마감 시각을 계산한다.
+        now = LocalDateTime.now();
+        if (!now.isBefore(problem.getDeadlineAt())) {
+            throw new BusinessException(ErrorCode.PROBLEM_NOT_OPEN);
+        }
+        LocalDateTime deadlineAt = calculateDeadline(problem, now);
         // 취소 후 다시 도전은 공개 문제만 된다. 취소한 행은 그대로 두고 새 행을 만든다.
         boolean publicProblem = problem.getTimeLimitMinutes() == null;
         if (!publicProblem && submissionRepository.existsByProblemProblemIdAndUserUserIdAndStatus(

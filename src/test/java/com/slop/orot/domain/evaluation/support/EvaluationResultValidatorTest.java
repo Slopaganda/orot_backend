@@ -119,4 +119,20 @@ class EvaluationResultValidatorTest {
         assertThat(new LlmReviewResult(null, null, null).autoFail()).isFalse();
         assertThat(new LlmReviewResult(true, ReviewReason.OFF_TOPIC, "").autoFail()).isFalse();
     }
+
+    @Test
+    @DisplayName("15자보다 짧은 기준 항목도 5자 이상이면 통째로 들어갔는지 검사하고, 아주 짧은 항목은 넘긴다")
+    void rejectShortCriteriaLeak() {
+        EvaluationCriteria shortCriteria = new EvaluationCriteria(
+                List.of("캐시 무효화 전략 제시", "원인 분석"), List.of(), List.of());
+        List<RequiredItem> items = List.of(required("R1", true), required("R2", true));
+
+        LlmEvaluationResult leaked = new LlmEvaluationResult(items, List.of(), "요약",
+                "캐시 무효화 전략, 제시가 좋았어요.");
+        assertThatThrownBy(() -> validator.validate(leaked, shortCriteria)).isInstanceOf(LlmException.class);
+
+        LlmEvaluationResult natural = new LlmEvaluationResult(items, List.of(), "요약",
+                "원인 분석이 구체적이었어요. 캐시를 언제 비울지 더 적어 보세요.");
+        assertThat(validator.validate(natural, shortCriteria).participantFeedback()).isEqualTo(natural.participantFeedback());
+    }
 }

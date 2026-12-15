@@ -23,8 +23,11 @@ import java.util.stream.Stream;
 @Component
 public class EvaluationResultValidator {
 
-    // 참여자 피드백에 기준 문장이 이 글자 수(공백 제외) 이상 그대로 들어가면 기준이 드러난 것으로 본다.
+    // 참여자 피드백에 기준 문장이 이 글자 수(공백·문장부호 제외) 이상 그대로 들어가면 기준이 드러난 것으로 본다.
     private static final int CRITERIA_LEAK_LENGTH = 15;
+    // 이보다 짧은 기준 항목은 "원인 분석"처럼 피드백에 자연스럽게 나올 말이라 검사하지 않는다.
+    // 이 길이부터 15자 미만인 항목은 항목 전체가 피드백에 들어 있는지 본다.
+    private static final int MIN_SHORT_ITEM_LENGTH = 5;
 
     /**
      * 답변을 확인하고, 항목 내용은 모델이 쓴 문장 대신 기업 기준 원문으로 바꿔 기준 순서대로 돌려준다.
@@ -106,7 +109,11 @@ public class EvaluationResultValidator {
         return Stream.of(criteria.required(), criteria.disqualifying(), criteria.guidelines())
                 .flatMap(List::stream)
                 .map(EvaluationResultValidator::compact)
+                .filter(text -> text.length() >= MIN_SHORT_ITEM_LENGTH)
                 .anyMatch(text -> {
+                    if (text.length() < CRITERIA_LEAK_LENGTH) {
+                        return compactFeedback.contains(text);
+                    }
                     for (int start = 0; start + CRITERIA_LEAK_LENGTH <= text.length(); start++) {
                         if (compactFeedback.contains(text.substring(start, start + CRITERIA_LEAK_LENGTH))) {
                             return true;
@@ -116,8 +123,9 @@ public class EvaluationResultValidator {
                 });
     }
 
+    // 공백과 문장부호를 지워 띄어쓰기나 마침표만 바꾼 경우도 같은 문장으로 본다.
     private static String compact(String text) {
-        return text.replaceAll("\\s", "");
+        return text.replaceAll("[\\s\\p{Punct}·“”‘’「」『』]", "");
     }
 
     private static String nullToEmpty(String text) {
