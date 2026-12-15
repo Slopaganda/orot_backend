@@ -11,6 +11,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 public class AsyncConfig {
 
     public static final String PRACTICE_GRADING_EXECUTOR = "practiceGradingExecutor";
+    public static final String COMPANY_EVALUATION_EXECUTOR = "companyEvaluationExecutor";
 
     /**
      * 연습 문제 채점을 요청 밖에서 돌리는 실행기
@@ -27,6 +28,23 @@ public class AsyncConfig {
         executor.setCorePoolSize(concurrency);
         executor.setMaxPoolSize(concurrency);
         executor.setThreadNamePrefix("practice-grading-");
+
+        return executor;
+    }
+
+    /**
+     * 기업 문제 풀이 AI 평가(EVAL)를 스케줄러 밖에서 돌리는 실행기
+     *
+     * @param concurrency 동시에 평가할 풀이 수 (company.evaluation.concurrency)
+     * @return 평가 전용 실행기
+     * */
+    @Bean(COMPANY_EVALUATION_EXECUTOR)
+    public ThreadPoolTaskExecutor companyEvaluationExecutor(
+            @Value("${company.evaluation.concurrency}") int concurrency) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(concurrency);
+        executor.setMaxPoolSize(concurrency);
+        executor.setThreadNamePrefix("company-evaluation-");
 
         return executor;
     }
