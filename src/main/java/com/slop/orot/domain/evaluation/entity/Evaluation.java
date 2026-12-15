@@ -88,12 +88,24 @@ public class Evaluation {
         this.evaluatedAt = now;
     }
 
-    // LLM 호출 실패를 센다. 정해진 횟수에 닿으면 FAILED, 아니면 PENDING으로 남아 다음 차례에 다시 평가한다.
-    public void recordFailure(int maxRetries) {
+    // LLM 호출 실패를 센다. 한 번에 maxRetries번 실패하면 FAILED, 아니면 PENDING으로 남아 다음 차례에 다시 평가한다.
+    // 첫 FAILED 뒤 자동 재시도(requeue)로 한 번 더 maxRetries번 기회를 준다. 끝난 시각은 evaluatedAt에 남긴다.
+    public void recordFailure(int maxRetries, LocalDateTime now) {
         this.retryCount++;
-        if (this.retryCount >= maxRetries) {
+        if (this.retryCount % maxRetries == 0) {
             this.status = EvaluationStatus.FAILED;
+            this.evaluatedAt = now;
         }
+    }
+
+    // 첫 번째로 FAILED가 된 평가만 한 번 더 PENDING으로 돌린다.
+    public boolean canRequeue(int maxRetries) {
+        return this.status == EvaluationStatus.FAILED && this.retryCount == maxRetries;
+    }
+
+    public void requeue() {
+        this.status = EvaluationStatus.PENDING;
+        this.evaluatedAt = null;
     }
 
     public boolean isPending() {

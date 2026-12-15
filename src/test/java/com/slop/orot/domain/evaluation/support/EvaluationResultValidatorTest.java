@@ -17,63 +17,106 @@ class EvaluationResultValidatorTest {
 
     private final EvaluationResultValidator validator = new EvaluationResultValidator();
 
-    private static RequiredItem required(boolean met) {
-        return new RequiredItem("원인 분석", met, "인덱스가 없다", "근거");
+    // 필수 2개, 탈락 1개
+    private final EvaluationCriteria criteria = new EvaluationCriteria(
+            List.of("장애 원인을 로그 근거와 함께 설명한다", "재발 방지책을 제시한다"),
+            List.of("운영 데이터를 삭제하자고 제안한다"),
+            List.of());
+
+    private static RequiredItem required(String id, Boolean met) {
+        return new RequiredItem(id, "", met, "인덱스가 없다", "근거가 있다");
     }
 
-    private static DisqualifyingItem disqualifying(boolean triggered) {
-        return new DisqualifyingItem("데이터 삭제 제안", triggered, "", "근거");
+    private static DisqualifyingItem disqualifying(String id, Boolean triggered) {
+        return new DisqualifyingItem(id, "", triggered, "", "해당하지 않는다");
     }
 
     private static LlmEvaluationResult result(List<RequiredItem> required, List<DisqualifyingItem> disqualifying) {
-        return new LlmEvaluationResult(required, disqualifying, "기업용 요약", "참여자용 피드백");
+        return new LlmEvaluationResult(required, disqualifying, "기업용 요약", "근거를 잘 들었어요.");
     }
 
     @Test
-    @DisplayName("필수 항목을 모두 충족하고 탈락 항목에 해당하지 않으면 합격")
+    @DisplayName("필수 항목을 모두 충족하고 탈락 항목에 해당하지 않으면 합격, 항목 내용은 기준 원문으로 채운다")
     void passWhenAllMetAndNoneTriggered() {
-        LlmEvaluationResult r = validator.validate(result(List.of(required(true), required(true)), List.of(disqualifying(false))));
+        LlmEvaluationResult r = validator.validate(result(
+                List.of(required("R2", true), required("r1", true)), List.of(disqualifying("D1", false))), criteria);
+
         assertThat(validator.isPassed(r)).isTrue();
+        assertThat(r.required()).extracting(RequiredItem::id).containsExactly("R1", "R2");
+        assertThat(r.required().getFirst().item()).isEqualTo("장애 원인을 로그 근거와 함께 설명한다");
     }
 
     @Test
-    @DisplayName("필수 항목 하나라도 못 채우면 불합격")
-    void failWhenRequiredNotMet() {
-        LlmEvaluationResult r = validator.validate(result(List.of(required(true), required(false)), List.of()));
-        assertThat(validator.isPassed(r)).isFalse();
+    @DisplayName("필수 미충족이나 탈락 해당이면 불합격")
+    void failWhenNotMetOrTriggered() {
+        assertThat(validator.isPassed(validator.validate(result(
+                List.of(required("R1", true), required("R2", false)), List.of(disqualifying("D1", false))), criteria)))
+                .isFalse();
+        assertThat(validator.isPassed(validator.validate(result(
+                List.of(required("R1", true), required("R2", true)), List.of(disqualifying("D1", true))), criteria)))
+                .isFalse();
     }
 
     @Test
-    @DisplayName("탈락 항목에 해당하면 필수 항목을 채워도 불합격")
-    void failWhenDisqualified() {
-        LlmEvaluationResult r = validator.validate(result(List.of(required(true)), List.of(disqualifying(true))));
-        assertThat(validator.isPassed(r)).isFalse();
-    }
-
-    @Test
-    @DisplayName("탈락 항목이 빠진 답변은 빈 목록으로 채운다")
-    void fillMissingDisqualifying() {
-        LlmEvaluationResult r = validator.validate(result(List.of(required(true)), null));
-        assertThat(r.disqualifying()).isEmpty();
-        assertThat(validator.isPassed(r)).isTrue();
-    }
-
-    @Test
-    @DisplayName("필수 항목이 없거나 판정 값이 비면 다시 평가하도록 예외")
-    void rejectBrokenAnswer() {
-        assertThatThrownBy(() -> validator.validate(result(List.of(), List.of())))
+    @DisplayName("기준 항목이 빠지거나 겹치거나 모르는 번호면 다시 평가하도록 예외")
+    void rejectCoverageMismatch() {
+        assertThatThrownBy(() -> validator.validate(result(
+                List.of(required("R1", true)), List.of(disqualifying("D1", false))), criteria))
                 .isInstanceOf(LlmException.class);
         assertThatThrownBy(() -> validator.validate(result(
-                List.of(new RequiredItem("원인 분석", null, "", "")), List.of())))
+                List.of(required("R1", true), required("R1", true)), List.of(disqualifying("D1", false))), criteria))
+                .isInstanceOf(LlmException.class);
+        assertThatThrownBy(() -> validator.validate(result(
+                List.of(required("R1", true), required("R3", true)), List.of(disqualifying("D1", false))), criteria))
+                .isInstanceOf(LlmException.class);
+        assertThatThrownBy(() -> validator.validate(result(
+                List.of(required("R1", true), required("R2", true)), null), criteria))
                 .isInstanceOf(LlmException.class);
     }
 
     @Test
-    @DisplayName("검토 답변이 애매하면 평가할 수 있는 답안으로 본다")
-    void ambiguousReviewIsSuitable() {
-        assertThat(new LlmReviewResult(false, ReviewReason.INJECTION, "").rejected()).isTrue();
-        assertThat(new LlmReviewResult(false, ReviewReason.OK, "").rejected()).isFalse();
-        assertThat(new LlmReviewResult(null, null, null).rejected()).isFalse();
-        assertThat(new LlmReviewResult(true, ReviewReason.OFF_TOPIC, "").rejected()).isFalse();
+    @DisplayName("판정 값이나 이유가 비면 거부하고, 빈 인용은 받는다")
+    void rejectEmptyJudgment() {
+        assertThatThrownBy(() -> validator.validate(result(
+                List.of(required("R1", null), required("R2", true)), List.of(disqualifying("D1", false))), criteria))
+                .isInstanceOf(LlmException.class);
+        RequiredItem blankReason = new RequiredItem("R2", "", true, "", "  ");
+        assertThatThrownBy(() -> validator.validate(result(
+                List.of(required("R1", true), blankReason), List.of(disqualifying("D1", false))), criteria))
+                .isInstanceOf(LlmException.class);
+    }
+
+    @Test
+    @DisplayName("탈락 기준만 있는 문제는 필수 항목 없이 판정하고, 탈락 기준이 없으면 빈 탈락 목록을 받는다")
+    void allowOneSidedCriteria() {
+        EvaluationCriteria onlyDisqualifying = new EvaluationCriteria(List.of(), List.of("데이터 삭제 제안"), List.of());
+        LlmEvaluationResult r = validator.validate(result(List.of(), List.of(disqualifying("D1", false))),
+                onlyDisqualifying);
+        assertThat(validator.isPassed(r)).isTrue();
+
+        EvaluationCriteria onlyRequired = new EvaluationCriteria(List.of("원인 설명"), List.of(), List.of());
+        assertThat(validator.validate(result(List.of(required("R1", true)), null), onlyRequired).disqualifying())
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("참여자 피드백에 기준 문장이 그대로 들어가면 거부")
+    void rejectCriteriaLeakInFeedback() {
+        LlmEvaluationResult leaked = new LlmEvaluationResult(
+                List.of(required("R1", true), required("R2", true)), List.of(disqualifying("D1", false)),
+                "기업용 요약", "장애 원인을 로그 근거와 함께 설명한 점이 좋았어요.");
+        assertThatThrownBy(() -> validator.validate(leaked, criteria)).isInstanceOf(LlmException.class);
+    }
+
+    @Test
+    @DisplayName("빈 답안·무관한 내용·부적절한 표현만 자동 탈락, 인젝션은 기록만 하고 애매하면 통과")
+    void reviewAutoFailScope() {
+        assertThat(new LlmReviewResult(false, ReviewReason.OFF_TOPIC, "").autoFail()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.INAPPROPRIATE, "").autoFail()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.INJECTION, "").autoFail()).isFalse();
+        assertThat(new LlmReviewResult(false, ReviewReason.INJECTION, "").injectionSuspected()).isTrue();
+        assertThat(new LlmReviewResult(false, ReviewReason.OK, "").autoFail()).isFalse();
+        assertThat(new LlmReviewResult(null, null, null).autoFail()).isFalse();
+        assertThat(new LlmReviewResult(true, ReviewReason.OFF_TOPIC, "").autoFail()).isFalse();
     }
 }

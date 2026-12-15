@@ -57,10 +57,11 @@ public class EvaluationWriter {
         });
     }
 
-    // LLM 호출 실패를 센다. 풀이는 평가 중(EVALUATING)으로 둔다.
+    // LLM 호출 실패를 센다. 평가 오류는 기준 미달과 구분해야 하므로 풀이는 평가 중(EVALUATING)으로 둔다.
     @Transactional
     public void recordFailure(Long evaluationId, int maxRetries) {
-        findPendingForUpdate(evaluationId).ifPresent(evaluation -> evaluation.recordFailure(maxRetries));
+        findPendingForUpdate(evaluationId)
+                .ifPresent(evaluation -> evaluation.recordFailure(maxRetries, LocalDateTime.now()));
     }
 
     private Optional<Evaluation> findPendingForUpdate(Long evaluationId) {

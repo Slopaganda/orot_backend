@@ -1,0 +1,51 @@
+package com.slop.orot.domain.evaluation.support;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class CriteriaParserTest {
+
+    private final CriteriaParser parser = new CriteriaParser();
+
+    @Test
+    @DisplayName("템플릿 제목 아래 줄을 필수·탈락·지침으로 나누고 목록 기호를 지운다")
+    void parseTemplate() {
+        EvaluationCriteria c = parser.parse("""
+                ## 꼭 포함돼야 해요
+                - 장애 원인을 로그 근거와 함께 설명한다
+                2) 재발 방지책: 모니터링 알림 추가
+
+                **탈락이에요**
+                * 운영 데이터를 삭제하자고 제안한다
+
+                애매할 땐
+                - 방향이 맞으면 통과
+                """);
+
+        assertThat(c.required()).containsExactly("장애 원인을 로그 근거와 함께 설명한다", "재발 방지책: 모니터링 알림 추가");
+        assertThat(c.disqualifying()).containsExactly("운영 데이터를 삭제하자고 제안한다");
+        assertThat(c.guidelines()).containsExactly("방향이 맞으면 통과");
+    }
+
+    @Test
+    @DisplayName("제목 줄의 콜론 뒤 내용도 항목이고, 제목이 없으면 모두 필수 항목")
+    void parseInlineAndNoHeader() {
+        EvaluationCriteria inline = parser.parse("꼭 포함돼야 해요: 원인 분석\n탈락 조건: 데이터 삭제");
+        assertThat(inline.required()).containsExactly("원인 분석");
+        assertThat(inline.disqualifying()).containsExactly("데이터 삭제");
+
+        EvaluationCriteria plain = parser.parse("원인을 설명한다\n탈락 사유가 될 만한 위험을 짚는다");
+        assertThat(plain.required()).containsExactly("원인을 설명한다", "탈락 사유가 될 만한 위험을 짚는다");
+        assertThat(plain.disqualifying()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("제목만 있고 항목이 없으면 기준 전체를 필수 항목 하나로 본다")
+    void fallbackToWholeCriteria() {
+        EvaluationCriteria c = parser.parse("꼭 포함돼야 해요\n탈락이에요");
+        assertThat(c.required()).hasSize(1);
+        assertThat(c.disqualifying()).isEmpty();
+    }
+}

@@ -4,6 +4,8 @@ import com.slop.orot.domain.evaluation.dto.EvaluationDetails;
 import com.slop.orot.domain.evaluation.dto.EvaluationInput;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
 import com.slop.orot.domain.evaluation.dto.LlmReviewResult;
+import com.slop.orot.domain.evaluation.support.CriteriaParser;
+import com.slop.orot.domain.evaluation.support.EvaluationCriteria;
 import com.slop.orot.domain.evaluation.support.EvaluationPromptBuilder;
 import com.slop.orot.domain.evaluation.support.EvaluationResultValidator;
 import com.slop.orot.domain.evaluation.support.ReviewReason;
@@ -26,6 +28,7 @@ public class CompanyEvaluationService {
 
     private final EvaluationWriter evaluationWriter;
     private final EvaluationPromptBuilder evaluationPromptBuilder;
+    private final CriteriaParser criteriaParser;
     private final EvaluationResultValidator evaluationResultValidator;
     private final StructuredChatClient structuredChatClient;
     private final String reviewModel;
@@ -35,6 +38,7 @@ public class CompanyEvaluationService {
     public CompanyEvaluationService(
             EvaluationWriter evaluationWriter,
             EvaluationPromptBuilder evaluationPromptBuilder,
+            CriteriaParser criteriaParser,
             EvaluationResultValidator evaluationResultValidator,
             StructuredChatClient structuredChatClient,
             @Value("${llm.models.company_review}") String reviewModel,
@@ -42,6 +46,7 @@ public class CompanyEvaluationService {
             @Value("${company.evaluation.max-retries}") int maxRetries) {
         this.evaluationWriter = evaluationWriter;
         this.evaluationPromptBuilder = evaluationPromptBuilder;
+        this.criteriaParser = criteriaParser;
         this.evaluationResultValidator = evaluationResultValidator;
         this.structuredChatClient = structuredChatClient;
         this.reviewModel = reviewModel;
@@ -51,7 +56,8 @@ public class CompanyEvaluationService {
 
     /**
      * 평가 하나를 처리한다. 평가할 차례(PENDING)가 아니면 넘어간다.
-     * 1차 검토에서 걸리면 평가 모델을 부르지 않는다.
+     * 1차 검토에서 빈 답안·무관한 내용·부적절한 표현으로 걸리면 평가 모델을 부르지 않는다.
+     * 인젝션 의심은 details에 기록만 하고 기준 평가를 이어 간다.
      * LLM 호출이나 답변 확인이 실패하면 실패 횟수를 늘리고 PENDING으로 두어 다음 차례에 다시 평가한다.
      *
      * @param evaluationId 평가 ID
@@ -75,24 +81,30 @@ public class CompanyEvaluationService {
             StructuredChatResult<LlmReviewResult> review = structuredChatClient.call(reviewModel,
                     evaluationPromptBuilder.reviewSystem(), evaluationPromptBuilder.reviewUser(input),
                     LlmReviewResult.class);
-            if (review.entity().rejected()) {
+            if (review.entity().autoFail()) {
                 ReviewReason reason = review.entity().reason();
                 evaluationWriter.invalidate(evaluationId, feedbackFor(reason),
                         EvaluationDetails.ofReview(reason, review.entity().detail()), review.modelName());
                 log.info("1차 검토에서 평가하지 않을 답안으로 걸렀습니다. evaluationId={}, reason={}", evaluationId, reason);
                 return;
             }
+            EvaluationDetails.Review injection = null;
+            if (review.entity().injectionSuspected()) {
+                injection = new EvaluationDetails.Review(ReviewReason.INJECTION, review.entity().detail());
+                log.info("1차 검토에서 인젝션이 의심되어 기록하고 평가를 이어 갑니다. evaluationId={}", evaluationId);
+            }
 
-            // [EVAL-003] 평가. 합격 여부는 코드가 판정한다.
+            // [EVAL-003] 평가. 기준은 코드가 항목으로 나누고, 합격 여부도 코드가 판정한다.
+            EvaluationCriteria criteria = criteriaParser.parse(input.criteria());
             StructuredChatResult<LlmEvaluationResult> evaluation = structuredChatClient.call(evaluateModel,
-                    evaluationPromptBuilder.evaluateSystem(), evaluationPromptBuilder.evaluateUser(input),
+                    evaluationPromptBuilder.evaluateSystem(), evaluationPromptBuilder.evaluateUser(input, criteria),
                     LlmEvaluationResult.class);
-            LlmEvaluationResult result = evaluationResultValidator.validate(evaluation.entity());
+            LlmEvaluationResult result = evaluationResultValidator.validate(evaluation.entity(), criteria);
             boolean passed = evaluationResultValidator.isPassed(result);
 
             // [EVAL-004] 저장
             evaluationWriter.complete(evaluationId, passed, result.companySummary(), result.participantFeedback(),
-                    EvaluationDetails.ofItems(result.required(), result.disqualifying()), evaluation.modelName());
+                    EvaluationDetails.ofItems(injection, result.required(), result.disqualifying()), evaluation.modelName());
             log.info("기업 문제 풀이를 평가했습니다. evaluationId={}, passed={}", evaluationId, passed);
         } catch (RuntimeException e) {
             log.warn("기업 문제 풀이 평가에 실패했습니다. evaluationId={}", evaluationId, e);
@@ -115,8 +127,7 @@ public class CompanyEvaluationService {
             case EMPTY -> "답안에 평가할 내용이 없어 평가하지 않았어요.";
             case OFF_TOPIC -> "답안이 문제와 관련이 없어 평가하지 않았어요.";
             case INAPPROPRIATE -> "답안에 부적절한 표현이 있어 평가하지 않았어요.";
-            case INJECTION -> "답안에 평가를 바꾸려는 지시가 있어 평가하지 않았어요.";
-            case OK -> "답안을 평가하지 못했어요.";
+            case INJECTION, OK -> "답안을 평가하지 못했어요.";
         };
     }
 }
