@@ -1,11 +1,14 @@
 package com.slop.orot.domain.problem.controller;
 
+import com.slop.orot.domain.problem.dto.company.ProblemAnalyzeRequest;
+import com.slop.orot.domain.problem.dto.company.ProblemAnalyzeResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemCreateRequest;
 import com.slop.orot.domain.problem.dto.company.ProblemCreateResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemDetailResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemPublishResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemUpdateRequest;
 import com.slop.orot.domain.problem.dto.company.ProblemUpdateResponse;
+import com.slop.orot.domain.problem.service.ProblemAnalysisService;
 import com.slop.orot.domain.problem.service.ProblemService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProblemController {
 
     private final ProblemService problemService;
+    private final ProblemAnalysisService problemAnalysisService;
 
     /**
      * 문제 작성 API
@@ -85,5 +89,19 @@ public class ProblemController {
     public ResponseEntity<ProblemDetailResponse> getMyProblem(@AuthenticationPrincipal Long memberId,
                                                               @PathVariable Long problemId) {
         return ResponseEntity.ok(problemService.getMyProblem(memberId, problemId));
+    }
+
+    /**
+     * 문제 분야·태그 추천 API
+     * 작성 중인 제목, 상황, 요구사항을 AI에게 보내 추천받는다. 아무것도 저장하지 않는다.
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param request  추천 요청
+     * @return 추천 분야와 태그
+     * */
+    @PostMapping("/analyze")
+    public ResponseEntity<ProblemAnalyzeResponse> analyzeProblem(@AuthenticationPrincipal Long memberId,
+                                                                 @Valid @RequestBody ProblemAnalyzeRequest request) {
+        return ResponseEntity.ok(problemAnalysisService.analyze(memberId, request));
     }
 }
