@@ -10,10 +10,11 @@ public final class SchoolNameMasker {
 
     static final String MASK = "[가림]";
 
-    // "서울대학교", "한빛 고등학교", "Seoul National University" 같은 모양
+    // "서울대학교", "한빛 고등학교", "Seoul National University" 같은 모양.
+    // 영어 학교명은 앞 단어를 최대 6개까지만 본다. 반복 횟수를 열어 두면 긴 문장에서 정규식이 StackOverflowError를 낸다.
     private static final Pattern SCHOOL = Pattern.compile(
             "[가-힣A-Za-z0-9]+\\s?(?:대학교|대학원|고등학교|중학교|초등학교)"
-                    + "|[A-Z][A-Za-z]*(?:\\s[A-Z][A-Za-z]*)*\\s(?:University|College)");
+                    + "|[A-Z][A-Za-z]*(?:\\s[A-Z][A-Za-z]*){0,5}\\s(?:University|College)");
 
     private SchoolNameMasker() {
     }

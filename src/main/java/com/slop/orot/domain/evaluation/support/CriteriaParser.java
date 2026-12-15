@@ -5,6 +5,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -21,8 +22,6 @@ public class CriteriaParser {
     // 목록 기호(-, *, •, 1., 1), ①)와 마크다운 강조·제목 기호를 지운다.
     private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])\\s*");
     private static final Pattern MARKUP = Pattern.compile("^#+\\s*|\\*\\*|__");
-    // 제목으로 볼 줄의 최대 길이(콜론 앞부분, 공백 제외)
-    private static final int MAX_HEADER_LENGTH = 12;
 
     public EvaluationCriteria parse(String criteria) {
         List<String> required = new ArrayList<>();
@@ -58,23 +57,27 @@ public class CriteriaParser {
         return new EvaluationCriteria(List.copyOf(required), List.copyOf(disqualifying), List.copyOf(guidelines));
     }
 
-    // 템플릿 제목("꼭 포함돼야 해요", "탈락이에요", "애매할 땐")으로 시작하는 짧은 줄만 제목으로 본다.
-    // "탈락"은 항목 문장에도 나올 수 있어 "탈락 조건"처럼 아주 짧을 때만 제목으로 본다.
+    // 제목으로 인정하는 문구. 공백과 문장부호를 뺀 줄이 이 중 하나와 정확히 같을 때만 제목으로 본다.
+    // 접두어로 찾으면 "탈락 위험 설명" 같은 짧은 항목을 제목으로 잘못 읽는다.
+    private static final Map<String, Section> HEADERS = Map.ofEntries(
+            Map.entry("꼭포함돼야해요", Section.REQUIRED),
+            Map.entry("꼭포함되어야해요", Section.REQUIRED),
+            Map.entry("꼭포함", Section.REQUIRED),
+            Map.entry("필수", Section.REQUIRED),
+            Map.entry("필수항목", Section.REQUIRED),
+            Map.entry("필수조건", Section.REQUIRED),
+            Map.entry("탈락이에요", Section.DISQUALIFYING),
+            Map.entry("탈락", Section.DISQUALIFYING),
+            Map.entry("탈락조건", Section.DISQUALIFYING),
+            Map.entry("탈락기준", Section.DISQUALIFYING),
+            Map.entry("탈락항목", Section.DISQUALIFYING),
+            Map.entry("애매할땐", Section.GUIDELINE),
+            Map.entry("애매할때", Section.GUIDELINE),
+            Map.entry("애매할때는", Section.GUIDELINE),
+            Map.entry("애매한경우", Section.GUIDELINE));
+
     private static Section headerOf(String head) {
-        String compact = head.replaceAll("\\s", "");
-        if (compact.length() > MAX_HEADER_LENGTH) {
-            return null;
-        }
-        if (compact.startsWith("꼭포함")) {
-            return Section.REQUIRED;
-        }
-        if (compact.startsWith("탈락") && compact.length() <= 6) {
-            return Section.DISQUALIFYING;
-        }
-        if (compact.startsWith("애매할")) {
-            return Section.GUIDELINE;
-        }
-        return null;
+        return HEADERS.get(head.replaceAll("[\\s\\p{Punct}]", ""));
     }
 
     private static String clean(String line) {

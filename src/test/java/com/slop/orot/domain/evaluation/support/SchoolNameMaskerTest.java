@@ -25,4 +25,11 @@ class SchoolNameMaskerTest {
         assertThat(SchoolNameMasker.mask(null)).isNull();
         assertThat(SchoolNameMasker.mask("")).isEmpty();
     }
+
+    @Test
+    @DisplayName("아주 긴 영어 문장에서도 정규식이 터지지 않는다")
+    void longEnglishTextDoesNotOverflow() {
+        String longText = "Ab ".repeat(20_000) + "Seoul National University";
+        assertThat(SchoolNameMasker.mask(longText)).endsWith("[가림]");
+    }
 }

@@ -48,4 +48,12 @@ class CriteriaParserTest {
         assertThat(c.required()).hasSize(1);
         assertThat(c.disqualifying()).isEmpty();
     }
+
+    @Test
+    @DisplayName("제목 없이 쓴 짧은 항목은 \"탈락\"으로 시작해도 제목으로 보지 않는다")
+    void shortItemIsNotHeader() {
+        EvaluationCriteria c = parser.parse("원인 분석\n탈락 위험 설명\n재발 방지책 제시");
+        assertThat(c.required()).containsExactly("원인 분석", "탈락 위험 설명", "재발 방지책 제시");
+        assertThat(c.disqualifying()).isEmpty();
+    }
 }
