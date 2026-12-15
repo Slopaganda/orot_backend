@@ -8,13 +8,13 @@ import com.slop.orot.domain.evaluation.support.CriteriaParser;
 import com.slop.orot.domain.evaluation.support.EvaluationCriteria;
 import com.slop.orot.domain.evaluation.support.EvaluationPromptBuilder;
 import com.slop.orot.domain.evaluation.support.EvaluationResultValidator;
+import com.slop.orot.domain.evaluation.support.FixedFormatFilter;
 import com.slop.orot.domain.evaluation.support.ReviewReason;
 import com.slop.orot.infra.ai_external.StructuredChatClient;
 import com.slop.orot.infra.ai_external.StructuredChatResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 import java.util.Optional;
 
@@ -30,6 +30,7 @@ public class CompanyEvaluationService {
     private final EvaluationPromptBuilder evaluationPromptBuilder;
     private final CriteriaParser criteriaParser;
     private final EvaluationResultValidator evaluationResultValidator;
+    private final FixedFormatFilter fixedFormatFilter;
     private final StructuredChatClient structuredChatClient;
     private final String reviewModel;
     private final String evaluateModel;
@@ -40,6 +41,7 @@ public class CompanyEvaluationService {
             EvaluationPromptBuilder evaluationPromptBuilder,
             CriteriaParser criteriaParser,
             EvaluationResultValidator evaluationResultValidator,
+            FixedFormatFilter fixedFormatFilter,
             StructuredChatClient structuredChatClient,
             @Value("${llm.models.company_review}") String reviewModel,
             @Value("${llm.models.company_evaluate}") String evaluateModel,
@@ -48,6 +50,7 @@ public class CompanyEvaluationService {
         this.evaluationPromptBuilder = evaluationPromptBuilder;
         this.criteriaParser = criteriaParser;
         this.evaluationResultValidator = evaluationResultValidator;
+        this.fixedFormatFilter = fixedFormatFilter;
         this.structuredChatClient = structuredChatClient;
         this.reviewModel = reviewModel;
         this.evaluateModel = evaluateModel;
@@ -70,10 +73,10 @@ public class CompanyEvaluationService {
             }
             EvaluationInput input = pending.get();
 
-            // 빈 답안은 LLM을 부르지 않고 거른다.
-            if (!StringUtils.hasText(input.content())) {
+            // 내용이 거의 없는 답안은 LLM을 부르지 않고 거른다.
+            if (fixedFormatFilter.isMeaningless(input.content())) {
                 evaluationWriter.invalidate(evaluationId, feedbackFor(ReviewReason.MEANINGLESS),
-                        EvaluationDetails.ofReview(ReviewReason.MEANINGLESS, "답안이 비어 있습니다."), null);
+                        EvaluationDetails.ofReview(ReviewReason.MEANINGLESS, "답안에 평가할 내용이 거의 없습니다."), null);
                 return;
             }
 
@@ -94,7 +97,8 @@ public class CompanyEvaluationService {
             StructuredChatResult<LlmEvaluationResult> evaluation = structuredChatClient.call(evaluateModel,
                     evaluationPromptBuilder.evaluateSystem(), evaluationPromptBuilder.evaluateUser(input, criteria),
                     LlmEvaluationResult.class);
-            LlmEvaluationResult result = evaluationResultValidator.validate(evaluation.entity(), criteria);
+            LlmEvaluationResult result = fixedFormatFilter.maskForCompany(
+                    evaluationResultValidator.validate(evaluation.entity(), criteria));
             boolean passed = evaluationResultValidator.isPassed(result);
 
             // [EVAL-004] 저장
