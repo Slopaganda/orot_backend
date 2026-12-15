@@ -10,7 +10,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
- * Spring AI로 OpenAI를 불러 답변을 record로 받는다. 기업 문제 AI 평가(EVAL)에서 쓴다.
+ * Spring AI로 OpenAI를 불러 답변을 record로 받는다.
+ * 기업 문제 AI 평가(EVAL)와 문제 분야·태그 추천(PROB)에서 쓴다.
  * 연습 문제용 LlmClient(LM Studio)와는 따로 둔다.
  * */
 @Component
