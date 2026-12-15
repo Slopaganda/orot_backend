@@ -95,18 +95,20 @@ public class Submission {
         this.status = SubmissionStatus.CANCELED;
     }
 
-    // [SUB-005] 취소한 공개 문제에 다시 도전. UNIQUE(problem_id, user_id) 때문에 새 행 대신 이 행을 초기화한다.
-    // 익명 번호도 지워서, 다시 제출하면 새 번호가 생긴다(USER-002).
-    public void restart(LocalDateTime deadlineAt) {
-        if (this.status != SubmissionStatus.CANCELED) {
-            throw new IllegalStateException("취소한 풀이만 다시 시작할 수 있습니다.");
+    // [EVAL-001] 문제 마감 뒤 평가 대기열에 올린다.
+    public void startEvaluation() {
+        if (this.status != SubmissionStatus.SUBMITTED) {
+            throw new IllegalStateException("제출한 풀이만 평가할 수 있습니다.");
         }
-        this.deadlineAt = deadlineAt;
-        this.content = null;
-        this.aiUsage = null;
-        this.anonymousNo = null;
-        this.submittedAt = null;
-        this.status = SubmissionStatus.DRAFT;
+        this.status = SubmissionStatus.EVALUATING;
+    }
+
+    // [EVAL-002, 004] 평가 결과를 반영한다. 부적합·불합격은 FAILED, 합격은 PASSED.
+    public void finishEvaluation(boolean passed) {
+        if (this.status != SubmissionStatus.EVALUATING) {
+            throw new IllegalStateException("평가 중인 풀이만 결과를 반영할 수 있습니다.");
+        }
+        this.status = passed ? SubmissionStatus.PASSED : SubmissionStatus.FAILED;
     }
 
     // [USER-002] 제출할 때 익명 번호를 붙인다. 번호는 AnonymousNoGenerator.issueTo()로 만든다.
