@@ -4,6 +4,8 @@
 -- 같은 분야·난이도·제목의 문제가 이미 있으면 건너뛰므로 여러 번 실행해도 중복으로 들어가지 않는다.
 -- 문제는 서버의 문제 생성 기능(PRAC-001)으로 만들고 형식 검증과 검수(PRAC-002)를 통과한 것만 담았다.
 -- 한 번에 적용한다. 중간에 실패하면 전부 취소되어 다시 실행할 수 있다
+-- 오류가 나면 그 자리에서 멈추고 psql이 실패(종료 코드 3)로 끝나게 한다
+\set ON_ERROR_STOP on
 BEGIN;
 
 -- 분야 6개가 없으면 아무것도 넣지 않고 멈춘다 (02_problem_schema.sql을 먼저 실행해야 한다)
@@ -329,84 +331,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', '저녁 시간대 주문 생성 API 오류 급증 원인 분석',
-    '■ 상황
-직원 32명이 일하는 커머스 백엔드 팀입니다. 어제 저녁 시간대부터 주문 생성 API에서 서버 오류가 속출해 고객 문의가 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
-
-■ 자료 1. 게이트웨이 오류 로그
-[2026-05-18 18:37:12] WARN gateway.retry path=/api/v1/orders upstream=order-svc-02 attempt=2 status=503 costMs=1523
-[2026-05-18 18:37:13] WARN gateway.retry path=/api/v1/orders upstream=order-svc-02 attempt=3 status=503 costMs=1489
-[2026-05-18 18:37:44] WARN gateway.retry path=/api/v1/orders upstream=order-svc-03 attempt=2 status=503 costMs=1607
-[2026-05-18 19:02:31] WARN gateway.retry path=/api/v1/orders upstream=order-svc-02 attempt=3 status=503 costMs=1442
-[2026-05-18 19:02:33] WARN gateway.retry path=/api/v1/orders upstream=order-svc-04 attempt=2 status=503 costMs=1710
-[2026-05-18 19:41:07] WARN gateway.retry path=/api/v1/orders upstream=order-svc-03 attempt=3 status=503 costMs=1596
-[202
-
-■ 자료 2. 주문 서비스 재시도 설정
-# order-service/application.yml (5월 18일 배포본)
-spring:
-  config:
-    activate:
-      on-profile: prod
-
-order:
-  retry:
-    max-attempts: 3
-    backoff-millis: 200
-    retry-on-status:
-      - 503
-      - 429
-
-cache:
-  product-ttl-seconds: 300
-
-■ 자료 3. 운영팀 메일
-보낸 사람: 운영팀 정하늘
-받는 사람: 백엔드팀
-제목: 5월 18일 저녁 주문 생성 API 오류 집계
-
-안녕하세요, 운영팀입니다.
-어제 18시~20시 사이 주문 생성 API 실패 건수는 아래 표와 같습니다.
-
-시간대 | 실패 건수
-18시 | 2,914건
-19시 | 1,302건
-합계 | 4,300건
-
-재시도는 실패 시 500ms 간격으로 3회 시도하도록 설정되어 있습니다.
-배포 이후 인스턴스가 2대에서 3대로 늘었지만 오류가 줄지 않았습니다.
-
-■ 자료 4. 배포 이력
-[5월 18일 배포 이]
-- 17:50 order-service v2.13.0 배포 (인스턴스 2대 -> 3대)
-- 상품 캐시 TTL 3600초 -> 300초 변경
-- 주문 생성 API 재시도 정책: 최대 3회, 간격 200ms
-- 18:37 첫 503 발생',
-    '자료를 검토해 주문 생성 API 오류가 늘어난 원인을 정리하고, 오늘 할 조치와 재발 방지 계획을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 설정 파일의 재시도 간격이 메일에 적힌 500ms와 달라 실제 동작과 문서가 다릅니다. (자료: "backoff-millis: 200")
-- 시간대별 실패 건수를 더한 값과 메일 본문 합계가 달라 집계 기준을 다시 확인해야 합니다. (자료: "합계 | 4,300건")',
-    '2,914 + 1,302 = 4,216
-4,216 != 4,300
-3 * 200 = 600',
-    60, 65
-  FROM tbl_field f
-  WHERE f.field_name = '백엔드'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '저녁 시간대 주문 생성 API 오류 급증 원인 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '재시도 설정 파일에서 백엔드가 사용하는 재시도 간격을 나타내는 값을 찾았는가', '200', NULL, 20),
-    ('FIND', '운영팀 메일의 시간대별 실패 건수 표에서 19시 실패 건수를 찾았는가', '1,302', NULL, 20),
-    ('JUDGE', '오류가 늘어난 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 재시도 간격과 메일에 적힌 간격이 다름을 지적한다", "배포 이력의 캐시 TTL 변경과 오류 발생 시점의 관계를 확인한다", "메일의 시간대별 실패 건수와 합계 표를 함께 인용한다"]', 25),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["재시도 간격과 시도 횟수 설정을 먼저 조정할 일로 제시한다", "이미 발생한 실패 건수를 어떻게 처리할지 적는다"]', 20),
-    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["설정 값을 바꾼 뒤 실패 건수를 다시 확인할 시점을 적는다", "인스턴스 증설과 재시도 정책 중 어느 것이 우선인지 근거를 든다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'BEGINNER', '삭제한 상품이 검색에 남는 색인 갱신 배치 실패',
     '■ 상황
 직원 32명이 일하는 상품 12만 개 규모 커머스 회사입니다. 판매자가 상품을 삭제하거나 숨김 처리하면 검색 색인에서 지워야 하는데, 4월 12일 이후 삭제한 상품이 검색에 계속 노출된다는 고객 문의가 이틀 동안 41건 들어왔습니다. 백엔드 팀이 원인을 찾으려고 아래 자료를 모았습니다.
@@ -459,76 +383,6 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '삭제한 상품이 검색에 남는 원인을 자료 근거로 설명했는가', NULL, '["배치 처리 1,032건과 실패 57건을 함께 인용한다", "운영팀이 받은 요청 건수와 배치 처리 건수가 다름을 지적한다"]', 30),
     ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["남은 57건을 먼저 처리하는 일을 제시한다", "삭제 요청이 배치에 들어오지 않은 195건을 확인하는 방법을 적는다"]', 25),
     ('JUDGE', '재발 방지 계획을 제시했는가', NULL, '["삭제 요청 건수와 색인 반영 건수를 자동으로 비교하는 방법을 적는다", "배치 실패나 시간 초과를 알려주는 기준을 정한다"]', 20)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', '번들 상품 주문에서 할인 중복 적용으로 매출액 불일치',
-    '■ 상황
-직원 48명이 일하는 생활용품 공동구매 커머스 회사입니다. 세트 구성을 묶어 파는 번들 상품이 이번 달 매출의 3할 이상을 차지합니다. 지난주부터 번들 주문에서 할인이 두 번 적용된 건이 있다는 제보가 들어와 매출팀이 장부와의 차이를 문의해 왔습니다. 개발팀은 주문 생성 API의 할인 계산 로직을 조사하고 아래 자료를 모았습니다.
-
-■ 자료 1. 주문 생성 로그
-[order-service / order.create]
-2026-04-13 20:15:07 INFO order.create orderNo=O-20260413-0182 unitPrice=32000 qty=2 bundleCode=B-SET-03 bundleRate=12 couponAmount=5000 finalAmount=61560
-2026-04-13 20:17:31 INFO order.create orderNo=O-20260413-0187 unitPrice=18000 qty=3 bundleCode=B-SET-05 bundleRate=15 couponAmount=2000 finalAmount=47800
-2026-04-13 20:21:44 INFO order.create orderNo=O-20260413-0194 unitPrice=25500 qty=1 bundleCode=B-SET-03 bundleRate=12 couponAmount=5000 finalAmount=27440
-2026-04-13 21:03:56 INFO order.create orderNo=O-20260413-0231 unitPrice=41000 qty=2 bundleCode=B-SET-07 bundleRate=18 couponAmount=3000 finalAmount=69240
-2026-04-13 21:38:19 INFO order.create orderNo=O-20260
-
-■ 자료 2. 번들 할인 정책 문서
-[가격 정책 v3.2, 2026-04-01 개정]
-
-제1조 (번들 할인)
-번들 구성 상품 합계에 번들 할인율을 적용한다.
-
-제2조 (쿠폰 병행)
-번들 할인이 적용된 주문에는 정액 쿠폰을 중복 사용할 수 없다.
-
-제3조 (정원)
-번들 할인율은 0에서 20까지 정수만 사용할 수 있다.
-
-제4조 (노출 문구)
-상품 상세 페이지에는 번들 할인율을 표시한다.
-
-■ 자료 3. 할인 계산 코드
-// bundle-discount-service
-public int applyBundle(int unitPrice, int qty, String code) {
-    int total = unitPrice * qty;
-    int rate = policyRate(code); // 정수 %
-    return total - (total * rate / 100);
-}
-
-public int applyCoupon(int amount, String code) {
-    Coupon c = couponRepo.get(code);
-    if (!c.isEnabled()) return amount;
-    return amount - c.getValue();
-}
-
-public int checkout(int unitPrice, int qty, String code) {
-    int total = applyBundle(unitPrice, qty, code);
-    return total - couponService.value(code);
-}',
-    '자료를 검토해 번들 주문에서 할인이 중복 적용된 원인을 자료 근거로 설명하고, 오늘 적용할 조치와 재발 방지 계획을 우선순위를 두어 A4 1쪽 보고서로 제출하세요.',
-    '- 번들 할인 12%와 정액 쿠폰 5,000원이 같은 주문에서 함께 적용되어 중복 할인이 발생했다. (자료: "bundleRate=12 couponAmount=5000 finalAmount=61560")
-- 정책은 두 할인의 병행을 금지하는데 코드와 로그는 둘을 함께 차감하고 있다. (자료: "번들 할인이 적용된 주문에는 정액 쿠폰을 중복 사용할 수 없다.")',
-    '32000 * 2 = 64000
-64000 - (64000 * 12 / 100) = 56320
-56320 - 5000 != 61560',
-    60, 60
-  FROM tbl_field f
-  WHERE f.field_name = '백엔드'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '번들 상품 주문에서 할인 중복 적용으로 매출액 불일치')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '로그에서 번들 할인율과 쿠폰 금액이 함께 적용된 주문을 찾았는가', '61560', NULL, 20),
-    ('FIND', '정책 문서에서 정한 번들 할인율 범위를 확인했는가', '20', NULL, 20),
-    ('JUDGE', '할인이 중복 적용된 원인을 자료 근거로 설명했는가', NULL, '["코드에서 번들 할인과 쿠폰을 순서대로 함께 차감하는 구조를 지적한다", "정책 문서의 중복 사용 금지 조항과 코드 동작이 다름을 대조한다", "로그의 finalAmount를 정상 계산액과 비교해 차이를 보여 준다"]', 25),
-    ('JUDGE', '오늘 적용할 조치와 우선순위를 정했는가', NULL, '["중복 차단을 먼저 적용할 대상으로 제시한다", "이미 잘못된 금액으로 결제된 주문을 어떻게 처리할지 적는다"]', 20),
-    ('JUDGE', '재발 방지 확인 방법을 제시했는가', NULL, '["할인 계산 결과를 다시 검증하는 시점을 적는다", "번들 할인율 범위를 정수로 제한하는 방법을 제안한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
@@ -602,6 +456,147 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '두 집계의 실패 건수가 다른 사실을 확인하고 어느 쪽을 기준으로 볼지 정했는가', NULL, '["사내 표 합계 137건과 메일의 128건을 비교해 다름을 지적한다", "시간대 표에 없는 시간대의 실패가 섞여 있을 수 있음을 언급한다"]', 15),
     ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["실패한 주문을 다시 어떻게 처리할지 먼저 제시한다", "재시도 기준을 한 곳으로 맞추는 방법을 적는다"]', 15),
     ('JUDGE', '재발을 막을 확인 계획을 적었는가', NULL, '["실패 건수를 시간대별로 다시 집계해 확인할 시점을 적는다", "결제대행사와 재시도 기준을 문서로 확인하는 방법을 적는다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'BEGINNER', '재고 조회 API 시간대별 오류 급증 원인 분석 보고서',
+    '■ 상황
+직원 45명이 일하는 커머스 백엔드 회사입니다. 사내 재고 관리 시스템을 외부 판매 채널에 연결하는 재고 조회 API가 어제 오후 2시 이후 응답이 늦어지고, 일부 요청은 504 오류로 끊기고 있습니다. 고객사 문의가 하루에 31건 들어왔고, 운영팀이 원인 파악을 위해 아래 자료를 모았습니다.
+
+■ 자료 1. 게이트웨이 접근 로그
+2026-03-12 14:37:22 WARN inventory.api status=504 path=/api/v1/stock latencyMs=30000 upstream=inventory-service
+2026-03-12 14:38:05 WARN inventory.api status=504 path=/api/v1/stock latencyMs=30000 upstream=inventory-service
+2026-03-12 14:41:59 INFO inventory.api status=200 path=/api/v1/stock latencyMs=4820 cache=MISS
+2026-03-12 15:02:14 INFO inventory.api status=200 path=/api/v1/stock latencyMs=6315 cache=MISS
+2026-03-12 15:07:40 WARN inventory.api status=504 path=/api/v1/stock latencyMs=30000 upstream=inventory-service
+
+■ 자료 2. 캐시 설정 파일
+# inventory-service/application.yml (3월 12일 배포본)
+inventory:
+  cache:
+    ttl-seconds: 900
+    negative-cache:
+      enabled: true
+      ttl-seconds: 30
+  redis:
+    max-idle: 64
+    timeout-ms: 2000
+
+■ 자료 3. 모니터링 요약 메일
+보낸 사람: 인프라팀 정우석
+받는 사람: 운영팀
+제목: 3월 12일 재고 조회 API 캐시 통계
+
+안녕하세요, 인프라팀입니다.
+어제 오후 시간대 재고 조회 API 캐시 통계를 정리했습니다.
+
+시간대 | 요청 수 | 적중 | 미스
+14시 | 42,000 | 38,640 | 3,360
+15시 | 39,500 | 36,725 | 2,775
+합계 | 81,500 | 75,365 | 6,035
+
+미스는 대부분 특정 상품 SKU에 몰려 있다고 봅니다. 확인 부탁드립니다.
+
+■ 자료 4. 운영팀 회의록
+일시: 2026-03-12 17:30
+참석: 운영팀 3명, 인프라팀 1명
+
+- 어제 오후 2시경부터 재고 조회 응답이 느려졌다는 제보를 받았습니다.
+- 배포 담당자는 이번 주 화요일에 캐시 유지 시간을 30초로 낮춘 빌드를 배포했다고 답변했습니다.
+- 외부 채널에서 하루에 보낸 문의는 31건입니다.
+- 오늘 밤 트래픽이 적은 시간에 캐시 초기화를 시도해 보자는 의견이 나왔습니다.',
+    '자료를 검토해 재고 조회 API의 응답 지연과 오류가 늘어난 원인을 정리하고, 오늘 밤에 취할 조치와 확인 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
+    '- 설정 파일의 재고 캐시 유지 시간이 회의록에서 언급된 30초와 달라, 실제 적용 값을 확인해야 합니다. (자료: "ttl-seconds: 900")
+- 메일의 합계 행이 각 시간대 수치를 더한 값과 달라, 어느 집계를 믿을지 판단해야 합니다. (자료: "합계 | 81,500 | 75,365 | 6,035")',
+    '3,360 + 2,775 = 6,135
+6,135 != 6,035
+42,000 + 39,500 = 81,500
+75,365 + 6,135 = 81,500',
+    60, 65
+  FROM tbl_field f
+  WHERE f.field_name = '백엔드'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '재고 조회 API 시간대별 오류 급증 원인 분석 보고서')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '캐시 설정 파일에서 재고 캐시 유지 시간 값을 찾았는가', '900', NULL, 20),
+    ('FIND', '오류가 처음 기록된 시각을 로그에서 찾았는가', '14:37:22', NULL, 20),
+    ('JUDGE', '응답 지연과 오류의 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 캐시 유지 시간과 회의록에서 언급된 값을 비교해 다른 지점을 지적한다", "메일의 합계 행과 시간대별 수치가 맞지 않는다고 언급한다", "미스가 몰린 구간을 로그나 메일에서 찾아 근거로 든다"]', 25),
+    ('JUDGE', '오늘 취할 조치와 우선순위를 정했는가', NULL, '["캐시 초기화나 설정 수정 같은 즉시 조치를 먼저 제시한다", "조치에 따른 예상 효과와 위험을 함께 적는다"]', 20),
+    ('JUDGE', '조치 후 확인할 방법을 제시했는가', NULL, '["요청 수와 적중, 미스 수치를 다시 비교하는 시점을 적는다", "외부 채널 문의 건수가 줄었는지 확인하는 방법을 적는다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'BEGINNER', '주문 조회 API 시간대별 504 증가 원인 분석',
+    '■ 상황
+직원 28명이 일하는 커머스 백엔드 팀입니다. 외부 파트너사에 제공하는 주문 조회 API에서 어제 하루 504 게이트웨이 오류가 반복적으로 발생해 파트너사 세 건이 장애 문의를 보냈습니다. 담당 팀이 원인을 찾으려고 게이트웨이 로그, 서비스 설정 파일, 커넥션 풀 모니터링 표, 운영팀 메일을 모았습니다.
+
+■ 자료 1. 게이트웨이 오류 로그
+2026-05-18 10:07:42 WARN gateway.timeout route=/api/v1/orders/query upstream=order-service status=504 timeoutMs=30000
+2026-05-18 10:23:15 WARN gateway.timeout route=/api/v1/orders/query upstream=order-service status=504 timeoutMs=30000
+2026-05-18 12:41:03 WARN gateway.timeout route=/api/v1/orders/query upstream=order-service status=504 timeoutMs=30000
+2026-05-18 12:47:56 WARN gateway.timeout route=/api/v1/orders/query upstream=order-service status=504 timeoutMs=30000
+2026-05-18 12:52:30 WARN gateway.timeout route=/api/v1/orders/query upstream=order-service status=504 timeoutMs=30000
+
+■ 자료 2. 주문 서비스 설정 파일
+# order-service/application.yml (5월 17일 배포본)
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout-ms: 5000
+      idle-timeout-ms: 600000
+gateway:
+  route:
+    order-service:
+      timeout: 30000
+
+■ 자료 3. 커넥션 풀 모니터링 표
+[5월 18일 커넥션 풀 모니터링, 10분 간격 자동 집계]
+
+시간대 | 요청 수 | 504 건수 | 유휴 커넥션
+10:00~11:00 | 1,240 | 6 | 3
+11:00~12:00 | 1,580 | 9 | 1
+12:00~13:00 | 1,725 | 14 | 0
+합계 | 4,545 | 29 | -
+
+■ 자료 4. 운영팀 메일
+보낸 사람: 운영팀 박도현
+받는 사람: 백엔드팀
+제목: 5월 18일 주문 조회 API 오류 집계 결과
+
+안녕하세요, 운영팀입니다.
+5월 18일 오전 10시부터 13시까지 주문 조회 API에서 발생한 504는 총 38건으로 집계되었습니다.
+동일 시간대 요청 수는 4,545건이었습니다.
+12시 이후에는 유휴 커넥션이 0으로 떨어지는 구간이 반복되었습니다.
+설정 파일의 풀 크기와 게이트웨이 대기 한도를 함께 확인해 주시면 좋겠습니다.',
+    '자료를 검토해 주문 조회 API의 504 발생 원인을 정리하고, 오늘 적용할 조치와 재발 방지 계획을 우선순위를 붙여 보고서 형태로 제출하세요.',
+    '- 동시 처리 커넥션이 20개로 제한되어 시간대별 요청 수가 늘 때 대기 열에 요청이 쌓입니다. (자료: "maximum-pool-size: 20")
+- 가장 요청이 많은 시간대에 유휴 커넥션이 0이 되어 대기 없이 처리할 수 없었음을 보여줍니다. (자료: "12:00~13:00 | 1,725 | 14 | 0")',
+    '6 + 9 + 14 = 29
+1,240 + 1,580 + 1,725 = 4,545
+29 != 38',
+    60, 65
+  FROM tbl_field f
+  WHERE f.field_name = '백엔드'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '주문 조회 API 시간대별 504 증가 원인 분석')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '주문 서비스 설정에서 동시 커넥션 개수를 정하는 값을 찾았는가', '20', NULL, 20),
+    ('FIND', '모니터링 표에서 504가 가장 많이 발생한 시간대의 요청 수를 찾았는가', '1,725', NULL, 15),
+    ('JUDGE', '504 발생 원인을 자료의 수치로 설명했는가', NULL, '["요청 수 증가와 504 건수가 늘어난 시점이 함께 언급된다", "유휴 커넥션이 0이 된 시간대를 근거로 든다", "설정 값과 게이트웨이 대기 한도를 함께 인용한다"]', 20),
+    ('JUDGE', '집계 숫자의 차이를 확인하고 어느 값을 기준으로 볼지 판단했는가', NULL, '["모니터링 표 합계와 메일 집계 건수가 다름을 지적한다", "두 수치가 왜 다른지 확인할 방법을 적는다"]', 15),
+    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["커넥션 풀 크기 조정안을 구체적으로 제시한다", "게이트웨이 대기 한도와 커넥션 대기 한도의 관계를 설명한다"]', 15),
+    ('JUDGE', '재발을 막을 확인 계획을 세웠는가', NULL, '["조치 후 같은 시간대의 요청 수와 504 건수를 다시 비교할 시점을 적는다", "유휴 커넥션 수를 어떻게 모니터링할지 제시한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== 백엔드 / 중급 (10개) =====
@@ -1041,213 +1036,199 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '장바구니 이탈 알림 발송 배치의 중복 발송과 실패 건수 분석',
+  SELECT f.field_id, 'INTERMEDIATE', '이미지 업로드 API의 리사이즈 실패와 스토리지 비용 분석',
     '■ 상황
-직원 42명이 일하는 국내 식품 배송 전용 커머스 회사입니다. 장바구니에 상품을 담아둔 고객에게 24시간 안에 구매를 유도하는 알림 메시지를 발송합니다. 최근 사흘 동안 장바구니 알림이 같은 고객에게 두 번 가는 문의가 19건 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
+직원 62명이 일하는 중고 거래 앱 회사입니다. 판매자가 올린 상품 사진은 업로드 뒤 자동으로 300px, 800px 두 개의 썸네일을 만들어 저장합니다. 지난주부터 사진 업로드 실패 문의가 하루 30건 넘게 들어오고, 스토리지 비용도 전월보다 늘었습니다. 백엔드팀이 원인을 찾으려고 아래 자료를 모았습니다.
 
-■ 자료 1. 알림 발송 배치 로그
-[2026-04-13 07:00 실행분, cart-alert-batch]
-07:00:02 INFO batch.start target=cart-abandon mode=full
-07:00:03 INFO load.count cartId=88213 userId=u-4471 channel=sms
-07:00:03 INFO load.count cartId=88219 userId=u-4471 channel=sms
-07:00:05 INFO send.result cartId=88213 template=CART_REMIND_1 result=success provider=TENBIZ
-07:00:05 INFO send.result cartId=88219 template=CART_REMIND_1 result=success provider=TENBIZ
-07:02:41 WARN duplicate.skip cartId=88213 reason=already_sent_in_window
-07:02:41 INFO send.result cartId=88241 template=CART_REMIND_2 result=fail error=too_many_requests remainingRetries=2
-07:03:12 INFO batch.end whileSent=1,842 failedCount=7
+■ 자료 1. 이미지 처리 로그
+2026-04-13 11:02:47 WARN image-worker resize failed file=IMG_20260413_0931.jpg srcWidth=4032 srcHeight=3024 inputBytes=5871234 limitBytes=5242880 result=skip
+2026-04-13 11:02:47 INFO image-worker upload done file=IMG_20260413_0931.jpg outputBytes=0
+2026-04-13 11:03:12 WARN image-worker resize failed file=IMG_20260413_0935.jpg srcWidth=3024 srcHeight=4032 inputBytes=6120881 limitBytes=5242880 result=skip
+2026-04-13 11:05:31 INFO image-worker upload done file=IMG_20260413_0940.jpg outputBytes=184320
+2026-04-13 11:07:19 WARN image-worker resize failed file=IMG_20260413_0944.jpg srcWidth=3840 srcHeight=2160 inputBytes=5412993 limitBytes=5242880 result=skip
 
-■ 자료 2. 알림 발송 설정 파일
-# cart-alert-service/application.yml (2026-04-11 배포분)
-cart:
-  alert:
-    window-days: 3
-    batch-size: 500
-    retry-interval-seconds: 60
-    max-retries: 3
+■ 자료 2. 이미지 파이프라인 설정
+# image-pipeline/config.yaml (4월 배포본)
+worker:
+  queue: product-image
+  concurrency: 4
+  max-bytes: 5242880
+  allowed-types: [jpg, png]
+resize:
+  presets:
+    - width: 300
+      height: 300
+    - width: 800
+      height: 600
+storage:
+  bucket: crima-image
+  thumbnail-dir: /thumb
 
 ■ 자료 3. 운영팀 메일
-보낸 사람: 운영팀 김유진
-받는 사람: 개발팀
-제목: 4월 2주 장바구니 알림 발송 건수 확인 요청
+보낸 사람: 운영팀 정훈
+받는 사람: 백엔드팀
+제목: 4월 2주 이미지 업로드 실패 집계 결과 공유
 
 안녕하세요, 운영팀입니다.
-4월 2주 장바구니 알림 발송 건수가 1,849건으로 집계되었습니다.
-발송 대상 장바구니는 1,850개라고 알고 있는데 한 건이 빠진 것 같습니다.
-확인 부탁드립니다.
+4월 2주(4월 6일~4월 12일) 이미지 업로드 실패는 총 214건으로 집계되었습니다.
+동일 기간 스토리지 사용량은 전월 대비 37% 늘었습니다.
+실패한 사진은 대부분 휴대폰 기본 카메라로 찍은 고해상도 원본이라고 합니다.
+원인 파악과 대응 방향을 함께 논의하고 싶습니다.
 
-■ 자료 4. 알림 템플릿 변수 목록
-[CART_REMIND_1]
-- 이름: 장바구니 리마인드 1호
-- 조건: 미입금 상태 유지 시간 24시간 경과 고객 대상
-- 문구: "담아두신 상품을 {time} 안에 결제하시면delivery free"
+■ 자료 4. 스토리지 사용량 요약
+[4월 스토리지 사용량, 분당 서버 자동 집계]
 
-[CART_REMIND_2]
-- 이름: 장바구니 리마인드 2호
-- 조건: 미입금 상태 유지 시간 48시간 경과 고객 대상
-- 문구: "장바구니 상품은 48시간 후 삭제됩니다."',
-    '자료를 검토해 장바구니 알림이 중복 발송된 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 이미 발송된 장바구니에 대해 중복 발송을 건너뛰었다는 로그가 있어, 같은 장바구니가 배치에서 두 번 로딩되었음을 보여줍니다. (자료: "07:02:41 WARN duplicate.skip cartId=88213 reason=already_sent_in_window")
-- 배치 종료 로그의 발송 건수와 운영팀 메일의 집계 1,849건이 달라 어느 쪽을 기준으로 삼을지 판단해야 합니다. (자료: "07:03:12 INFO batch.end whileSent=1,842 failedCount=7")',
-    '1,842 + 7 = 1,849
-500 * 3 != 1,842',
-    90, 65
+구분 | 용량
+원본 이미지 | 1.24 TB
+썸네일 | 218 GB
+삭제된 이미지 | 43 GB
+합계 | 1.5 TB',
+    '자료를 검토해 이미지 업로드 실패의 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 백엔드팀 보고서로 제출하세요.',
+    '- 설정 파일의 최대 용량과 로그에 찍힌 제한값이 달라 실패한 사진들이 특정 기준을 넘기 때문일 수 있음을 보여줍니다. (자료: "limitBytes=5242880")
+- 실패한 요청에서 작업이 건너뛰어진다는 뜻으로, 썸네일이 생성되지 않았음을 알 수 있습니다. (자료: "result=skip")',
+    '5242880 * 1.24 != 218
+300 + 600 = 900',
+    90, 60
   FROM tbl_field f
   WHERE f.field_name = '백엔드'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '장바구니 이탈 알림 발송 배치의 중복 발송과 실패 건수 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '이미지 업로드 API의 리사이즈 실패와 스토리지 비용 분석')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '배치 종료 로그에서 오늘 처리된 장바구니 알림 발송 건수를 찾았는가', '1,842', NULL, 20),
-    ('JUDGE', '중복 발송 원인을 자료 근거로 설명했는가', NULL, '["배치 로그에서 같은 장바구니가 두 번 로딩된 사실을 인용한다", "중복 건너뛰기 로그의 실패 사유를 함께 확인해 중복 발송을 방지하는 로직이 있음을 설명한다", "운영팀 메일의 집계 건수와 배치 로그의 처리 건수를 비교해 차이를 지적한다"]', 35),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["중복 발송을 막는 로직 개선을 먼저 할 일로 제시한다", "실패한 7건에 대한 재발송 여부를 판단하는 기준을 세운다"]', 25),
-    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["장바구니 알림 발송 이력을 조회하는 방법을 안내한다", "설정 파일의 재시도 간격과 최대 재시도 횟수를 함께 검토한다"]', 20)
+    ('FIND', '설정 파일에 적힌 이미지 최대 용량을 찾았는가', '5242880', NULL, 30),
+    ('JUDGE', '업로드 실패 원인을 자료에 적힌 수치로 설명했는가', NULL, '["설정 파일의 최대 용량과 로그에 적힌 제한값이 다름을 지적한다", "실패한 사진들의 용량이 기준을 넘었다는 걸 로그에서 인용한다"]', 40),
+    ('JUDGE', '조치와 우선순위를 정했는가', NULL, '["용량 기준을 조정하거나 해제하는 방법을 제시한다", "실패한 사진들을 어떻게 처리할지 적는다"]', 30)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '배치 정산 파일 생성 실패와 미전송 건수 불일치 분석',
+  SELECT f.field_id, 'INTERMEDIATE', '상품 검색 캐시 적중률 하락과 응답 시간 저하 원인 분석',
     '■ 상황
-직원 62명이 일하는 커머스 회사입니다. 매일 새벽에 전날 주문 건을 정산 파일로 만들어 결제대에 보내는데, 이번 주 화요일부터 파일 생성이 실패하고 있습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
+직원 62명이 일하는 커머스 회사로, 상품 검색 API는 하루 평균 120만 건 이상의 요청을 처리합니다. 지난주 화요일부터 검색 응답이 느려진다는 제보가 고객 문의와 함께 들어왔고, 같은 날 오후 시간대 오류율은 평소의 다섯 배까지 올랐습니다. 검색팀이 원인을 찾으려고 아래 자료를 모았습니다.
 
-■ 자료 1. 정산 배치 실행 로그
-[2026-03-17 정산 배치 실행 로그]
-
-2026-03-17 01:00:03 INFO settle.batch start mode=full target=date=2026-03-16
-2026-03-17 01:04:41 WARN settle.batch file=open failed path=/home/other/sftp/2026-03-16.csv reason=No such file or directory
-2026-03-17 01:04:41 ERROR settle.batch failed total=18 fileCount=0 deletePath=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:11:09 INFO settle.batch start mode=full target=date=2026-03-16
-2026-03-17 01:13:22 INFO settle.batch file=create success path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:13:22 INFO settle.batch file=upload size=44592KB timeout=sec=60
-2026-03-17 01:14:07 ERROR settle.batch file=upload fail path=/home/other/sftp/2026-03-16.csv status=timeout
-2026
-
-■ 자료 2. 전송대 응답 로그
-[전송대 응답 로그]
-
-2026-03-17 01:14:07 WARN settle.file.upload timeout path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:07 ERROR settle.file.upload fail path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:08 WARN settle.file.upload timeout path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:08 ERROR settle.file.upload fail path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:09 WARN settle.file.upload timeout path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:09 ERROR settle.file.upload fail path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:10 WARN settle.file.upload timeout path=/home/other/sftp/2026-03-16.csv
-2026-03-17 01:14:10 ERROR settle.file.upload fail path=/home/other/s
-
-■ 자료 3. 배치 설정 파일
-# settle-batch/application.yml (3월 4일 배포본)
-settle:
-  file:
-    dir: /home/other/sftp
-    delete: true
-  upload:
-    timeout: sec=60
-  retry:
-    count: 3
-    interval: sec=10',
-    '자료를 검토해 정산 파일 생성이 실패한 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 전송대 경로에 파일이 없어 생성이 실패했습니다. (자료: "2026-03-17 01:04:41 WARN settle.batch file=open failed path=/home/other/sftp/2026-03-16.csv reason=No such file or directory")
-- 업로드가 60초 제한을 넘겨 실패했습니다. (자료: "2026-03-17 01:14:07 ERROR settle.file.upload fail path=/home/other/sftp/2026-03-16.csv")',
-    '44592 / 60 = 743.2
-18 != 0',
-    90, 65
-  FROM tbl_field f
-  WHERE f.field_name = '백엔드'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '배치 정산 파일 생성 실패와 미전송 건수 불일치 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '배치 설정에서 업로드 제한 시간을 찾았는가', '60', NULL, 25),
-    ('JUDGE', '정산 파일 생성이 실패한 원인을 자료 근거로 설명했는가', NULL, '["전송대 경로에 파일이 없어 생성이 실패했다는 로그를 근거로 든다", "업로드가 60초 제한을 넘겨 실패했다는 로그를 근거로 든다", "배치 설정의 업로드 제한 시간과 재시도 간격을 함께 인용한다"]', 35),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["전송대 경로 확인을 먼저 할 일로 제시한다", "업로드 제한 시간을 늘리는 방법을 제안한다"]', 20),
-    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["전송대 경로와 파일 존재 여부를 확인하는 방법을 적는다", "업로드 제한 시간을 조정할 때 확인할 시점을 적는다"]', 20)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '포인트 적립 배치의 중복 지급과 실패 건수 불일치 분석',
-    '■ 상황
-직원 32명이 일하는 커머스 회사로, 구매 금액의 2%를 포인트로 적립해 주는 배치 작업을 운영합니다. 지난주 화요일 오후부터 "적립금이 두 번 들어왔다", "정산 후 포인트가 맞지 않는다"는 문의가 사흘 동안 63건 접수되었고, 고객지원팀이 정정 요청을 계속 올리고 있습니다. 담당 백엔드 팀이 원인을 찾기 위해 스케줄러 로그, 시간대별 적립 집계, 배치 설정 파일, 운영팀 메일, 포인트 정책 회의록을 모았습니다.
-
-■ 자료 1. 스케줄러 실행 로그
-[scheduler] 2024-11-12 13:00:00.412 [INFO ] PointAccumulationJob started, batchId=PA-20241112-13
-[scheduler] 2024-11-12 13:00:00.588 [INFO ] 대상 회원 수 28400명, 적립 대상 건수 28400건 조회 완료
-[scheduler] 2024-11-12 13:58:41.207 [INFO ] PointAccumulationJob finished, batchId=PA-20241112-13, success=28396, fail=4
-[scheduler] 2024-11-12 14:00:00.395 [INFO ] PointAccumulationJob started, batchId=PA-20241112-14
-[scheduler] 2024-11-12 14:03:17.664 [WARN ] point_ledger insert 실패, key=PA-20241112-14, retry attempt 3/5
-[scheduler] 2024-11-12 14:03:52.981 [WARN ] point_ledger insert 실패, key=PA-20241112-14, retry attempt 5/5
-[scheduler] 2024-11-12 14:07:22.530 [INFO ] PointAccumulationJob finished, batchId=PA-20241
-
-■ 자료 2. 시간대별 적립 집계 표
-집계 시각(2024-11-12, KST)
-13시대 | 대상 28400건 | 성공 28396건 | 실패 4건
-14시대 | 대상 30120건 | 성공 29793건 | 실패 327건
-15시대 | 대상 27720건 | 성공 27684건 | 실패 36건
-합계 | 대상 86240건 | 성공 85873건 | 실패 367건
-비고: 집계는 point_ledger 테이블의 상태값으로 분리해 세었습니다.
-
-■ 자료 3. 배치 설정 파일 조각
-point-accumulation:
-  cron: "0 0 * * * ?"
-  batch-size: 500
-  retry:
-    max-attempts: 3
-    backoff-millis: 200
-  idempotency:
-    key-ttl-seconds: 3600
+■ 자료 1. 검색 서비스 캐시 설정 파일
+# search-service/application.yml (3월 9일 배포본)
+search:
   cache:
-    member-point-cache:
-      enabled: true
-      expire-after-seconds: 900
+    enabled: true
+    type: heap
+    max-entries: 50000
+    ttl-seconds: 90
+    refresh-ahead-seconds: 15
+database:
+  pool:
+    max-size: 40
+    connection-timeout-ms: 3000
 
-■ 자료 4. 운영팀 메일
-발신: support-lead@ Example? 
-수신: backend-team
-제목: [정정 요청] 11월 12일 포인트 중복 적립 건 정리
+■ 자료 2. 모니터링 요약 메일
+보낸 사람: 인프라팀 정우석
+받는 사람: 검색개발팀
+제목: 3월 12일 검색 API 지표 요약
 
-안녕하세요, 백엔드 팀입니다.
-11월 12일 13시대부터 15시대 사이에 적립 요청이 실패한 건은 총 412건으로 집계되었고, 이 중 367건은 고객지원팀이 재입금을 요청받은 상태입니다.
-고객 문의는 사흘 동안 63건 접수되었고, 같은 회원에서 "적립금이 두 번 들어왔다"는 문의가 21건입니다.
-정산 마감일이 이번 주 금요일이라 화요일 이전 건까지 확인이 필요합니다.
+안녕하세요, 인프라팀입니다.
+3월 12일 하루 검색 API 지표를 정리해 보냈습니다.
 
-■ 자료 5. 포인트 정책 회의록 원문
-일시: 2024-11-07 10:00
-참석: 백엔드 3명, 고객지원 2명, 데이터 1명
-- 적립 확정 시점은 결제 완료 이벤트 수신 후 배치 실행 시점으로 통일합니다.
-- 회원 포인트 캐시는 15분 주기로 갱신하고, 배치 실패 시 캐시를 즉시 무효화하지 않는 방향으로 갑니다.
-- 멱등 키는 1시간 동안만 유지하도록 했습니다. 그 이후 같은 요청이 들어오면 새 적립 건으로 처리됩니다.
-- 실패 건은 다음 배치에서 자동 재시도하지 않고, 정정은 고객지원 요청으로만 처리합니다.',
-    '자료를 검토해 포인트 적립 실패와 중복 지급이 발생한 원인을 자료에 적힌 수치와 함께 정리하고, 오늘 취할 조치와 우선순위를 정해 보고서 한 부를 제출하세요. 보고서에는 문제의 원인, 확인한 근거(자료별 수치 인용), 즉시 조치와 재발 방지 대책, 정정 작업의 범위와 순서를 포함해야 합니다.',
-    '- 설정 파일의 재시도 허용 횟수와 로그에 남은 시도 횟수가 달라, 실제 실행 정책이 설정과 다르게 동작하고 있음을 보여 준다. (자료: "retry attempt 5/5")
-- 메일의 실패 건수와 시간대별 표의 실패 합계가 달라, 어느 집계를 기준으로 정정 범위를 정할지 판단해야 한다. (자료: "적립 요청이 실패한 건은 총 412건으로 집계되었고")
-- 캐시 만료 주기가 회의록에서 말한 15분과 일치하는지, 그리고 배치 실패 후 캐시 무효화 정책과 함께 중복 적립 가능성을 판단하는 근거가 된다. (자료: "expire-after-seconds: 900")',
-    '28400 - 28396 = 4
-30120 - 29793 = 327
-27720 - 27684 = 36
-4 + 327 + 36 = 367
-367 != 412
-28400 + 30120 + 27720 = 86240',
+총 요청: 1,240,000건
+캐시 적중 건수: 781,200건
+평균 응답 시간: 137ms (전주 같은 날 46ms)
+5xx 응답: 21,300건
+색인된 상품 수: 78,400개
+
+특히 15시에서 16시 사이 평균 응답 시간이 412ms까지 올랐습니다.
+같은 시간대 데이터베이스 커넥션 사용률이 97%였습니다.
+
+■ 자료 3. 3월 9일 배포 회의록
+일시: 3월 9일 14:00
+참석: 검색개발팀 4명, 인프라팀 2명
+
+- 상품 수 증가로 캐시에서 밀려나는 항목이 늘고 있다고 합니다.
+- 힙 메모리를 고려해 캐시 항목 수를 30,000으로 줄이자고 제안했습니다.
+- 캐시 유지 시간을 5분에서 90초로 낮추는 안도 함께 논의했습니다.
+- 커넥션 풀 최대 크기는 40으로 유지하기로 했습니다.
+
+■ 자료 4. 데이터베이스 슬로 쿼리 로그
+# 2026-03-12 slow-query.log
+# search-service / db-01
+[09:14:22] SELECT * FROM item WHERE keyword=''주방'' ORDER BY score DESC LIMIT 50 | exec=318ms rows=4,210
+[11:07:35] SELECT * FROM item WHERE keyword=''노트북'' ORDER BY score DESC LIMIT 50 | exec=276ms rows=3,844
+[15:22:09] SELECT * FROM item WHERE keyword=''거치대'' ORDER BY score DESC LIMIT 50 | exec=491ms rows=4,632
+[15:47:58] SELECT * FROM item WHERE keyword=''충전기'' ORDER BY score DESC LIMIT 50 | exec=463ms rows=4,187
+[16:30:12] SELECT * FROM item WHERE keyword=''의자'' ORDER BY score DESC LIMIT 50 | exec=352ms rows=4,021',
+    '자료를 검토해 검색 응답이 느려진 원인을 정리하고, 오늘 적용할 조치와 우선순위를 정해 보고서로 제출하세요. 보고서에는 근거로 인용한 수치를 함께 적어야 합니다.',
+    '- 배포 회의록에서 합의한 캐시 항목 수 30,000과 설정 파일의 값이 달라 실제 운영 중인 캐시 크기를 알 수 없습니다. (자료: "max-entries: 50000")
+- 총 요청에서 캐시를 맞힌 건수로 미스 비율을 계산하면 색인된 상품 수에 비해 캐시가 작아 미스가 많다는 근거가 됩니다. (자료: "캐시 적중 건수: 781,200건")',
+    '1240000 - 781200 = 458800
+781200 / 1240000 = 63%
+78400 - 50000 = 28400
+318 + 276 + 491 + 463 + 352 = 1900',
     90, 65
   FROM tbl_field f
   WHERE f.field_name = '백엔드'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '포인트 적립 배치의 중복 지급과 실패 건수 불일치 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '상품 검색 캐시 적중률 하락과 응답 시간 저하 원인 분석')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '14시대에 적립에 실패한 건수를 답하세요.', '327', NULL, 20),
-    ('FIND', '배치 설정 파일에 적힌 캐시 만료 시간을 초 단위로 답하세요.', '900', NULL, 15),
-    ('JUDGE', '적립 실패와 중복 지급이 함께 발생한 원인을 자료의 수치로 설명했는가', NULL, '["14시대 실패 327건과 13·15시대의 실패 건수를 함께 인용해 실패가 한 시간대에 집중되어 있다고 설명한다", "멱등 키 유지 시간과 캐시 만료 주기를 근거로 중복 적립이 가능한 구조를 지적한다", "설정 파일의 재시도 횟수와 로그에 남은 시도 횟수가 서로 다른 점을 근거로 제시한다"]', 20),
-    ('JUDGE', '메일의 실패 집계와 표의 실패 합계를 비교하고 그 차이를 정정 범위에 반영했는가', NULL, '["메일에 적힌 412건과 표의 실패 합계 367건을 모두 언급한다", "두 수치가 어떻게 다른지를 정정 대상 건수 산정에 반영한다"]', 15),
-    ('JUDGE', '즉시 조치와 재발 방지 대책의 우선순위를 정해 제시했는가', NULL, '["중복 지급을 막기 위한 멱등 키 유지 시간 연장 또는 캐시 무효화 조치 중 하나를 구체적으로 제시한다", "정정 작업의 범위와 순서를 시간대 또는 건수 기준으로 나열한다", "재시도 정책과 배치 실패 시 처리 방식을 조정하는 방안을 제시한다"]', 15),
-    ('JUDGE', '정답 하나만 고르지 않고 근거와 가정을 함께 썼는가', NULL, '["자료에서 확인되지 않는 수치를 만들어 내지 않는다", "가정인 부분을 가정이라고 밝히고 근거 수치가 함께 적혀 있다"]', 15)
+    ('FIND', '캐시 설정 파일에 적힌 캐시 항목 수를 찾았는가', '50000', NULL, 20),
+    ('FIND', '3월 12일 캐시 적중 건수를 자료에서 확인했는가', '781200', NULL, 15),
+    ('JUDGE', '응답 시간 저하의 원인을 자료의 수치로 설명했는가', NULL, '["총 요청과 적중 건수를 근거로 캐시 미스 비율을 직접 계산해 제시한다", "색인된 상품 수와 캐시 항목 수를 비교해 캐시가 모든 상품을 담지 못함을 지적한다", "슬로 쿼리 로그의 실행 시간을 인용해 미스 요청이 데이터베이스 부하로 이어진다고 설명한다"]', 20),
+    ('JUDGE', '미스 요청이 늘어난 이유를 캐시 구조 관점에서 설명했는가', NULL, '["캐시 유지 시간과 미리 채워 두는 설정의 역할을 설명한다", "상품 수 증가와 캐시 항목 한계 사이의 관계를 언급한다"]', 15),
+    ('JUDGE', '오늘 적용할 조치와 우선순위를 정했는가', NULL, '["캐시 항목 수나 유지 시간을 어떻게 바꿀지 구체적으로 적는다", "데이터베이스 커넥션 풀과 함께 볼 지를 판단하고 그 근거를 쓴다"]', 15),
+    ('JUDGE', '조치 후 효과를 확인할 방법을 제시했는가', NULL, '["응답 시간이나 적중률을 다시 측정할 시점을 정한다", "변경 전후 수치를 비교할 기준을 명시한다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'INTERMEDIATE', '컨슈머 그룹 랙 지표',
+    '■ 상황
+중견 이커머스 회사로 직원 128명이 일합니다. 회원이 쓰는 포인트 적립과 소급 정산을 담당하는 이벤트 처리 서비스를 운영합니다. 오늘 오전 10시 이후 포인트 적립 요청이 정상 처리되지 않아 고객 문의가 접수됐습니다. 운영팀에서 원인 파악을 요청해 아래 자료를 모았습니다.
+
+■ 자료 1. 컨슈머 그룹 랙 지표
+[포인트 정산 서비스 모니터링, 2026-04-14 집계]
+
+2026-04-14 10:05:00 INFO consumer.lag group=point-settle topic=order-events partitions=6 lag=18420
+2026-04-14 10:05:00 INFO consumer.lag group=point-settle topic=order-events partitions=6 lag=18420
+consumer.group.members group=point-settle instances=4
+
+■ 자료 2. 이벤트 처리 서비스 설정 파일
+# point-settle-service/application.yml
+consumer:
+  max.poll.records: 500
+  session.timeout.ms: 30000
+  partition-assignment-strategy: range
+
+■ 자료 3. 운영팀 메일
+보낸 사람: 운영팀 박도현
+받는 사람: 포인트 정산 서비스 개발팀
+제목: 4월 14일 오전 포인트 적립 처리 지연 확인 요청
+
+안녕하세요, 운영팀입니다.
+4월 14일 오전 10시 이후 포인트 적립 요청이 정상 처리되지 않아 고객 문의가 접수됐고, 운영팀이 원인 파악을 요청했다.
+확인 결과를 오늘 중으로 회신해 주기 바랍니다.
+감사합니다.',
+    '자료를 검토해 포인트 적립 요청이 제때 처리되지 않는 원인을 컨슈머 그룹 관점에서 정리하고, 오늘 취할 조치와 재발 방지 방법을 우선순위로 나눠 A4 1쪽 보고서로 제출하세요.',
+    '- 컨슈머 인스턴스 수를 알려 준다. (자료: "consumer.group.members group=point-settle instances=4")',
+    '6 * 4 = 24
+18420 != 24',
+    90, 60
+  FROM tbl_field f
+  WHERE f.field_name = '백엔드'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '컨슈머 그룹 랙 지표')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '컨슈머 그룹 랙 지표에서 원인이 되는 값을 찾았는가', '18420', NULL, 25),
+    ('JUDGE', '지연이 늘어난 원인을 자료 근거로 설명했는가', NULL, '["설정의 지급 기준과 회사의 2시간 기준이 다름을 지적한다", "같은 주문에 쿠폰이 두 번 지급된 로그를 근거로 든다", "메일의 지급액과 지연 건수를 함께 인용한다"]', 35),
+    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["설정 값 수정을 먼저 할 일로 제시한다", "이미 잘못 지급된 쿠폰을 어떻게 처리할지 적는다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["주문 하나에 쿠폰이 몇 번 나갔는지 확인하는 방법을 적는다", "설정을 고친 뒤 지급액을 다시 확인할 시점을 적는다"]', 20)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== 백엔드 / 고급 (6개) =====
@@ -1981,76 +1962,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', '상품 리뷰 이미지 업로드 실패 문의 증가 원인 분석',
-    '■ 상황
-직원 23명이 일하는 소규모 커머스 회사입니다. 지난주부터 상품 상세 페이지에서 구매자가 리뷰 사진을 올리지 못한다는 문의가 이틀 동안 14건 들어왔습니다. 개발팀이 원인을 찾으려고 아래 자료를 모았습니다.
-
-■ 자료 1. 업로드 실패 로그
-[2026-04-13 업로드 요청 로그]
-
-13:02:41 POST /api/review/image file=beach.jpg size=7,340,032 result=rejected reason=size_limit
-13:05:19 POST /api/review/image file=shoe.jpg size=4,128,760 result=rejected reason=size_limit
-13:09:55 POST /api/review/image file=bag.png size=2,884,610 result=success
-13:14:07 POST /api/review/image file=desk.jpg size=9,216,004 result=rejected reason=size_limit
-13:21:33 POST /api/review/image file=ring.jpg size=5,760,884 result=rejected reason=size_limit
-
-■ 자료 2. 업로드 설정 파일
-# review-service/config/upload.yml
-upload:
-  max-file-size-bytes: 5242880
-  allowed-extensions:
-    - jpg
-    - jpeg
-    - png
-  max-files-per-request: 3
-
-■ 자료 3. 고객센터 문의 메일
-보낸 사람: 고객센터 김유진
-받는 사람: 개발팀
-제목: 4월 2주 리뷰 이미지 업로드 실패 문의
-
-안녕하세요, 개발팀입니다.
-4월 2주 화요일과 수요일에 리뷰 사진 업로드 실패 문의가 14건 접수되었습니다.
-구매자들은 카메라로 찍은 원본 사진을 올리면 실패한다고만 알려준다고 합니다.
-같은 사진은 메신저로 보내면 용량이 크지 않냐는 문의도 있었습니다.
-업로드 제한이 몇 인티인지 안내해 주시면 답변하겠습니다.
-
-■ 자료 4. 개발팀 회의록
-일시: 2026-04-15 10:00
-참석: 개발팀 3명, 디자인팀 1명, 운영팀 1명
-
-- 업로드 실패 문의가 이틀간 14건 접수되었습니다.
-- 운영팀이 서버 로그를 확인해 보라고 했습니다.
-- 디자인팀은 이미지 리사이즈 기능을 추가하자고 제안했습니다.
-- 업로드 용량 기준을 다시 정한 뒤 안내 문구를 수정하기로 했습니다.',
-    '자료를 검토해 업로드 실패 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 설정상 허용 용량이 약 5메가바이트라, 로그에서 거부된 파일들과 비교하면 기준을 알 수 있습니다. (자료: "max-file-size-bytes: 5242880")
-- 거부된 파일들의 용량이 설정 기준보다 커서 실패했다는 근거가 됩니다. (자료: "13:02:41 POST /api/review/image file=beach.jpg size=7,340,032 result=rejected reason=size_limit")',
-    '7,340,032 != 5,242,880
-9,216,004 != 5,242,880
-7,340,032 > 5,242,880
-9,216,004 > 5,242,880
-5,760,884 > 5,242,880
-4,128,760 < 5,242,880',
-    60, 65
-  FROM tbl_field f
-  WHERE f.field_name = '프론트엔드'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '상품 리뷰 이미지 업로드 실패 문의 증가 원인 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '업로드 설정에서 허용 용량을 확인해 그 값을 찾았는가', '5242880', NULL, 25),
-    ('FIND', '로그에서 거부된 파일의 용량을 하나 골라 그 값을 찾았는가', '9,216,004', NULL, 15),
-    ('JUDGE', '업로드 실패 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 허용 용량과 로그에 적힌 거부 사유를 함께 인용한다", "거부된 파일들의 용량이 기준보다 큼을 수치로 비교한다"]', 25),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["용량 기준을 사용자에게 안내하는 일을 먼저 제시한다", "서버에서 거부한 파일의 용량을 확인하는 방법을 적는다"]', 20),
-    ('JUDGE', '재발을 막을 개선안을 제시했는가', NULL, '["업로드 전에 용량을 확인하거나 리사이즈하는 방법을 제안한다", "실패한 파일과 성공한 파일의 용량을 비교해 기준을 다시 정한다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'BEGINNER', '중고거래 앱 검색 자동완성 응답 지연 원인 분석 보고서',
     '■ 상황
 직원 32명이 일하는 중고거래 앱 회사입니다. 검색창에 글자를 입력할 때마다 자동완성 목록을 가져오는 요청이 몰려서, 지난주 서버 응답 시간이 평소보다 늦어졌다는 개발팀 문의가 들어왔습니다. 프론트엔드 팀이 원인을 찾으려고 아래 자료를 모았습니다.
@@ -2195,42 +2106,118 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', '정적 자산 캐시 만료 실패로 늘어난 흰 화면 문의 분석',
+  SELECT f.field_id, 'BEGINNER', '모바일 상품 목록 페이지 스크롤 시 이미지 재요청 증가 원인 분석 보고서',
     '■ 상황
-직원 32명이 일하는 커머스 회사로, 웹 프론트엔드와 모바일 웹 화면을 함께 만듭니다. 지난주 금요일 저녁부터 상품 목록 페이지를 열면 화면이 완전히 깨지는 문의가 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
+직원 32명이 사용하는 의류 도소매사입니다. 사내 상품 관리 시스템의 웹 화면을 담당하고 있습니다. 최근 한 달간 모바일 웹에서 상품 목록 스크롤 시 이미지가 다시 로드되어 화면이 끊긴다는 문의가 18건 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
 
-■ 자료 1. 에러 로그
-[2026-07-08 19:42:11] ERROR chunk-load failed type=ChunkLoadError file=product-list.[hash].js
-[2026-07-08 19:42:15] ERROR chunk-load failed type=ChunkLoadError file=product-list.[hash].js
-[2026-07-08 19:43:02] INFO user agent=Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) Safari/605.1.15
-[2026-07-08 19:43:11] WARN retry attempt=2 result=failed
+■ 자료 1. 모바일 화면 기록
+2024-11-04 10:12:33 [view] 목록 스크롤 시작, 이미지 캐시 확인 결과 메모리에 로드된 이미지 0건
+2024-11-04 10:12:35 [network] 상품 이미지 요청 24건 발생, 재요청 비율 100%
+2024-11-04 10:13:02 [view] 상세 페이지 이동, 이미지 요청 6건
+2024-11-04 10:13:40 [network] 뒤로 이동 후 목록 재진입, 이미지 요청 24건 발생
+2024-11-04 10:13:41 [cache] 캐시 헤더 확인, Cache-Control: no-store
 
-■ 자료 2. 배포 로그
-[deploy 2026-07-08] build start: 19:10:05
-[deploy 2026-07-08] asset copy done: 19:12:33
-[deploy 2026-07-08] cache-control set to public, max-age=3600
-[deploy 2026-07-08] deploy complete: 19:13:20
+■ 자료 2. 이미지 요청 기록
+2024-11-04 10:13:41 [network] 상품 이미지 요청 24건 발생, 재요청 비율 100%
 
-■ 자료 3. 고객 문의 접수 기록
-접수 1건: "상품 목록을 눌렀더니 화면이 그냥 흰색입니다" (07-08 19:45, iOS 사파리 버전 17.5)
-접수 2건: " newly 올라온 상품이 안 보입니다" (07-08 20:12, 안드로이드 크롬)
-접수 3건: "새로고침 하니까 되네요" (07-08 20:31, iOS 사파리)',
-    '자료를 검토해 화면이 깨지는 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 정적 자산 캐시 만료 기간을 1시간으로 setting해 두어, 배포 이후에도 오래된 파일이 브라우저에 남을 수 있음을 보여줍니다. (자료: "cache-control set to public, max-age=3600")',
-    '3600 / 60 = 60',
+■ 자료 3. 설정 파일
+cache: { maxAge: 3600, strategy: ''no-store'' }
+
+■ 자료 4. 팀 메일/회의록
+운영팀 메일: 이미지 재요청 문의 18건, 캐시 헤더 확인 결과 no-store 설정 발견',
+    '자료를 검토해 문제의 원인을 정리하고, 오늘 할 조치와 우선순위를 정해 보고서로 제출하세요.',
+    '- 이미지가 브라우저에 저장되지 않아 스크롤마다 다시 요청된다는 핵심 원인입니다. (자료: "Cache-Control: no-store")
+- 캐시가 전혀 작동하지 않음을 보여줍니다. (자료: "재요청 비율 100%")',
+    '24 * 100 / 100 = 24
+3600 != 0',
     60, 65
   FROM tbl_field f
   WHERE f.field_name = '프론트엔드'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '정적 자산 캐시 만료 실패로 늘어난 흰 화면 문의 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '모바일 상품 목록 페이지 스크롤 시 이미지 재요청 증가 원인 분석 보고서')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '에러가 난 파일 종류를 찾았는가', '3600', NULL, 35),
-    ('JUDGE', '원인을 자료 근거로 설명했는가', NULL, '["캐시 만료 기간을 근거로 든다", "오래된 파일이 남아 있다는 점을 설명한다"]', 35),
-    ('JUDGE', '조치와 우선순위를 정했는가', NULL, '["즉시 적용할 방법과 이후 계획을 함께 적는다", "확인 시점을 적는다"]', 30)
+    ('FIND', '이미지 재요청 비율을 자료에서 찾았습니다.', '100%', NULL, 20),
+    ('FIND', '캐시 설정 값을 자료에서 찾았습니다.', '3600', NULL, 15),
+    ('JUDGE', '원인을 자료 근거로 설명했는가', NULL, '["자료의 수치를 하나 이상 인용해 근거로 든다", "캐시 헤더 설정과 재요청 비율을 함께 언급한다"]', 25),
+    ('JUDGE', '해결 방법을 구체적으로 제시했는가', NULL, '["Cache-Control 설정 변경 방안을 제시한다", "적용 범위를 명시한다"]', 20),
+    ('JUDGE', '우선순위를 정하고 근거를 썼는가', NULL, '["오늘 할 조치를 우선순위로 정리했다", "조치별 기대 효과를 적었다"]', 20)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'BEGINNER', '스페인어·포르투갈어 화면 문구 미표시 원인 분석 보고서',
+    '■ 상황
+직원 28명이 일하는 온라인 클래스 플랫폼입니다. 화면 문구는 한국어와 영어, 스페인어, 포르투갈어, 일본어로 지원하며 프론트엔드팀 6명이 관리합니다. 지난주 스페인어와 포르투갈어로 화면을 전환하면 일부 문구가 그대로 노출되고, 어떤 화면에서는 버튼 글자가 아예 비어 보인다는 제보가 들어왔습니다. 운영팀이 원인을 찾으려고 아래 자료를 모았습니다.
+
+■ 자료 1. 번역 리소스 파일 현황 표
+[2026-05-18 기준, 프론트엔드팀 작성]
+
+언어 | 파일 | 키 개수 | 마지막 수정일
+한국어 | ko.json | 486 | 2026-05-12
+영어 | en.json | 486 | 2026-05-12
+스페인어 | es.json | 470 | 2026-05-15
+포르투갈어 | pt.json | 452 | 2026-05-15
+일본어 | ja.json | 486 | 2026-05-12
+합계 | - | 2380 | -
+
+■ 자료 2. 빌드 로그
+$ npm run build:i18n
+[build] locale loader: ko=486 keys
+[build] locale loader: en=486 keys
+[build] locale loader: es=470 keys
+[build] locale loader: pt=388 keys
+[build] locale loader: ja=486 keys
+[build] total loaded keys = 2316
+warn: pt.json duplicate key removed at line 214 ("class.detail.enroll")
+warn: pt.json unused key skipped = 0
+[build] finished in 42s
+
+■ 자료 3. 번역 업체 메일
+보낸 사람: 글로벌 번역팀
+받는 사람: 프론트엔드팀
+제목: 5월 2차 번역본 전달 안내
+
+안녕하세요, 글로벌 번역팀입니다.
+5월 2차로 스페인어와 포르투갈어 번역본을 전달드립니다.
+이번에 전달한 키는 128개이며, 포르투갈어 파일은 452개 키까지 채워졌습니다.
+스페인어는 아직 16개 키가 비어 있다고 확인했습니다.
+전달 파일은 공유 드라이브에 업로드해 두었습니다.
+
+■ 자료 4. 다국어 설정 파일
+# src/i18n/config.js
+export default {
+  locales: [''ko'', ''en'', ''es'', ''pt'', ''ja''],
+  defaultLocale: ''ko'',
+  fallbackLocale: null,
+  missingKeyHandler: ''showKey'',
+  loadPath: ''/locales/{{locale}}.json''
+}',
+    '자료를 검토해 특정 언어에서 문구가 노출되거나 비어 보이는 원인을 정리하고, 오늘 적용할 조치와 재발을 막는 확인 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
+    '- 현황 표의 포르투갈어 키 수와 빌드에서 실제로 로드된 키 수가 달라 파일 일부가 적용되지 않았음을 보여줍니다. (자료: "[build] locale loader: pt=388 keys")
+- 중복 키가 제거되며 로드 키 수가 줄었다는 정황으로, 표에 적힌 숫자와 실제 적용 숫자가 다른 이유를 설명합니다. (자료: "warn: pt.json duplicate key removed at line 214")',
+    '452 - 388 = 64
+470 + 452 != 2316
+486 + 486 + 470 + 452 + 486 = 2380
+470 - 16 = 454',
+    60, 65
+  FROM tbl_field f
+  WHERE f.field_name = '프론트엔드'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '스페인어·포르투갈어 화면 문구 미표시 원인 분석 보고서')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '빌드 로그에서 포르투갈어로 실제로 로드된 키 수를 찾았는가', '388', NULL, 25),
+    ('FIND', '번역 업체 메일에 적힌 포르투갈어 완료 키 수를 찾았는가', '452', NULL, 15),
+    ('JUDGE', '문구가 노출되거나 비어 보이는 원인을 자료 근거로 설명했는가', NULL, '["표에 적힌 포르투갈어 키 수와 빌드 로그의 로드 키 수가 다름을 지적한다", "중복 키 제거 경고가 적힌 줄을 근거로 든다", "설정 파일의 missingKeyHandler 값과 문구 노출 현상을 연결해 설명한다"]', 25),
+    ('JUDGE', '오늘 적용할 조치와 우선순위를 정했는가', NULL, '["pt.json의 중복 키를 먼저 정리할 일로 제시한다", "설정 파일에 없는 언어 대체 문구를 어떻게 처리할지 적는다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["빌드 후 언어별 키 수를 다시 비교하는 절차를 적는다", "번역 업체와 키 수를 대조할 시점을 정한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== 프론트엔드 / 중급 (10개) =====
@@ -2879,7 +2866,7 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '개선 효과를 확인할 방법을 계획에 넣었는가', NULL, '["다음 측정 시점을 회의록의 일정에 맞춰 적는다", "같은 상품 20개로 다시 측정한다고 조건을 밝힌다"]', 20)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
--- ===== 프론트엔드 / 고급 (6개) =====
+-- ===== 프론트엔드 / 고급 (5개) =====
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
@@ -3082,74 +3069,6 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '영향을 받은 규모를 계산했는가', NULL, '["사파리 15 이하의 방문 비중을 계산한다", "그 비중이 정책의 지원 기준을 넘는다는 점을 보인다", "배포 전후 견적 완료 건수의 차이를 계산한다"]', 25),
     ('JUDGE', '지원 범위를 어떻게 정할지 판단했는가', NULL, '["정책에 따라 사파리 15 이하를 다시 지원 대상에 넣는다", "용량을 줄이려던 목적과 어떻게 절충할지 적는다"]', 15),
     ('JUDGE', '재발 방지 절차를 제안했는가', NULL, '["지원 대상을 줄이기 전에 방문 비중을 확인하는 절차를 지키게 한다", "브라우저별 오류 비율을 배포 뒤에 살피는 장치를 둔다"]', 10)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', '예매 당일 이중 결제 문의와 결제 화면 점검',
-    '■ 상황
-하루 주문 3,000건 규모의 직원 76명 규모의 공연 관람권 예매 회사입니다. 인기 공연 예매가 열린 지난 금요일, 결제가 두 번 되었다는 문의가 하루에 41건 들어왔습니다. 프론트엔드 팀이 결제 화면의 단추 처리를 확인하려고 아래 자료를 모았습니다.
-
-■ 자료 1. 결제 화면 단추 코드
-// checkout/pay-button.js (2026-06-02 배포)
-button.addEventListener(''click'', async () => {
-  showSpinner();
-  await requestPayment(orderId);
-  hideSpinner();
-});
-// 요청 중 단추를 막는 처리는 화면 개편 때 빠짐
-
-■ 자료 2. 결제 요청 집계
-[2026-06-12 결제 요청 집계]
-
-항목 | 값
-결제 요청 수 | 3,260
-주문 번호 기준 고유 주문 수 | 3,100
-결제 응답 평균 시간(초) | 6.5
-
-■ 자료 3. 고객지원팀 환불 보고
-[2026-06-15 이중 결제 환불 보고]
-
-- 이중 결제 건수: 60건
-- 문의가 들어온 건을 모두 환불했습니다.
-- 추가 환불 대상은 없는 것으로 봅니다.
-
-■ 자료 4. 결제 화면 설계 문서
-[결제 화면 설계]
-
-- 결제 요청을 보내는 동안 단추를 누를 수 없게 합니다.
-- 같은 주문 번호의 요청이 다시 오면 서버가 처음 결과를 돌려줍니다.
-- 결제 응답은 3초 안에 오는 것을 가정합니다.
-
-■ 자료 5. 결제 서버 중복 처리 설정
-# payment-api/idempotency.yml
-enabled: false
-key: order-id
-ttl-seconds: 600',
-    '자료를 검토해 이중 결제가 생긴 원인과 실제 규모를 숫자로 설명하고, 환불 보고를 어떻게 바로잡을지와 화면과 서버에서 고칠 점을 기술 보고서로 작성하세요.',
-    '- 요청을 보내는 동안 단추를 다시 누를 수 있어 같은 주문의 결제 요청이 여러 번 나갔습니다. (자료: "// 요청 중 단추를 막는 처리는 화면 개편 때 빠짐")
-- 서버의 중복 요청 처리도 꺼져 있어 화면에서 막지 못한 요청이 그대로 결제되었습니다. (자료: "enabled: false")
-- 환불 보고는 문의가 들어온 건만 세어 요청 집계로 계산한 건수보다 적습니다. (자료: "- 이중 결제 건수: 60건")',
-    '3,260 - 3,100 = 160
-160 != 60
-160 - 60 = 100
-6.5 > 3',
-    120, 60
-  FROM tbl_field f
-  WHERE f.field_name = '프론트엔드'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '예매 당일 이중 결제 문의와 결제 화면 점검')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '결제 요청 집계에서 하루 결제 요청 수를 찾았는가', '3,260', NULL, 15),
-    ('FIND', '환불 보고에 적힌 이중 결제 건수를 찾았는가', '60', NULL, 10),
-    ('JUDGE', '이중 결제의 실제 규모를 숫자로 설명했는가', NULL, '["결제 요청 수에서 고유 주문 수를 빼 중복 요청 건수를 구한다", "환불 보고의 건수와 다름을 짚는다", "아직 환불되지 않았을 수 있는 건수를 계산한다"]', 25),
-    ('JUDGE', '이중 결제가 생긴 원인을 화면과 서버 양쪽에서 짚었는가', NULL, '["요청 중 단추를 막는 처리가 빠진 코드를 든다", "서버의 중복 요청 처리 설정이 꺼져 있다는 점을 든다", "응답 시간이 설계의 가정보다 길었다는 점을 든다"]', 20),
-    ('JUDGE', '환불 보고를 어떻게 바로잡을지 정했는가', NULL, '["문의가 없던 중복 결제도 찾아 환불 대상에 넣는다", "해당 고객에게 먼저 알린다"]', 15),
-    ('JUDGE', '화면과 서버에서 고칠 점을 제안했는가', NULL, '["단추를 막는 처리를 되살린다", "서버의 중복 요청 처리를 켠다", "고친 뒤 요청 수와 고유 주문 수를 다시 대조한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
@@ -3874,7 +3793,7 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '재발 방지와 검증 계획을 포함했는가', NULL, '["상태 코드 매핑 실패를 줄이는 방법을 제시한다", "다음 배치 실행 후 건수를 다시 확인하는 시점을 정한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
--- ===== 데이터 / 중급 (6개) =====
+-- ===== 데이터 / 중급 (5개) =====
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
@@ -3932,64 +3851,6 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '가입 수가 기준에 맞게 집계되었는지 확인했는가', NULL, '["광고를 거친 전체 가입 수를 원장으로 계산한다", "채널별 가입 수의 합과 견줘 차이를 구한다", "겹쳐 세는 집계 방식을 원인으로 든다"]', 30),
     ('JUDGE', '예산 증액 제안에 대한 의견을 냈는가', NULL, '["지금 수치로는 채널별 효과를 견줄 수 없다는 점을 적는다", "기준대로 다시 집계한 뒤 판단하자고 제안한다"]', 20),
     ('JUDGE', '다시 집계하는 방법을 적었는가', NULL, '["가입 한 건을 한 채널에 붙이는 규칙을 정한다", "채널별 합이 전체와 같은지 확인하는 단계를 둔다"]', 20)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '간편 가입 도입 뒤 회원 수 집계 검증',
-    '■ 상황
-회원 수를 투자자에게 매달 보고하는 직원 45명 규모의 운동 기록 앱 회사입니다. 지난달 간편 가입 방식을 추가한 뒤 회원 수가 한 달 만에 크게 늘었다고 보고했는데, 이용 지표는 그만큼 늘지 않았습니다. 데이터팀이 회원 집계를 확인하려고 아래 자료를 모았습니다.
-
-■ 자료 1. 회원 수 집계
-[회원 수 집계, 2026-06-01 기준]
-
-항목 | 값
-회원 표의 계정 수 | 468,000
-한 달 전 계정 수 | 390,000
-5월 신규 계정 가운데 간편 가입 | 61,000
-
-■ 자료 2. 중복 계정 점검 결과
-[같은 전화번호를 쓰는 계정 점검]
-
-- 전화번호가 같은 계정 묶음: 46,800개
-- 묶음 하나는 계정 2개로 이루어져 있습니다.
-- 묶음의 대부분은 기존 계정과 간편 가입 계정의 짝입니다.
-
-■ 자료 3. 투자자 보고 자료 발췌
-[5월 투자자 보고 발췌]
-
-- 회원 수: 468,000명
-- 한 달 동안 20% 늘었습니다.
-- 간편 가입 도입의 효과로 봅니다.
-
-■ 자료 4. 회원 지표 정의
-[회원 지표 정의]
-
-- 회원 수는 사람 기준으로 셉니다.
-- 같은 사람이 계정을 여러 개 가지면 한 명으로 셉니다.
-- 같은 전화번호를 쓰는 계정은 같은 사람으로 봅니다.',
-    '자료를 검토해 보고된 회원 수가 지표 정의에 맞는지 확인하고, 바로잡은 회원 수와 증가율, 투자자 보고를 어떻게 고칠지 보고서로 작성하세요.',
-    '- 같은 사람의 계정이 두 개씩 있는 묶음이라 그 수만큼 회원 수가 겹쳐 세어졌습니다. (자료: "- 전화번호가 같은 계정 묶음: 46,800개")
-- 보고된 회원 수는 사람이 아니라 계정을 센 값입니다. (자료: "- 회원 수: 468,000명")',
-    '468,000 - 46,800 = 421,200
-421,200 - 390,000 = 31,200
-31,200 / 390,000 = 8%
-468,000 - 390,000 = 78,000
-78,000 / 390,000 = 20%',
-    90, 60
-  FROM tbl_field f
-  WHERE f.field_name = '데이터'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '간편 가입 도입 뒤 회원 수 집계 검증')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '점검 결과에서 전화번호가 같은 계정 묶음의 수를 찾았는가', '46,800', NULL, 20),
-    ('JUDGE', '보고된 회원 수가 정의에 맞는지 확인했는가', NULL, '["정의가 사람 기준이라는 점을 인용한다", "계정 수에서 겹친 수를 빼 사람 기준 회원 수를 구한다"]', 30),
-    ('JUDGE', '바로잡은 증가율을 계산했는가', NULL, '["사람 기준 회원 수로 한 달 증가 수를 구한다", "증가율을 계산해 보고된 값과 견준다"]', 30),
-    ('JUDGE', '투자자 보고를 어떻게 고칠지 정했는가', NULL, '["회원 수와 증가율을 바로잡아 다시 알린다", "간편 가입의 효과에 대한 해석을 고친다", "중복 계정을 합치는 계획을 적는다"]', 20)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
@@ -4787,75 +4648,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', '신규 가입 채널별 첫 구매 전환율 급락 원인 분석',
-    '■ 상황
-직원 42명이 일하는 구독형 생활용품 커머스 회사입니다. 지난주부터 신규 가입 채널별 첫 구매 전환율이 크게 떨어졌다는 판매팀 문의가 들어왔습니다. 데이터팀이 원인을 찾기 위해 아래 자료를 모았습니다.
-
-■ 자료 1. 채널별 신규 가입 및 첫 구매 집계표
-[3월 1주~2주 채널별 신규 가입 및 첫 구매 집계, 데이터팀 작성]
-
-기간 | 채널 | 신규 가입(명) | 첫 구매(건) | 전환율(%)
-3월 1주 | 검색 광고 | 4,820 | 617 | 12.8
-3월 1주 | 소셜 광고 | 3,940 | 502 | 12.7
-3월 1주 | 파트너스 | 1,260 | 98 | 7.8
-3월 2주 | 검색 광고 | 4,650 | 401 | 8.6
-3월 2주 | 소셜 광고 | 4,310 | 356 | 8.3
-3월 2주 | 파트너스 | 1,405 | 87 | 6.2
-합계 | 전체 | 20,385 | 2,061 | 10.1
-
-■ 자료 2. 전환 추적 이벤트 로그
-2026-03-09 14:22:31 INFO track event=signup_complete user_id=u_8842 channel=social_ads
-2026-03-09 14:25:07 INFO track event=first_purchase user_id=u_8842 channel=social_ads amount=32000
-2026-03-15 09:41:18 WARN track event=first_purchase user_id=u_9317 channel=search_ads amount=0
-2026-03-15 09:41:18 WARN track event=first_purchase user_id=u_9325 channel=search_ads amount=0
-2026-03-15 10:02:44 INFO track event=first_purchase user_id=u_9361 channel=search_ads amount=27500
-
-■ 자료 3. 데이터 파이프라인 점검 메일
-보낸 사람: 데이터팀 정하늘
-받는 사람: 판매기획팀
-제목: 3월 2주 전환 지표 집계 기준 안내
-
-안녕하세요, 데이터팀입니다.
-3월 2주 전환율은 분모에 신규 가입 수를 그대로 사용했습니다.
-다만 3월 15일 이후 가입 건은 첫 구매 이벤트가 수집 시작 시점(3월 9일) 이전 가입자를 포함하지 않아 분모에서 누락되었습니다.
-집계 파이프라인의 중복 제거 기준은 user_id 기준 24시간 창으로 운영합니다.
-수치는 판매기획팀 확인 후 다시 안내드리겠습니다.
-
-■ 자료 4. 전환 추적 설정 파일
-# tracking-service/config.yml (3월 8일 배포본)
-tracking:
-  dedup-window-hours: 24
-  channel-attribute-source: utm_source
-  purchase-event-name: first_purchase
-  exclude-test-users: true',
-    '자료를 검토해 전환율이 떨어진 원인을 자료에 적힌 근거로 정리하고, 오늘 확인해야 할 항목과 개선안을 우선순위를 정해 판매기획팀 보고서로 제출하세요.',
-    '- 분모에 들어간 가입자 수와 실제 신규 가입자가 달라 전환율이 잘못 계산되었음을 보여줍니다. (자료: "다만 3월 15일 이후 가입 건은 첫 구매 이벤트가 수집 시작 시점(3월 9일) 이전 가입자를 포함하지 않아 분모에서 누락되었습니다.")
-- 중복 제거 창이 24시간이라 같은 가입자가 여러 번 카운트될 수 있는 기준을 보여줍니다. (자료: "dedup-window-hours: 24")',
-    '4,820 + 3,940 + 1,260 = 10,020
-4,650 + 4,310 + 1,405 = 10,365
-10,020 + 10,365 = 20,385
-617 + 502 + 98 = 1,217
-401 + 356 + 87 = 844
-1,217 + 844 = 2,061',
-    120, 70
-  FROM tbl_field f
-  WHERE f.field_name = '데이터'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '신규 가입 채널별 첫 구매 전환율 급락 원인 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '집계표에서 3월 2주 검색 광고 채널의 첫 구매 건수를 찾았는가', '401', NULL, 20),
-    ('FIND', '집계표에 적힌 3월 1주 전체 전환율 값을 찾았는가', '12.8', NULL, 20),
-    ('JUDGE', '전환율 하락 원인을 자료 근거로 설명했는가', NULL, '["분모에 사용된 신규 가입 수의 누락 가능성을 메일 문장으로 지적한다", "3월 1주와 2주의 채널별 전환율을 비교해 하락 폭을 수치로 제시한다", "중복 제거 기준이 지표에 미치는 영향을 함께 검토한다"]', 25),
-    ('JUDGE', '오늘 확인해야 할 항목을 우선순위로 정리했는가', NULL, '["이벤트 로그에서 amount가 0인 첫 구매 이벤트를 먼저 확인한다고 적는다", "집계 파이프라인의 분모 계산 시점을 확인하는 방법을 제시한다"]', 20),
-    ('JUDGE', '지표 개선안을 구체적으로 제안했는가', NULL, '["분모와 분자의 기간 기준을 맞추는 방법을 적는다", "수치 확인 담당 부서와 재집계 시점을 명시한다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'ADVANCED', '캠페인 시간대별 전환 지표 급락 원인 분석 보고서 작성',
     '■ 상황
 고객사 마케팅 데이터의 수집·적재를 대행하는 데이터 파이프라인 운영사입니다. 직원 32명이 수집, 적재, 재집계 작업을 나눠 맡고 있으며 이번 달부터 고객사에 제공하는 시간대별 전환 지표 수치가 흔들린다는 문의가 들어왔습니다. 특히 어제 진행한 하절이 캠페인 기간에 지표 변동이 커서 담당 팀이 아래 자료를 모았습니다.
@@ -4942,6 +4734,68 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '차이의 원인을 늦게 도착한 이벤트 처리 방식과 배치 재집계 실행 시각의 관계로 설명했는가', NULL, '["재집계 작업이 매시 07분에 시작한다는 설정을 근거로 마지막 시간대 데이터가 미완집계되었음을 지목했다", "late_arrival_buffer 값이 90초로 설정되어 있는 점을 인용했다"]', 15),
     ('JUDGE', '오늘 취할 조치와 재발 방지 작업을 우선순위로 정해 제시했는가', NULL, '["당장 취할 조치와 이후 재발 방지 작업을 구분해 적었다", "집계 기준을 통일하거나 마지막 시간대를 보정하는 방법 중 하나 이상을 구체적으로 제시했다", "고객사에 보낼 수치 정정과 재집계 재실행 같은 후속 절차를 포함했다"]', 15),
     ('JUDGE', '자료를 근거로만 판단하고 없는 수치를 만들어 내지 않았는가', NULL, '["인용한 모든 건수와 시각이 자료에 적힌 값과 일치한다", "자료에서 확인되지 않는 부분 separately 표기하거나 미확정 사항으로 두었다"]', 10)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'ADVANCED', '이벤트 로그 배치 적재 건수 불일치 원인 분석 보고서',
+    '■ 상황
+직원 62명이 일하는 커머스 데이터 분석 회사로, 고객사 주문·체결 이벤트를 모아 분석 테이블을 만드는 배치 파이프라인을 운영합니다. 최근 사흘 동안 대시보드의 일별 주문 건수가 마케팅팀 집계와 맞지 않는다는 문의가 들어왔습니다. 데이터플랫폼팀이 원인을 찾으려고 아래 자료를 모았습니다.
+
+■ 자료 1. 수집 배치 실행 로그
+[2026-03-14 07:00:03 KST] order_event.batch run_id=rb-20260314 status=success read=51240 rejected=2310 written=48930
+[2026-03-15 07:00:04 KST] order_event.batch run_id=rb-20260315 status=success read=49870 rejected=2250 written=47620
+[2026-03-15 22:41:19 KST] order_event.batch run_id=rb-20260315-retry status=success read=49870 rejected=0 written=2250
+[2026-03-16 07:00:05 KST] order_event.batch run_id=rb-20260316 status=error read=0 rejected=0 written=0 - null_pointers in schema bridge
+
+■ 자료 2. 스키마 변경 메일
+보낸 사람: 데이터플랫폼팀 김경수
+받는 사람: 전체 운영팀
+제목: 3월 13일 order_event 스키마 변경 안내
+
+안녕하세요, 운영팀입니다.
+3월 13일 오후 6시부터 order_event 테이블에 컬럼을 3개 추가하고 기존 컬럼의 타입을 변경합니다.
+새 컬럼은 nullable로 설정했고, 기본값은 비워 두었습니다.
+적재 코드에서 이 컬럼을 읽는 부분은 예외 처리가 깨질 수 있습니다.
+
+■ 자료 3. 마케팅팀 집계 표
+[3월 14일 채널별 주문 건수, 마케팅팀 집계]
+
+앱 | 27,410건
+웹 | 15,880건
+오픈마켓 | 5,330건
+합계 | 48,620건
+
+■ 자료 4. 데이터 품질 점검 회의록
+일시: 2026-03-17 10:00
+참석: 데이터플랫폼팀 3명, 마케팅팀 2명
+
+- 3월 14일과 15일의 적재 건수가 서로 다른 이유가 무엇인지 확인했습니다.
+- 마케팅팀 집계는 3월 14일 07:00부터 다음 날 07:00까지입니다.
+- 재실행 배치는 같은 원본을 다시 읽기 때문에 건수가 맞지 않습니다.',
+    '자료를 검토해 일별 주문 건수 불일치의 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
+    '- 읽은 51,240건 중 2,310건이 거부되어 48,930건만 적재되었습니다. 마케팅팀 표의 합계 48,620건과 310건이 다릅니다. (자료: "read=51240 rejected=2310 written=48930")
+- 3월 15일 배치도 거부 2,250건이 있어 적재 건수가 47,620건으로 줄었습니다. (자료: "read=49870 rejected=2250 written=47620")
+- 재실행 배치에서 49,870건을 읽었지만 2,250건만 다시 적재되어 중복이 생겼습니다. (자료: "read=49870 rejected=0 written=2250")',
+    '27410 + 15880 + 5330 = 48620
+48930 != 48620
+51240 - 2310 = 48930
+49870 - 2250 = 47620',
+    120, 65
+  FROM tbl_field f
+  WHERE f.field_name = '데이터'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '이벤트 로그 배치 적재 건수 불일치 원인 분석 보고서')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '3월 14일 수집 배치가 읽은 원본 건수를 찾았는가', '51240', NULL, 20),
+    ('FIND', '재실행 배치에서 다시 적재된 건수를 찾았는가', '2250', NULL, 20),
+    ('JUDGE', '일별 주문 건수가 다른 원인을 자료 근거로 설명했는가', NULL, '["거부된 2,310건과 2,250건을 근거로 든다", "재실행 배치가 같은 원본을 다시 읽었다를 지적한다", "마케팅팀 표의 합계와 배치 적재 건수를 비교한다"]', 25),
+    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["중복 적재된 2,250건을 어떻게 처리할지 제시한다", "거부된 건수를 다시 적재하는 방법을 제안한다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["거부 건수를 자동으로 알리는 방법을 적는다", "집계 기준 시각을 통일할 것을 제안한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== AI / 초급 (10개) =====
@@ -5249,141 +5103,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', 'AI 챗봇 답변 생성 토큰 사용량과 비용 증가 원인 조사',
-    '■ 상황
-직원 32명이 일하는 커머스 솔루션 회사로, 상품 설명 자동 생성과 고객 답변 추천 기능을 AI 모델 API로 제공합니다. 이번 달 첫 주까지 토큰 사용량이 지난주보다 늘었고, 과금 금액이 예상보다 높게 나왔습니다. 운영팀이 원인을 찾으려고 아래 자료를 모았습니다.
-
-■ 자료 1. 모델 호출 로그
-2026-04-06 09:12:33 INFO llm.call model=cs-reply-v2 promptTokens=1,840 completionTokens=310 cached=false
-2026-04-06 09:12:33 INFO llm.call model=cs-reply-v2 promptTokens=1,840 completionTokens=310 cached=false
-2026-04-06 09:15:02 INFO llm.call model=cs-reply-v2 promptTokens=760 completionTokens=145 cached=true
-2026-04-06 09:21:47 INFO llm.call model=cs-reply-v3 promptTokens=2,905 completionTokens=480 cached=false
-2026-04-06 09:30:18 WARN llm.call model=cs-reply-v2 promptTokens=4,120 completionTokens=95 cached=false reason=context_overflow
-
-■ 자료 2. 모델 설정 파일
-# ai-gateway/config.yml (4월 1일 배포본)
-models:
-  cs-reply-v2:
-    max-input-tokens: 3,000
-    temperature: 0.3
-  cs-reply-v3:
-    max-input-tokens: 8,000
-    temperature: 0.1
-cache:
-  ttl-seconds: 3600
-  hit-only: false
-
-■ 자료 3. 운영팀 메일
-보낸 사람: 운영팀 정현우
-받는 사람: AI서비스팀
-제목: 4월 1주 토큰 사용량 확인 요청
-
-안녕하세요, 운영팀 정현우입니다.
-4월 1주 토큰 사용량이 3월 4주보다 늘었습니다.
-일평균 호출 수는 크게 바뀌지 않았는데 과금 금액만 올랐습니다.
-모델 버전별 사용량을 분리해서 집계해 주시면 비용 절감안을 함께 만들어 보겠습니다.
-
-■ 자료 4. 버전별 사용량 집계 표
-[4월 1주 모델 버전별 토큰 사용량, 운영팀 집계]
-
-버전 | 호출 수(건) | 입력 토큰 | 출력 토큰
-v2 | 12,480 | 21,340,000 | 3,610,000
-v3 | 5,210 | 14,970,000 | 2,505,000
-합계 | 17,690 | 36,310,000 | 6,115,000',
-    '자료를 검토해 토큰 사용량이 늘어난 원인을 정리하고, 오늘 적용할 조치와 버전을 정하는 기준을 우선순위로 제시해 A4 1쪽 보고서로 제출하세요.',
-    '- v2의 입력 토큰 한도가 3,000이라 그보다 긴 요청은 컨텍스트가 잘리거나 실패합니다. (자료: "max-input-tokens: 3,000")
-- 캐시 대상 설정이 hit-only: false로 되어 있어 캐시 저장이 안 되는 구조를 확인할 수 있습니다. (자료: "cache:
-  ttl-seconds: 3600
-  hit-only: false")',
-    '12,480 + 5,210 = 17,690
-21,340,000 + 14,970,000 = 36,310,000
-3,610,000 + 2,505,000 = 6,115,000
-4,120 > 3,000',
-    60, 65
-  FROM tbl_field f
-  WHERE f.field_name = 'AI'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = 'AI 챗봇 답변 생성 토큰 사용량과 비용 증가 원인 조사')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '설정 파일에서 입력 토큰 한도를 확인해 그 값을 찾았는가', '3,000', NULL, 25),
-    ('JUDGE', '토큰 사용량이 늘어난 원인을 자료 근거로 설명했는가', NULL, '["버전별 호출 수와 토큰 사용량을 함께 인용한다", "캐시 설정과 로그의 cached 값을 대조해 캐시가 동작하지 않는다고 설명한다", "입력 토큰 한도를 넘는 요청이 로그에 있음을 근거로 든다"]', 30),
-    ('JUDGE', '오늘 적용할 조치와 우선순위를 정했는가', NULL, '["캐시 저장 설정 수정을 먼저 할 일로 제시한다", "버전별 트래픽을 분산하는 방법을 적는다"]', 25),
-    ('JUDGE', '이후 확인할 계획을 세웠는가', NULL, '["설정 수정 후 토큰 사용량을 다시 확인하는 시점을 적는다", "누가 어떤 값을 확인할지 역할이나 시점을 구체적으로 적는다"]', 20)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', 'AI 수요 예측 서비스 오차율 증가 원인 조사',
-    '■ 상황
-직원 48명이 일하는 생활용품 온라인 쇼핑몰 회사입니다. 자사 브랜드 상품 3,200개 SKU를 대상으로 다음 달 발주량을 예측하는 수요 예측 모델을 운영합니다. 이번 달 초부터 카테고리별 오차율이 지난 분기보다 크게 올랐고, 재고가 남아 도는 상품과 품절이 동시에 생긴다는 구매팀 문의가 들어왔습니다. 데이터팀이 원인을 찾으려고 아래 자료를 모았습니다.
-
-■ 자료 1. 카테고리별 예측 오차 집계표
-[3월 카테고리별 예측 오차, 데이터팀 집계]
-
-카테고리 | 학습 데이터 기간 | 평균 오차율(MAPE)
-생활용품 | 2024-01 ~ 2025-12 | 18.4
-주방용품 | 2024-01 ~ 2025-12 | 21.7
-가전액세서리 | 2024-03 ~ 2025-12 | 26.9
-합계(전체) | - | 22.3
-
-■ 자료 2. 모델 설정 파일
-# forecast-service/config/model.yaml (3월 2일 배포본)
-model:
-  name: demand-forecast-v2
-  train-period-months: 18
-  min-training-data-days: 365
-  retrain-cycle-days: 30
-  threshold:
-    mape-warn: 20.0
-    auto-rollback: true
-
-■ 자료 3. 데이터 파이프라인 점검 메일
-보낸 사람: 데이터팀 정훈
-받는 사람: 구매팀, 데이터팀 구성원
-제목: 3월 학습 데이터 수집 결과 공유
-
-안녕하세요, 데이터팀입니다.
-3월 1일 학습 데이터를 다시 수집해 모델 재학습을 진행했습니다.
-수집 기간은 2024년 1월부터 2025년 12월까지 24개월치입니다.
-카테고리별 상품 수는 생활용품 1,240개, 주방용품 1,180개, 가전액세서리 780개입니다.
-재학습된 모델은 3월 2일에 배포했습니다.
-
-■ 자료 4. 데이터팀 회의록
-일시: 2026-03-05 14:00
-참석: 데이터팀 3명, 구매팀 1명
-
-- 3월 오차율이 20%를 넘는 카테고리가 있다고 공유되었습니다.
-- 재학습 주기는 30일이라고 현재 운영 중입니다.
-- 학습 데이터는 최소 1년(365일)이 필요 according? }]} — no, must be Korean only. Let me write:',
-    '자료를 검토해 오차율이 올라간 원인을 정리하고, 오늘 할 조치와 재학습 주기를 보고서로 제출하세요.',
-    '- 설정 파일의 경고 기준이 20.0이라, 회의록에서 말한 20% 기준과 같은 값입니다. (자료: "mape-warn: 20.0")
-- 설정 파일의 학습 기간이 18개월인데 메일에는 24개월이라고 적혀 있어 서로 다릅니다. (자료: "train-period-months: 18")',
-    '1,240 + 1,180 + 780 = 3,200
-18 != 24
-26.9 > 20.0',
-    60, 65
-  FROM tbl_field f
-  WHERE f.field_name = 'AI'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = 'AI 수요 예측 서비스 오차율 증가 원인 조사')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '설정 파일에서 오차율 경고 기준 값을 찾았는가', '20.0', NULL, 20),
-    ('FIND', '가전액세서리의 평균 오차율을 표에서 찾았는가', '26.9', NULL, 20),
-    ('JUDGE', '오차율 상승 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 학습 기간 값과 메일의 수집 기간이 다름을 지적한다", "카테고리별 오차율 표를 인용해 기준을 넘은 카테고리를 짚는다", "상품 수 합계가 전체와 맞는지 확인한다"]', 25),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["데이터 기간을 다시 맞출지 모델을 되돌릴지를 결정해 적는다", "구매팀과 확인할 사항을 함께 적는다"]', 20),
-    ('JUDGE', '재발 막을 확인 방법을 제시했는가', NULL, '["재학습 주기와 데이터 기간을 다시 확인하는 시점을 적는다", "오차율 기준을 어떻게 관리할지 제안한다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'BEGINNER', 'AI 문서 요약 API 응답 잘림과 실패율 급증 원인 분석',
     '■ 상황
 직원 40명이 일하는 문서 요약 API 서비스 회사입니다. 지난주부터 요약 결과가 중간에 끊기는 사례가 늘고, 500 오류도 함께 증가했습니다. 개발팀이 원인을 파악하려고 아래 자료를 모았습니다.
@@ -5451,113 +5170,194 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', 'AI 코드 리뷰 서비스 오탐 급증 원인 조사',
+  SELECT f.field_id, 'BEGINNER', 'AI 고객상담 챗봇의 답변 차단(금칙어 필터) 과다 적용 원인 조사',
     '■ 상황
-직원 25명이 개발팀과 운영팀으로 나뉘어 일하는 스타트업입니다. 사내 개발자들이 쓰는 AI 코드 리뷰 서비스는 커밋을 올리면 변경된 코드를 읽고 문제 가능성을 알려주는 기능을 제공합니다. 지난주 화요일부터 서비스의 오탐률이 눈에 띄게 올라가면서 개발팀에서 불만이 커졌고, 운영팀이 원인을 찾기 위해 아래 자료를 모았습니다.
+직원 32명이 일하는 이커머스 회사로, 고객상담 답변을 자동으로 생성하고 발송하는 챗봇 서비스를 운영합니다. 지난주부터 챗봇이 작성한 답변 중 일정 비율이 안전 필터에 걸려 발송 전에 차단된다는 문의가 상담운영팀에 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
 
-■ 자료 1. 서비스 이용 대시보드 캡처
-[코드 리뷰 서비스 이용 대시보드]
-기간: 3월 10일(화) ~ 3월 24일(화)
+■ 자료 1. 차단 로그
+2026-03-09 14:22:37 WARN filter.block session=S-8841 rule=toxicity score=0.62 action=block
+2026-03-09 14:25:03 WARN filter.block session=S-8847 rule=pii score=0.58 action=block
+2026-03-09 14:31:55 WARN filter.block session=S-8852 rule=toxicity score=0.61 action=block
+2026-03-09 14:40:12 WARN filter.block session=S-8863 rule=pii score=0.57 action=block
+2026-03-09 14:47:29 WARN filter.block session=S-8870 rule=toxicity score=0.63 action=block
 
-전체 리뷰 요청: 12,480건
-전체 오탐 신고: 371건
-오탐 신고율(전체): 2.97%
+■ 자료 2. 필터 설정 파일
+# safety-filter/config.yml (3월 2일 배포본)
+filter:
+  toxicity-threshold: 0.60
+  pii-threshold: 0.75
+  block-on-error: true
 
-일별 오탐 신고 건수
-3월 10일(화): 4건 / 리뷰 요청 690건
-3월 11일(수): 5건 / 리뷰 요청 720건
-3월 12일(목): 6건 / 리뷰 요청 745건
-3월 13일(금): 9건 / 리뷰 요청 802건
-3월 14일(토): 3건 / 리뷰 요청 260건
-3월 15일(일): 4건 / 리뷰 요청 275건
-3월 16일(월): 11건 / 리뷰 요청 845건
-3월 17일(화): 26건 / 리뷰 요청 905건
-3월 18일(수): 42건 / 리뷰 요청 960건
-3월 19일(목): 58건 / 리뷰 요청 980건
-3월 20일(금): 61건 / 리뷰 요청 945건
-3월 21일(토): 22건 / 리뷰 요청 305건
-3월 22일(일): 19건 / 리뷰 요청 320건
-3월 23일(월): 63건 / 리뷰 요청 970건
-3월 24일(화): 58건 / 리뷰 요청 910건
+■ 자료 3. 상담운영팀 메일
+보낸 사람: 상담운영팀 정하늘
+받는 사람: 안전필터 담당
+제목: 3월 2주 답변 차단 건수 확인 요청
 
-참고: 오탐 신고는 개발자가 결과 카드에서 ''부적절함'' 버튼을 눌러 접수됩니다.
+안녕하세요, 안전필터 담당입니다.
+3월 2주 챗봇이 답변을 보내지 않고 되돌린 건수는 총 418건으로 집계되었습니다.
+차단 사유는 toxicity 263건, pii 155건입니다.
+필터 설정이 언제 바뀌었는지 확인 부탁드립니다.
 
-■ 자료 2. 운영팀 메일
-발신: 운영팀 김세훈
-수신: 개발팀 전체
-제목: 코드 리뷰 서비스 오탐 급증 관련 확인 요청 (3월 24일)
+■ 자료 4. 필터 처리량 집계 표
+[3월 2주 필터 차단 집계, 자동 발송]
 
-안녕하세요. 운영팀입니다.
-
-지난주부터 오탐 신고가 늘고 있다는 문의가 여러 건 들어왔습니다. 서비스 자체의 변경 이력을 확인해 보니 3월 12일 목요일 오후에 리뷰 모델 버전을 v2.4에서 v2.5로 교체했습니다. 교체 시점에 모델 가중치 파일과 함께 프롬프트 템플릿도 새로 적용되었습니다.
-
-다만 v2.5로 교체한 뒤에도 3월 16일 월요일까지는 신고 건수가 크게 늘지 않았습니다. 오히려 그 이후부터 증가 폭이 커졌습니다.
-
-확인해 주실 사항 두 가지입니다.
-첫째, 3월 12일 이후 리뷰 대상 저장소 구성에 변경이 있었는지.
-둘째, 오탐 신고 건수가 늘어난 시점과 모델 교체 시점이 왜 다른지.
-
-내일 오전 10시까지 회신 부탁드립니다.
-
-■ 자료 3. 리뷰 대상 저장소 변경 로그
-[저장소 변경 로그]
-
-3월 12일 14:20 - 리뷰 모델 v2.5 적용 (운영팀 공지)
-3월 13일 09:40 - 사내 모노레포 ''app-core'' 저장소에 모듈 3개 추가
-3월 14일 20:15 - ''app-core'' 저장소 파일 1,240개 삭제 (리팩터링)
-3월 16일 10:05 - ''app-core'' 저장소에 신규 서비스 모듈 ''pay-api'' 추가
-3월 16일 10:20 - 리뷰 대상 저장소 목록에 ''pay-api'' 등록
-3월 17일 09:00 - 외부 오픈소스 저장소 3개 리뷰 대상에 추가
-3월 18일 15:30 - ''pay-api'' 저장소 파일 2,180개 커밋
-3월 20일 11:00 - 리뷰 대상 저장소 수 47개에서 52개로 증가
-3월 23일 09:15 - ''pay-api'' 저장소 파일 3,460개 커밋
-
-참고: 리뷰 대상 저장소 수는 3월 16일 이전 47개, 이후 52개입니다.
-
-■ 자료 4. 오탐 신고 유형 집계 표
-[3월 10일 ~ 3월 24일 오탐 신고 유형 집계]
-
-유형 / 신고 건수 / 비중
-보안 취약점 오탐: 148건 / 39.9%
-성능 저하 오탐: 62건 / 16.7%
-스레드 안전성 오탐: 95건 / 25.6%
-네이밍 규칙 오탐: 41건 / 11.1%
-기타: 25건 / 6.7%
-합계: 371건 / 100%
-
-유형별 주요 대상 저장소
-보안 취약점 오탐: pay-api, app-core
-성능 저하 오탐: app-core, gateway
-스레드 안전성 오탐: pay-api, worker-svc
-네이밍 규칙 오탐: gateway, admin-ui
-기타: 기타 저장소 12개',
-    '자료를 검토해 오탐 신고가 늘어난 원인을 자료에 적힌 수치와 함께 정리하고, 오늘 당장 할 조치와 우선순위를 정해 보고서 형식으로 제출하세요. 보고서에는 원인 가설, 근거로 든 자료, 조치 순서와 예상 효과를 1,500자 이상 3,000자 이내로 작성해야 합니다.',
-    '- 오탐 급증이 시작된 시점과 새 저장소 등록 시점이 일치한다는 사실은 모델 교체보다 리뷰 대상 확장과 관련이 있을 수 있음을 보여줍니다. (자료: "3월 16일 10:20 - 리뷰 대상 저장소 목록에 ''pay-api'' 등록")
-- 저장소 수가 늘어난 시점을 알 수 있는 숫자로, 오탐 신고 증가와 함께 비교해야 합니다. (자료: "3월 20일 11:00 - 리뷰 대상 저장소 수 47개에서 52개로 증가")',
-    '4 + 5 + 6 + 9 + 3 + 4 = 31
-11 + 26 + 42 + 58 + 61 + 22 + 19 + 63 + 58 = 360
-371 - 31 = 340
-148 + 62 + 95 + 41 + 25 = 371
-63 / 970 * 100 = 6.49',
-    60, 65
+사유 | 건수
+toxicity | 263
+pii | 155
+합계 | 418',
+    '자료를 검토해 답변이 차단되는 원인을 정리하고, 오늘 할 조치와 우선순위를 정해 보고서로 제출하세요.',
+    '- 설정 파일의 개인정보 차단 기준이 0.75인데, 로그에는 0.58, 0.57 같은 낮은 점수로도 차단되어 기준과 다른 값이 적용되고 있음을 보여줍니다. (자료: "pii-threshold: 0.75")
+- 필터 처리 중 오류가 나면 차단한다는 설정이라, 정상 답변까지 함께 막힐 수 있음을 보여줍니다. (자료: "block-on-error: true")',
+    '263 + 155 = 418
+0.62 > 0.60
+0.58 < 0.75',
+    60, 60
   FROM tbl_field f
   WHERE f.field_name = 'AI'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = 'AI 코드 리뷰 서비스 오탐 급증 원인 조사')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = 'AI 고객상담 챗봇의 답변 차단(금칙어 필터) 과다 적용 원인 조사')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '3월 16일 이전 리뷰 대상 저장소 수를 자료에서 찾았습니다.', '47', NULL, 15),
-    ('FIND', '오탐 신고 유형 집계 표에서 가장 많은 신고가 접수된 유형을 찾았습니다.', '148', NULL, 15),
-    ('JUDGE', '오탐 신고 증가 시점과 모델 교체 시점이 다른 사실을 자료에서 확인하고, 원인 가설을 수치와 함께 설명했는가', NULL, '["3월 12일 모델 교체 시점과 신고 급증 시점이 다르다는 점을 자료의 일별 수치로 지적한다", "3월 16일 이후 저장소 수 증가와 신고 건수 증가를 함께 언급한다", "자료에 적힌 일별 신고 건수와 유형별 집계를 하나 이상 인용한다"]', 20),
-    ('JUDGE', '가설을 검증할 수 있는 확인 절차를 구체적으로 제시했는가', NULL, '["저장소별 오탐 신고 분포를 확인하는 방법을 제시한다", "신규 저장소 ''pay-api''의 커밋 규모를 근거로 삼는다", "모델 버전 교체와 저장소 확장 중 어느 쪽이 원인인지 구분할 수 있는 기준을 세운다"]', 20),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정하고 그 순서를 설명했는가', NULL, '["당장 취할 조치와 이후 점검할 조치를 구분해 적었다", "조치의 예상 효과를 수치 또는 근거와 함께 썼다", "재발 방지 절차를 포함했다"]', 20),
-    ('JUDGE', '보고서가 요구 형식을 갖췄는가', NULL, '["원인, 조치, 우선순위 항목이 구분되어 있다", "1,500자 이상 3,000자 이내로 작성했다"]', 10)
+    ('FIND', '차단 로그에서 개인정보 차단 기준보다 낮은 점수로 차단된 건을 찾았는가', '0.58', NULL, 20),
+    ('FIND', '필터 설정 파일에서 오류 발생 시 차단 여부를 정하는 값을 찾았는가', '0.75', NULL, 20),
+    ('JUDGE', '차단 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 차단 기준과 로그에 적힌 점수를 비교해 다른 점을 지적한다", "차단 사유별 건수와 총 건수가 서로 맞는지 확인한다", "오류 시 차단 설정이 과다 차단에 영향을 준다고 설명한다"]', 25),
+    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["설정 값 수정을 먼저 할 일로 제시한다", "차단된 답변을 어떻게 처리할지 적는다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["차단 건수를 다시 집계해 확인할 시점을 적는다", "설정 변경 후 정상 답변이 발송되는지 확인하는 방법을 적는다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'BEGINNER', '이미지 생성 서비스 실패 급증 원인 조사',
+    '■ 상황
+직원 42명이 일하는 이미지 생성 인공지능 서비스 회사입니다. 고객사 앱에서 사진을 올려 인물을 새 배경으로 합성하는 기능을 쓰고, 최근 사흘 동안 생성이 실패하거나 중간에 끊기는 문의가 늘었습니다. 개발팀이 원인을 찾기 위해 서비스 운영팀과 함께 아래 자료를 모았습니다.
+
+■ 자료 1. 생성 요청 실패 로그
+2026-03-09 14:02:17 WARN image-api status=504 path=/generate elapsedMs=31204 model=skin-v3
+2026-03-09 14:05:33 ERROR image-api status=500 path=/generate elapsedMs=8742 model=skin-v3 reason=cuda_out_of_memory
+2026-03-09 14:11:09 ERROR image-api status=500 path=/generate elapsedMs=9310 model=skin-v3 reason=cuda_out_of_memory
+2026-03-09 14:18:52 WARN image-api status=504 path=/generate elapsedMs=30981 model=skin-v3
+2026-03-09 14:26:44 ERROR image-api status=500 path=/generate elapsedMs=7628 model=skin-v3 reason=cuda_out_of_memory
+
+■ 자료 2. 모델 배포 메모
+[배포 기록, 3월 9일]
+14:00 skin-v3 모델 서버 2대에 배포 완료
+동시 처리 한도: 요청당 1장, 서버 1대당 분당 6장
+GPU 메모리 24GB 중 모델 사용 21.5GB, 남는 메모리 2.5GB
+이전 버전 skin-v2는 동시 요청 4장을 허용하도록 설정되어 있었음
+
+■ 자료 3. 운영팀 회의록
+일시: 3월 9일 17:00
+참석: 운영팀, 개발팀, 고객지원팀
+
+- 오늘 14시 26분까지 실패한 요청은 1,284건이라고 고객지원팀이 보고했습니다.
+- 개발팀이 3월 9일 14시 02분에 skin-v3 모델을 배포했다고 합니다.
+- 이전 버전에서는 동시 요청 4장이 가능했지만 새 버전에서는 1장만 처리된다는 의견이 나왔습니다.
+-GPU 메모리가 남는다고 하지만, 모델 로딩 후 실제 생성에 필요한 여유량을 다시 계산해 보자는 말이 나왔습니다.
+
+■ 자료 4. 서버 사용량 집계 표
+[3월 9일 서버별 처리 요청 수, 운영팀 집계]
+서버 | 요청 수 | 성공 | 실패
+A | 412 | 386 | 26
+B | 405 | 379 | 26
+합계 | 817 | 765 | 52',
+    '자료를 검토해 실패가 늘어난 원인을 정리하고, 오늘 당장 할 조치와 재발 방지 방법을 우선순위를 붙여 A4 1쪽 보고서로 제출하세요.',
+    '- 여유 메모리가 2.5GB에 불과해 동시 요청 장수를 늘리기 어렵다는 근거가 된다. (자료: "GPU 메모리 24GB 중 모델 사용 21.5GB, 남는 메모리 2.5GB")
+- 집계 표의 합계 실패 건수가 회의록에 적힌 1,284건과 달라 어느 쪽을 믿을지 판단해야 한다. (자료: "합계 | 817 | 765 | 52")',
+    '386 + 379 = 765
+26 + 26 = 52
+412 + 405 = 817
+26 != 1,284',
+    60, 65
+  FROM tbl_field f
+  WHERE f.field_name = 'AI'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '이미지 생성 서비스 실패 급증 원인 조사')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '집계 표에 남은 실패 건수를 찾았는가', '52', NULL, 20),
+    ('FIND', '모델이 쓰는 GPU 메모리 양을 자료에서 찾았는가', '21.5', NULL, 20),
+    ('JUDGE', '실패 원인을 자료의 수치로 설명했는가', NULL, '["배포 시각과 실패가 처음 나온 시각을 함께 인용한다", "여유 GPU 메모리 양을 들어 동시 요청 처리에 한계가 있다고 설명한다", "집계 표의 실패 건수와 회의록 수치가 다름을 지적한다"]', 25),
+    ('JUDGE', '오늘 할 조치를 우선순위로 정했는가', NULL, '["당장 줄일 수 있는 조치와 나중에 바꿀 사항을 구분한다", "이전 버전과의 처리 장수 차이를 근거로 든다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["배포 전에 메모리 사용량을 점검하는 절차를 적는다", "실패 건수를 다시 집계해 추이를 확인한다고 쓴다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'BEGINNER', '문서 요약 API 응답 잘림과 실패율 급증 원인 분석',
+    '■ 상황
+직원 32명이 일하는 문서 요약 AI 서비스 회사입니다. 고객사가 앱에 붙여 쓰는 요약 API가 지난주부터 문장 중간에서 끊기는 결과를 돌려주고, 일부 요청은 시간 초과로 실패합니다. 고객 지원팀에 들어온 문의가 급증해 개발팀이 원인을 찾으려고 아래 자료를 모았습니다.
+
+■ 자료 1. 요약 API 서버 로그
+[summary-api 서버 로그, 2026-03-20]
+17:41:58 WARN summary.api request_id=R-8836 in_tokens=7,240 out_tokens=512 status=truncated
+17:42:03 WARN summary.api request_id=R-8842 in_tokens=6,910 out_tokens=512 status=truncated
+17:44:19 ERROR summary.api request_id=R-8851 in_tokens=8,305 out_tokens=0 status=timeout elapsed=41.8
+17:45:26 WARN summary.api request_id=R-8863 in_tokens=7,015 out_tokens=512 status=truncated
+17:47:31 ERROR summary.api request_id=R-8870 in_tokens=9,120 out_tokens=0 status=timeout elapsed=38.2
+
+■ 자료 2. 모델 배포 메모
+[요약 모델 v2.4.1 배포 메모, 2026-03-16]
+- 출력 토큰 한도: 512 (이전 버전 1,024에서 조정)
+- 동시 처리 한도: 40건
+- 요청 시간 초과 기준: 30초
+- 배포 시각: 2026-03-16 14:20
+
+■ 자료 3. 주간 처리 실적 집계 표
+[3월 3주 요약 API 처리 실적, 운영팀 집계]
+일 | 요청(건) | 성공(건) | 실패(건)
+3/16(월) | 12,400 | 11,786 | 614
+3/17(화) | 13,050 | 12,398 | 652
+3/18(수) | 12,720 | 12,043 | 677
+3/19(목) | 13,980 | 13,246 | 734
+3/20(금) | 9,850 | 9,120 | 730
+합계 | 62,000 | 58,593 | 3,417
+피크 동시 요청: 63건 (3/19 17시)
+피크 평균 처리 시간: 41.8초
+
+■ 자료 4. 고객 지원팀 메일
+보낸 사람: 고객지원팀 박서연
+받는 사람: 개발팀
+제목: 요약 API 결과 끊김 문의 접수 현황
+
+안녕하세요, 고객지원팀입니다.
+3월 3주(3/16~3/20) 동안 요약 API 관련 문의는 41건 접수되었습니다.
+주요 내용을 정리하면 다음과 같습니다.
+- "요약 결과가 문장 중간에서 끝난다" 23건
+- "응답이 없다가 오류가 뜬다" 18건
+회신문에 "출력 길이가 이전보다 짧아졌다"는 언급이 6건 있었습니다.
+확인 부탁드립니다.',
+    '자료를 검토해 요약 결과가 끊기고 일부 요청이 실패하는 원인을 정리하고, 오늘 취할 조치와 재발 방지 방법을 우선순위를 붙여 A4 1쪽 보고서로 제출하세요.',
+    '- 표의 실패 건수 합계가 일별 숫자를 더한 값과 달라, 어느 쪽을 쓸지 직접 가려야 합니다. (자료: "합계 | 62,000 | 58,593 | 3,417")
+- 한도가 40건인데 피크 동시 요청은 63건이라 시간 초과 실패가 발생합니다. (자료: "동시 처리 한도: 40건")',
+    '614 + 652 + 677 + 734 + 730 != 3,417
+62,000 - 58,593 = 3,407
+63 > 40
+41.8 > 30',
+    60, 60
+  FROM tbl_field f
+  WHERE f.field_name = 'AI'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '문서 요약 API 응답 잘림과 실패율 급증 원인 분석')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '집계 표에서 실패 건수를 다시 확인해야 하는 값을 찾았는가', '3,417', NULL, 20),
+    ('FIND', '동시 처리 한도를 나타내는 값을 찾았는가', '40', NULL, 15),
+    ('JUDGE', '결과가 끊기는 원인을 자료 근거로 설명했는가', NULL, '["출력 토큰 한도가 512로 조정되었다는 배포 메모를 인용한다", "로그의 out_tokens 값이 한도와 같다는 점을 근거로 든다"]', 20),
+    ('JUDGE', '실패 건수를 어느 값으로 셀지 판단하고 근거를 댔는가', NULL, '["표의 합계 행과 일별 숫자가 다름을 지적한다", "두 값 중 어느 쪽을 쓸지 이유를 적는다"]', 15),
+    ('JUDGE', '오늘 취할 조치와 우선순위를 정했는가', NULL, '["출력 토큰 한도 조정을 먼저 할 일로 제시한다", "동시 처리 한도와 시간 초과 기준을 함께 다룬다"]', 15),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["조치 후 실패 건수를 다시 집계할 시점을 적는다", "고객사에 보낼 안내 시점을 정한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
--- ===== AI / 중급 (6개) =====
+-- ===== AI / 중급 (5개) =====
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
@@ -5790,65 +5590,6 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '답변이 늦어진 원인을 계산으로 설명했는가', NULL, '["평균 토큰 수를 현재 모델의 생성 속도로 나눠 평균 답변 시간을 구한다", "그 시간이 약정의 시간을 넘는다는 점을 보인다", "이전 모델로 같은 계산을 해 견준다"]', 35),
     ('JUDGE', '약정을 지키기 위한 방안을 제안했는가', NULL, '["이전 모델로 되돌리거나 서버를 늘리는 등 방안을 든다", "방안마다 정확도와 속도 가운데 무엇을 잃는지 적는다"]', 20),
     ('JUDGE', '교체 검토 절차의 보완점을 짚었는가', NULL, '["속도를 약정과 견주지 않았다는 메모를 든다", "교체 전에 약정 기준으로 계산하는 항목을 넣자고 제안한다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '상품 추천 모델의 평가 점수와 실제 성과 차이 조사',
-    '■ 상황
-회원 60만 명인 직원 66명 규모의 패션 쇼핑 앱 회사입니다. 새 추천 모델이 사내 평가에서는 높은 점수를 받았는데 실제 서비스에 넣자 추천 상품 클릭률이 오히려 떨어졌습니다. 담당 팀이 평가 과정을 다시 확인하려고 아래 자료를 모았습니다.
-
-■ 자료 1. 사내 평가 결과
-[추천 모델 v5 사내 평가, 2026-05-20]
-
-항목 | 값
-평가 데이터 건수 | 10,000
-맞힌 건수 | 9,100
-
-■ 자료 2. 평가 데이터 점검 기록
-[평가 데이터 점검, 2026-06-05]
-
-- 평가 데이터 중 학습 데이터에도 들어 있는 건수: 2,300
-- 겹친 건을 뺀 평가 데이터에서 맞힌 건수: 5,621
-- 학습 데이터 기간: 2026-01-01 ~ 2026-04-30
-- 평가 데이터 기간: 2026-04-10 ~ 2026-05-10
-
-■ 자료 3. 모델 평가 기준
-[추천 모델 평가 기준]
-
-- 평가 데이터는 학습 데이터의 마지막 날짜 다음 날부터 모읍니다.
-- 학습 데이터와 겹치는 건이 있으면 빼고 다시 평가합니다.
-- 다시 평가한 정확도가 80% 이상일 때만 서비스에 넣습니다.
-
-■ 자료 4. 서비스 적용 결과
-[추천 모델 v5 적용 1주 결과]
-
-- 추천 상품 클릭률: 적용 전 6.1%, 적용 뒤 5.4%
-- 적용 범위: 전체 회원
-- 적용 결정 근거: 사내 평가 정확도 91%',
-    '자료를 검토해 평가 점수와 실제 성과가 달랐던 원인을 정리하고, 지금 모델을 계속 쓸지와 평가 과정에서 고칠 점을 보고서로 작성하세요.',
-    '- 모델이 이미 본 데이터로 평가해 정확도가 실제보다 높게 나왔습니다. (자료: "- 평가 데이터 중 학습 데이터에도 들어 있는 건수: 2,300")
-- 평가 데이터의 시작 날짜가 학습 데이터의 마지막 날짜보다 앞서 기간이 겹칩니다. (자료: "- 평가 데이터 기간: 2026-04-10 ~ 2026-05-10")',
-    '9,100 / 10,000 = 91%
-10,000 - 2,300 = 7,700
-5,621 / 7,700 = 73%
-5,621 / 7,700 < 80%',
-    90, 60
-  FROM tbl_field f
-  WHERE f.field_name = 'AI'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '상품 추천 모델의 평가 점수와 실제 성과 차이 조사')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '점검 기록에서 학습 데이터와 겹친 평가 데이터 건수를 찾았는가', '2,300', NULL, 15),
-    ('FIND', '점검 기록에서 겹친 건을 뺀 뒤 맞힌 건수를 찾았는가', '5,621', NULL, 15),
-    ('JUDGE', '평가 점수가 높게 나온 원인을 자료 근거로 설명했는가', NULL, '["학습 데이터와 평가 데이터의 기간이 겹친다는 점을 날짜로 보인다", "겹친 건수를 근거로 든다", "평가 기준의 어느 항목을 어겼는지 적는다"]', 20),
-    ('JUDGE', '겹친 건을 빼고 정확도를 다시 계산했는가', NULL, '["겹친 건을 뺀 평가 데이터 건수를 구한다", "다시 계산한 정확도가 기준에 못 미침을 보인다"]', 20),
-    ('JUDGE', '지금 모델을 계속 쓸지 판단했는가', NULL, '["클릭률이 떨어진 적용 결과를 근거로 든다", "이전 모델로 되돌리거나 적용 범위를 줄이는 안을 낸다"]', 15),
-    ('JUDGE', '평가 과정에서 고칠 점을 적었는가', NULL, '["평가 데이터 기간을 자동으로 검사하는 방법을 제안한다", "적용 전에 일부 회원에게만 먼저 넣는 절차를 제안한다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
@@ -6390,75 +6131,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', 'AI 상담 분류 모델의 신규 문의 오분류 급증 원인 분석',
-    '■ 상황
-직원 62명이 일하는 이커머스 상담 자동화 회사입니다. 고객 문의를 12개 부서로 나누는 분류 모델을 매주 다시 학습해 배포합니다. 지난주부터 환불·교환 문의가 ''일반 문의''로 잘못 분류되는 건이 늘었다는 담당자 보고가 들어왔습니다. 데이터팀이 원인을 찾으려고 아래 자료를 모았습니다.
-
-■ 자료 1. 분류기 오분류 집계
-[3월 1주~2주, 데이터팀 집계]
-
-기간 | 전체 문의 | 일반 문의 처리 | 환불·교환 문의 | 오분류 보고 건수
-3월 1주 | 4,820 | 3,915 | 905 | 63
-3월 2주 | 5,140 | 4,072 | 1,068 | 148
-합계 | 9,960 | 7,987 | 1,973 | 211
-
-■ 자료 2. 모델 배포 로그
-[model-registry deploy.log]
-2026-03-09 02:14:37 INFO deploy start version=v3.4.1 base=ko-simse-distil-base
-2026-03-09 02:14:38 INFO dataset load train=52,400 eval=6,100 new_labels=3
-2026-03-09 02:31:05 INFO train epoch=8 lr=3e-5 batch=64
-2026-03-09 02:48:52 INFO eval accuracy=0.913 f1_macro=0.742
-2026-03-09 02:52:19 INFO deploy target=consult-classifier-prod version=v3.4.1
-2026-03-09 03:05:44 INFO traffic shift 10% version=v3.4.1
-2026-03-09 03:23:11 WARN rollback trigger threshold=accuracy_below_0.85 current=0.83
-2026-03-09 03:25:02 INFO rollback done version=v3.3.6
-
-■ 자료 3. 라벨링 지침 개정 메일
-보낸 사람: 데이터팀 정하늘
-받는 사람: 상담운영팀 김도현
-제목: [알림] 라벨 지침 v3 개정 내용
-
-김도현님, 3월 9일부터 적용하는 라벨 지침을 개정해 보냅니다.
-1. ''환불/교환'' 카테고리는 기존 ''상품 불만'' 하위 라벨을 분리합니다.
-2. ''배송 지연''과 ''입금 확인''은 기존에 ''일반 문의''로 처리했으나, 이제 별도 라벨로 분리합니다.
-3. 신규 라벨 3개(취소, 입금 확인, 재입고)는 학습 데이터에 포함하지 않습니다.
-
-개정된 지침 문서는 사내 위키에 업로드했습니다.
-
-■ 자료 4. 평가 데이터셋 구성표
-[평가 데이터셋 v3, 2026-03-08 작성]
-
-카테고리 | 건수 | 비고
-상품 불만 | 1,240 | 기존 라벨 유지
-배송 문의 | 980 | 기존 라벨 유지
-환불·교환 | 760 | 라벨 분리 후 재라벨링
-기타 문의 | 540 | 기존 라벨 유지
-합계 | 3,520 | 전체 문의의 7.2% 샘플링',
-    '자료를 검토해 오분류가 늘어난 원인을 정리하고, 오늘 할 조치와 우선순위를 보고서 한 쪽으로 제출하세요.',
-    '- 지침에서 분리한 신규 라벨을 학습 데이터에서 뺐다는 뜻이라, 분류기가 해당 문의를 기존 라벨로 밀어 넣을 수 있습니다. (자료: "3. 신규 라벨 3개(취소, 입금 확인, 재입고)는 학습 데이터에 포함하지 않습니다.")
-- 전체 정확도는 높아 보이지만 카테고리별 균형 지표는 낮아, 특정 카테고리가 다른 카테고리에 밀리고 있음을 보여줍니다. (자료: "2026-03-09 02:48:52 INFO eval accuracy=0.913 f1_macro=0.742")',
-    '905 + 1,068 = 1,973
-63 + 148 = 211
-0.913 != 0.742',
-    120, 65
-  FROM tbl_field f
-  WHERE f.field_name = 'AI'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = 'AI 상담 분류 모델의 신규 문의 오분류 급증 원인 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '배포 로그에서 롤백을 유발한 지표를 찾았는가', '0.83', NULL, 20),
-    ('FIND', '평가 데이터셋에서 라벨을 다시 만든 카테고리 수를 찾았는가', '760', NULL, 20),
-    ('JUDGE', '오분류가 늘어난 원인을 자료 근거로 설명했는가', NULL, '["라벨 지침 개정으로 카테고리가 분리된 시점과 배포 시각을 대조한다", "정확도와 카테고리 균형 지표를 함께 인용한다"]', 25),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["롤백 이후 버전을 어떤 상태로 둘지 제시한다", "신규 라벨을 학습 데이터에 넣을지 판단한 근거를 적는다"]', 20),
-    ('JUDGE', '재발 막을 확인 방법을 제시했는가', NULL, '["카테고리별 오분류 건수를 다시 집계할 시점을 적는다", "평가 데이터셋 구성과 실제 유입 문의 분포를 비교한다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'ADVANCED', 'AI 상품 태그 자동 생성 서비스의 라벨 누락과 중복 지급 원인 분석',
     '■ 상황
 셀러 3만 곳이 쓰는 이커머스 상품 태그 자동 생성 서비스 ''태그노트''를 운영하는 회사입니다. 직원 62명이 일하며, 매일 밤 상품 이미지와 설명 텍스트를 읽어 셀러별 태그 30개씩 생성해 서빙합니다. 지난주부터 생성된 태그가 본래 개수보다 적다는 제보가 들어왔고, 같은 기간 GPU 사용 비용도 함께 올랐습니다. 운영팀이 원인을 찾으려고 아래 자료를 모았습니다.
@@ -6624,6 +6296,89 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '실패가 늘어난 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 입력 토큰 한도와 실패한 문서의 원문 길이를 함께 인용한다", "고객사별 평균 토큰과 실패 건수의 관계를 비교해 설명한다", "분할 기준 값이 한도와 어떻게 다른지 짚는다"]', 25),
     ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["한도를 올리거나 분할 기준을 낮추는 방법 중 하나를 먼저 제시한다", "고객사별로 적용 방식을 다르게 둘지 판단한 근거를 적는다"]', 20),
     ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["실패 건수를 다시 집계할 시점을 적는다", "분할 시 중복 내용을 어떻게 셀지 기준을 정한다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'ADVANCED', 'AI 상품 이미지 생성 서비스의 안전 필터 차단 급증 원인 분석 보고서',
+    '■ 상황
+직원 32명이 운영하는 상품 이미지 생성 서비스입니다. 온라인 쇼핑몰 상점주들이 상품 사진 배경과 모델을 교체한 이미지를 만들어 쓰도록 하는 서비스이고, 이미지 한 장을 뽑는데 평균 4.2초가 걸리며 월 사용량이 적을 때는 1장당 80원, 많을 때 55원 수준으로 비용이 달라집니다. 지난주부터 이미지 생성 요청 100건 중 13건 이상이 ''요청이 안전하지 않습니다''라는 문구와 함께 차단되고 있다는 제보가 들어왔습니다. 같은 프롬프트를 예전에는 썼었는데 이제 차단된다는 고객사가 셋 이상에서 나왔습니다. 서비스 팀은 원인 파악을 위해 아래 자료를 모았습니다.
+
+■ 자료 1. 차단 로그 요약
+[기간] 2024-03-01 00:00 ~ 2024-03-07 23:59 (KST)
+[출처] image-gen-gateway / filter-decision 로그
+
+전체 요청 98,000건 중 차단 9,860건
+차단 사유 상위 카테고리
+- 인체/의류 관련 표현: 3,120건
+- 이미지 내 텍스트 포함 요청: 2,470건
+- 로고·상표 유사 표현: 1,980건
+- 기타(미분류): 2,290건
+
+시간대별 차단 발생 (상위 3개)
+- 21시: 1,470건
+- 22시: 1,385건
+- 14시: 1,206건
+
+차단 응답 문구: "요청이 안전하지 않습니다. 프롬프트를 수정해 다시 시도해 주세요."
+
+■ 자료 2. 필터 버전별 집계 표
+[안전 필터 버전별 요청·차단 집계, 2024-03-01 ~ 2024-03-07]
+
+filter-v2.3 (기존)
+  요청 41,800건 / 차단 2,930건
+
+filter-v2.4 (신규)
+  요청 56,200건 / 차단 7,310건
+
+비고: 버전 전환은 2월 26일 자 정오에 완료되었다.
+filter-v2.4는 규칙 가중치를 다시 계산해 차단 여부를 판단하도록 변경된 버전이다.
+
+■ 자료 3. 안전 필터 설정 파일
+# safety-filter/config.yaml (2024-03-08 09:12 조회본)
+
+filter:
+  version: v2.4
+  threshold: 0.62
+  rules:
+    active: 148
+    language_ko: enabled
+    language_en: enabled
+  weights:
+    nudity: 0.31
+    violence: 0.22
+    trademark: 0.18
+    text_overlay: 0.13
+    other: 0.16
+  fallback_action: block
+  log:
+    sample_rate: 10',
+    '위 자료를 검토해 차단이 늘어난 원인을 자료에 적힌 수치로 설명하고, 오늘 당장 할 조치와 우선순위를 정해 보고서 형태로 제출하세요. 보고서에는 (1) 차단 급증의 원인 가설과 각 가설을 뒷받침하는 자료 근거, (2) 확인되지 않은 값이나 자료끼리 맞지 않는 부분을 어떻게 처리할지, (3) 즉시 조치와 개선 작업을 각각 무엇부터 시작할지와 예상 효과를 포함하세요. 제출 형식은 글머리표가 있는 보고서 한 부입니다.',
+    '- 신규 필터 버전의 차단 건수를 나타내는 값으로, 같은 기간 기존 버전과 비교해야 하는 핵심 수치다. (자료: "요청 56,200건 / 차단 7,310건")
+- 실제 서비스에서 동작하는 차단 판단 기준값으로, 메일에 적힌 기준값과 달라 어느 쪽이 현재 적용 값인지 확인해야 한다. (자료: "threshold: 0.62")
+- 현재 활성화된 차단 규칙 수로, 메일에 적힌 규칙 수와 일치하지 않아 문서의 신뢰도를 가늠하게 한다. (자료: "active: 148")',
+    '41800 + 56200 = 98000
+2930 + 7310 = 10240
+10240 != 9860
+7310 - 2930 = 4380
+56200 - 41800 = 14400
+3120 + 2470 + 1980 + 2290 = 9860',
+    120, 65
+  FROM tbl_field f
+  WHERE f.field_name = 'AI'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = 'AI 상품 이미지 생성 서비스의 안전 필터 차단 급증 원인 분석 보고서')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '신규 필터 버전에서 차단된 요청 건수를 표에 적힌 그대로 찾는다', '7310', NULL, 20),
+    ('FIND', '설정 파일에 적힌 차단 판단 기준값을 찾는다', '0.62', NULL, 15),
+    ('JUDGE', '차단 급증을 설명하는 원인을 자료의 수치 근거와 함께 제시했는가', NULL, '["신규 버전과 기존 버전의 차단 건수를 각각 인용해 증가 규모를 수치로 제시한다", "차단 사유 카테고리별 건수를 근거로 어떤 유형에서 차단이 몰렸는지 지적한다", "설정 파일과 메일의 기준값·규칙 수처럼 자료에서 확인되지 않거나 서로 다른 수치를 문제의 일부로 다룬다"]', 20),
+    ('JUDGE', '원인 판단을 뒷받침하지 못하는 값이나 자료에서 확인되지 않는 값을 어떻게 처리할지 답했는가', NULL, '["로그 요약의 차단 합계와 버전별 집계 표의 수치가 서로 다름을 지적한다", "두 수치가 다른 이유를 추정할 때 추가 로그나 규칙 변경 이력 확인을 먼저 제시한다", "임의의 수치를 새로 만들어 단정하지 않고 미확인 상태로 둔다"]', 15),
+    ('JUDGE', '즉시 조치와 개선 작업을 구분해 우선순위를 정하고 예상 효과를 썼는가', NULL, '["고객 차단 피해를 줄이는 조치와 필터 규칙 재조정을 별 과제로 제시한다", "먼저 할 일을 정하고 그 이유를 비용이나 고객 영향 기준으로 설명한다", "조치 후 차단 건수를 다시 집계해 확인할 시점이나 방법을 함께 적었다"]', 15),
+    ('JUDGE', '보고서가 요구한 형식과 구성을 갖췄는가', NULL, '["원인, 확인되지 않은 값의 처리, 조치 및 우선순위 항목이 모두 들어 있다", "글머리표로 정리한 보고서 한 부 형태로 제출했다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== DevOps / 초급 (6개) =====
@@ -7427,144 +7182,175 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '저녁 배포 후 파드 반복 재시작과 예약 오류율 증가 원인 분석',
+  SELECT f.field_id, 'INTERMEDIATE', '스테이징 배포 시간 증가와 실패 원인 분석 보고서',
     '■ 상황
-직원 63명이 일하는 실내 스포츠 시설 예약 서비스 회사입니다. 이번 주 화요일 저녁 배포 이후 예약 화면 오류 문의가 급증했고, 운영팀이 파드 상태를 확인해 보니 컨테이너가 계속 재시작되는 상태였습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
+직원 32명이 일하는 커머스 SaaS 회사입니다. 스테이징 배포가 최근 3주 사이 12분에서 41분으로 늘어났고, 운영팀이 지난주 실패한 배포 건수를 물어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
 
-■ 자료 1. 파드 이벤트 로그
-2026-04-07 19:03:12 Warning Unhealthy pod/reserve-api-6f4d7b9c8-x2kq (my-namespace) Probe failed: liveness probe failed: Get "http://10.244.3.17:8080/health": context deadline exceeded (Client.Timeout exceeded while awaiting headers)
-2026-04-07 19:03:27 Warning BackOff pod/reserve-api-6f4d7b9c8-x2kq Back-off restarting failed container reserve-api
-2026-04-07 19:03:58 Warning Unhealthy pod/reserve-api-6f4d7b9c8-x2kq (my-namespace) Probe failed: liveness probe failed: Get "http://10.244.3.17:8080/health": context deadline exceeded (Client.Timeout exceeded while awaiting headers)
-2026-04-07 19:04:31 Warning Unhealthy pod/reserve-api-6f4d7b9c8-m5p4 (my-namespace) Probe failed: liveness probe:Get
+■ 자료 1. 스테이징 배포 집계 표
+[3월 1주~3월 3주 스테이징 배포 집계, 운영팀 작성]
 
-■ 자료 2. 배포 매니페스트
-# reserve-api/deploy.yaml (4월 7일 배포본)
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: reserve-api
-spec:
-  replicas: 4
-  template:
-    spec:
-      containers:
-        - name: reserve-api
-          image: registry.example.com/reserve-api:2.7.0
-          ports:
-            - containerPort: 8080
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 30
-            periodSeconds: 15
-            timeoutSeconds: 5
-            failureThreshold: 2
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: 8080
-            initialDelaySeconds: 10
-            periodSeconds: 5
+주차 | 시도 | 성공 | 실패 | 평균 소요(분)
+3월 1주 | 47 | 28 | 19 | 12
+3월 2주 | 52 | 30 | 22 | 27
+3월 3주 | 49 | 26 | 23 | 41
+합계 | 148 | 84 | 64 | -
 
-■ 자료 3. 모니터링 요약
-[4월 7일 19시~20시 파드 상태, 모니터링 대시보드 자동 집계]
+■ 자료 2. 배포 파이프라인 로그
+[ci] 2026-03-16 09:02:14 pipeline start branch=release/2.7
+[ci] 2026-03-16 09:02:41 cache restore key=build-cache-v2
+[ci] 2026-03-16 09:04:58 step=build image=api-server tag=2.7.3
+[ci] 2026-03-16 09:19:33 step=build finished elapsed=875s
+[ci] 2026-03-16 09:24:15 step=test finished elapsed=282s
+[ci] 2026-03-16 09:41:20 deploy stage failed reason=ImagePullBackOff
+[ci] 2026-03-16 09:41:20 retry=1/3
 
-파드 | 재시작 횟수 | 상태
-reserve-api-6f4d7b9c8-x2kq | 14 | Running
-reserve-api-6f4d7b9c8-m5p4 | 11 | Running
-reserve-api-6f4d7b9c8-tj9w | 13 | Running
-reserve-api-6f4d7b9c8-hv2n | 0 | Running
-
-합계 | 38 | -
-평균 응답 시간: 1,240ms
-오류율: 6.3%
+■ 자료 3. 파이프라인 설정 파일
+# ci/pipeline.yml (3월 12일 배포분)
+cache:
+  key: build-cache-v3
+  path: /cache/build
+registry:
+  host: docker.io/company
+  tag-policy: latest
+deploy:
+  strategy: rolling
+  max-surge: 1
+  timeout-seconds: 600
 
 ■ 자료 4. 운영팀 메일
-보낸 사람: 운영팀 정훈
-받는 사람: 개발팀
-제목: 4월 7일 저녁 배포 후 파드 재시작 건수 확인 요청
+보낸 사람: 운영팀 이수진
+받는 사람: 배포 담당팀
+제목: 3월 2주 스테이징 실패 건수 확인 요청
 
-안녕하세요, 운영팀입니다.
-4월 7일 19시 배포 이후 파드가 계속 재시작된다고 보고되었습니다.
-모니터링에 잡힌 재시작은 총 38회로 집계되었습니다.
-앱 시작 시간을 따로 측정해 보니 배포 후 실제로 요청을 받기까지 52초가 걸렸습니다.
-내일 오전까지 원인 확인 결과를 회신해 주세요.',
-    '자료를 검토해 파드가 반복 재시작되는 원인을 정리하고, 오늘 할 조치와 재발을 막는 개선안을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 헬스 체크 대기가 30초인데 앱이 준비되는 데 52초가 걸려 배포 직후 헬스 체크가 계속 실패합니다. (자료: "initialDelaySeconds: 30")
-- 모니터링 표의 재시작 횟수 합계는 38회로 메일의 총 집계와 일치합니다. (자료: "합계 | 38")',
-    '14 + 11 + 13 + 0 = 38
-52 > 30',
+안녕하세요, 운영팀 이수진입니다.
+3월 2주 스테이징 배포 실패는 21건으로 집계되었습니다.
+평균 소요 시간도 크게 늘었습니다.
+배포 실패 사유 중 가장 큰 비중을 차지하는 항목을 알려 주세요.',
+    '자료를 검토해 스테이징 배포가 늦어지고 실패하는 원인을 정리하고, 오늘 취할 조치와 재발 방지 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
+    '- 설정 파일의 캐시 키와 로그에 남은 캐시 키가 달라 캐시가 제 역할을 못 하고 빌드 시간이 늘었습니다. (자료: "cache restore key=build-cache-v2")
+- 집계 표의 실패 건수와 메일의 숫자가 달라 어느 쪽을 믿을지 판단해야 합니다. (자료: "3월 2주 | 52 | 30 | 22 | 27")',
+    '47 + 52 + 49 = 148
+28 + 30 + 26 = 84
+19 + 22 + 23 = 64
+84 + 64 = 148',
     90, 65
   FROM tbl_field f
   WHERE f.field_name = 'DevOps'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '저녁 배포 후 파드 반복 재시작과 예약 오류율 증가 원인 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '스테이징 배포 시간 증가와 실패 원인 분석 보고서')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '운영팀 메일에 적힌 파드 재시작 총 횟수를 찾았는가', '38', NULL, 20),
-    ('FIND', '메일에 적힌 앱 실제 시작 시간을 찾았는가', '52', NULL, 20),
-    ('JUDGE', '파드 반복 재시작의 원인을 자료 근거로 설명했는가', NULL, '["매니페스트의 헬스 체크 대기와 앱 실제 시작 시간을 비교해 먼저 실패함을 지적한다", "재시작 횟수 합계와 메일 집계를 함께 인용한다"]', 25),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["헬스 체크 설정 완화를 먼저 할 일로 제시한다", "재시작 중인 파드를 어떻게 처리할지 적는다"]', 20),
-    ('JUDGE', '재발을 막을 개선안을 제시했는가', NULL, '["시작 대기 시간을 측정해 반영하는 방법을 적는다", "배포 후 상태를 확인하는 시점을 정한다"]', 15)
+    ('FIND', '3월 2주 스테이징 배포 실패 건수를 표에서 찾았는가', '22', NULL, 20),
+    ('FIND', '빌드 단계가 끝난 시각을 로그에서 찾았는가', '09:19:33', NULL, 20),
+    ('JUDGE', '배포 실패와 지연 원인을 자료 근거로 설명했는가', NULL, '["로그의 캐시 키와 설정 파일의 캐시 키가 다름을 지적한다", "실패 사유로 나온 이미지 관련 오류를 지목한다", "집계 표와 메일의 실패 건수가 다름을 언급한다"]', 25),
+    ('JUDGE', '오늘 취할 조치와 우선순위를 정했는가', NULL, '["캐시 키 수정을 먼저 할 일로 제시한다", "이미 실패한 배포를 어떻게 다시 시도할지 적는다"]', 20),
+    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["배포 소요 시간을 다시 측정할 시점을 적는다", "실패 건수를 누구에게서 확인할지 적는다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'INTERMEDIATE', '무중단 배포 전환 후 5xx 급증 원인 분석',
+  SELECT f.field_id, 'INTERMEDIATE', '사내 커머스 SaaS 배포 파이프라인 실패 원인 분석 보고서',
     '■ 상황
-직원 40명이 일하는 반려동물 용품 쇼핑몰입니다. 이번 주 월요일부터 저녁마다 결제가 실패한다는 고객 문의가 사흘 동안 27건 들어왔습니다. 담당 팀이 원인을 찾으려고 아래 자료를 모았습니다.
+32명이 사용하는 주문·재고 관리 SaaS를 운영하며, 하루 세 번 정해진 시각에 배포를 진행합니다. 최근 한 달 동안 배포가 실패하거나 일부만 반영되는 사례가 늘었고, 운영팀이 야간 자동 배포를 중단하라는 요청이 들어왔습니다. 담당 팀은 원인을 찾기 위해 파이프라인 실행 로그, 배포 설정, 이전 버전과의 호환성 기록, 팀 내 논의 내용을 모았습니다.
 
-■ 자료 1. 쿠폰 지급 로그
-2026-03-09 21:04:11 INFO coupon.issue order=A-5512 delayMin=135 amount=3000
-2026-03-09 21:04:11 INFO coupon.issue order=A-5512 delayMin=135 amount=3000
-2026-03-09 21:17:42 INFO coupon.issue order=A-5530 delayMin=95 amount=3000
-2026-03-09 21:30:05 INFO coupon.issue order=A-5547 delayMin=142 amount=3000
-2026-03-09 21:41:58 INFO coupon.issue order=A-5561 delayMin=101 amount=3000
+■ 자료 1. 배포 파이프라인 실행 로그
+[2025-03-17 09:04:12] deploy start branch=release/2.14 image=shop-api:2.14.3
+[2025-03-17 09:06:48] stage=image-build result=success duration=2m36s
+[2025-03-17 09:11:05] stage=image-push result=success duration=4m17s
+[2025-03-17 09:18:40] stage=rollout result=failed duration=7m35s reason=readiness-timeout
+[2025-03-17 09:26:15] retry 1/3 start
+[2025-03-17 09:33:02] stage=rollout result=failed duration=6m47s reason=readiness-timeout
+[2025-03-17 09:41:29] retry 2/3 start
+[2025-03-17 09:48:55] stage=rollout result=success duration=3m23s
+[2025-03-17 09:49:31] deploy summary total=3 retries=2 success=1 failed=2
+[2025-03-17 14:12:07] deploy start branch=release/2.14 image=shop-api:2.14.3
+[2025-03-17
 
-■ 자료 2. 쿠폰 지급 설정 파일
-# coupon-service/application.yml (3월 4일 배포본)
-coupon:
-  delay-threshold-minutes: 90
-  amount: 3000
-  retry-on-timeout: true
+■ 자료 2. 배포 설정 파일
+# deploy/config.yaml
+app:
+  name: shop-api
+  replicas: 4
+  imageTag: "2.14.3"
 
-■ 자료 3. 재무팀 메일
-보낸 사람: 재무팀 이수진
-받는 사람: 배송운영팀
-제목: 3월 2주 배송 지연 쿠폰 지급액 확인 요청
+deploy:
+  strategy: rolling
+  maxSurge: 1
+  maxUnavailable: 0
+  readinessProbe:
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    failureThreshold: 3
 
-안녕하세요, 재무팀 이수진입니다.
-3월 2주 배송 지연 쿠폰 지급액이 1,236,000원으로 집계되었습니다.
-평소 주간 지급액은 60만 원 안팎이었습니다.
-배송 관제 기준으로 같은 주에 2시간 넘게 늦은 배송은 204건이었습니다.
-지급 기준이 바뀌었는지 확인 부탁드립니다.',
-    '자료를 검토해 쿠폰 지급액이 늘어난 원인을 정리하고, 오늘 할 조치와 재발을 막는 방법을 우선순위와 함께 A4 1쪽 보고서로 제출하세요.',
-    '- 설정의 지급 기준이 90분이라 2시간보다 덜 늦은 배송에도 쿠폰이 나갑니다. (자료: "delay-threshold-minutes: 90")
-- 같은 주문에 같은 시각 쿠폰이 두 번 지급되어 중복 지급이 의심됩니다. (자료: "21:04:11 INFO coupon.issue order=A-5512")',
-    '204 * 3,000 != 1,236,000
-95 > 90
-101 > 90',
-    90, 60
+cache:
+  layerTtlSeconds: 3600
+  registryMirror: cache.internal.example.com
+
+rollback:
+  windowSeconds: 900
+  autoRollbackOnFailure: true
+
+■ 자료 3. 운영팀 메일
+발신: kim@example.com (인프라 운영)
+수신: dev-team@example.com
+제목: 3월 17일 배포 실패 집계 결과
+
+3월 17일 하루 동안 진행한 배포는 아래 표와 같습니다.
+
+| 시간대 | 시도 | 성공 | 실패 |
+| --- | --- | --- | --- |
+| 09시대 | 3 | 1 | 2 |
+| 14시대 | 2 | 0 | 2 |
+| 20시대 | 5 | 1 | 4 |
+
+전체 실패 건수는 합쳐서 8건입니다. 특히 20시대 실패가 가장 많고, 재시도 후 성공한 건이 1건 있어 자동 재시도가 완전히 실패하지는 않았습니다.
+
+내일부로는 야간 자동 배포를 중단하고, 수동 배포로 전환할 계획을 discussed하겠습니다.
+
+■ 자료 4. 배포 회의록
+일시: 2025-03-18 10:05
+참석: 개발팀, 인프라팀, 운영팀
+
+안건 1: yesterday''s deploy failures
+- 09시대와 20시대에 실패가 집중됨
+- 이미지 빌드 캐시를 매번 비우자고 제안 (인프라팀)
+- 인프라팀 반대로, 캐시 유지 시간을 30분으로 두자고 제안
+
+안건 2: readiness probe
+- initialDelaySeconds를 20에서 40으로 올리는 안건
+- 운영팀: probe 주기를 10초에서 5초로 줄이자고 제안
+
+안건 3: 롤백 한도
+- autoRollbackOnFailure는 true로 유지
+- rollback windowSeconds를 900에서 600으로 조정',
+    '위 자료를 검토해 배포 실패의 원인을 분석하고, 오늘 적용할 조치와 우선순위를 정해 보고서 형식으로 제출하세요. 보고서에는 (1) 실패가 발생한 단계와 원인 가설, (2) 자료에서 확인한 수치에 근거, (3) 즉시 조치와 장기 개선 과제로 나눠 작성하세요.',
+    '- 설정 파일에 적힌 빌드 캐시 유지 시간 값으로, 회의록에서 제안한 30분과 맞지 않습니다. (자료: "layerTtlSeconds: 3600")
+- 메일에 적힌 실패 집계 숫자로, 표의 시간대별 합계와 일치하지 않습니다. (자료: "전체 실패 건수는 합쳐서 8건입니다.")',
+    '3 + 2 + 5 = 10
+10 != 8
+3600 / 60 = 60
+60 != 30',
+    90, 65
   FROM tbl_field f
   WHERE f.field_name = 'DevOps'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '무중단 배포 전환 후 5xx 급증 원인 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'INTERMEDIATE' AND e.title = '사내 커머스 SaaS 배포 파이프라인 실패 원인 분석 보고서')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '쿠폰 지급 설정에서 원인이 되는 값을 찾았는가', '90', NULL, 25),
-    ('JUDGE', '지급액이 늘어난 원인을 자료 근거로 설명했는가', NULL, '["설정의 지급 기준과 회사의 2시간 기준이 다름을 지적한다", "같은 주문에 쿠폰이 두 번 지급된 로그를 근거로 든다", "메일의 지급액과 지연 건수를 함께 인용한다"]', 35),
-    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["설정 값 수정을 먼저 할 일로 제시한다", "이미 잘못 지급된 쿠폰을 어떻게 처리할지 적는다"]', 20),
-    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["주문 하나에 쿠폰이 몇 번 나갔는지 확인하는 방법을 적는다", "설정을 고친 뒤 지급액을 다시 확인할 시점을 적는다"]', 20)
+    ('FIND', '배포 설정 파일에 적힌 빌드 캐시 유지 시간 값을 찾아보고, 회의록에서 논의된 값과 비교해 보았습니다. 두 값이 같은지 확인했습니까?', '3600', NULL, 25),
+    ('FIND', '운영팀 메일의 실패 집계 표에서 시간대별 시도·성공·실패 건수를 모두 더한 뒤, 메일 본문에 적힌 합계 숫자와 비교했습니다. 두 값이 같은지 확인했습니까?', '8', NULL, 20),
+    ('JUDGE', '배포 실패가 어느 단계에서 발생하는지 로그의 시간과 소요 시간을 근거로 설명했는가', NULL, '["로그에 적힌 단계 이름과 실패 사유를 그대로 인용했다", "실패한 배포의 시도 횟수와 재시도 결과를 숫자로 제시했다", "성공한 배포와 실패한 배포의 소요 시간을 비교해 근거를 댔다"]', 20),
+    ('JUDGE', '빌드 캐시 유지 시간과 관련 설정 값의 차이를 지적하고, 그 수치가 실패와 어떤 관계인지 설명했는가', NULL, '["설정 파일의 캐시 관련 수치를 인용했다", "회의록에서 논의된 수치와 비교했다는 내용을 담았다", "캐시 유지 시간 조치가 deploy 실패와 연결될 수 있다고 판단했다"]', 20),
+    ('JUDGE', '즉시 조치와 장기 개선 과제를 구분하고, 각 과제에 필요한 조건을 명시했는가', NULL, '["오늘 당장 적용할 조치와 다음 분기에 할 과제를 분리해 적었다", "각 조치에 필요한 준비 시간이나 조건을 숫자로 제시했다", "iany name="]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
--- ===== DevOps / 고급 (6개) =====
+-- ===== DevOps / 고급 (5개) =====
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
@@ -7768,76 +7554,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', '밤마다 울린 오류율 경보의 원인 분석',
-    '■ 상황
-하루 요청 200만 건을 처리하는 직원 118명 규모의 지도 길 찾기 서비스 회사입니다. 지난주 오류율 경보가 밤마다 울려 당직자가 14번 호출되었는데, 확인해 보면 서비스는 정상이었습니다. 플랫폼팀이 오류율 계산 과정을 살펴보려고 아래 자료를 모았습니다.
-
-■ 자료 1. 기록 수집 설정
-# logging/collector.yml (2026-06-01 수정)
-sampling:
-  success-requests: 10%
-  error-requests: 100%
-destination: log-warehouse
-
-■ 자료 2. 6월 10일 요청과 수집 집계
-[route-api 2026-06-10 하루]
-
-항목 | 값
-실제 요청 수(앞단 장비 기준) | 2,000,000
-기록 창고에 수집된 요청 기록 수 | 200,000
-기록 창고에 수집된 오류 기록 수 | 18,000
-
-■ 자료 3. 경보 화면 계산식
--- alert/error_rate.sql
-SELECT
-  COUNT(*) FILTER (WHERE status >= 500) * 100.0 / COUNT(*)
-    AS error_rate
-FROM log_warehouse.requests
-WHERE ts > now() - interval ''10 minutes'';
--- error_rate 가 5 를 넘으면 당직자 호출
-
-■ 자료 4. 6월 1일 변경 메모
-[변경 메모]
-
-- 기록 저장 비용을 줄이려고 성공한 요청은 일부만 수집합니다.
-- 오류는 원인 분석을 위해 전부 수집합니다.
-- 오류율 계산식은 바꾸지 않았습니다.
-
-■ 자료 5. 경보 운영 기준
-[경보 운영 기준]
-
-- 오류율이 5%를 넘으면 당직자를 호출합니다.
-- 오류율은 실제 요청 수를 분모로 계산합니다.
-- 잘못 울린 경보가 한 주에 3번을 넘으면 규칙을 고칩니다.',
-    '자료를 검토해 경보가 잘못 울린 원인을 계산으로 설명하고, 오류율 계산을 어떻게 고칠지와 기록 수집 방식에 대한 의견을 기술 보고서로 작성하세요.',
-    '- 성공한 요청은 열 건 중 한 건만 수집해 기록 창고의 요청 기록 수가 실제의 10분의 1입니다. (자료: "success-requests: 10%")
-- 오류는 전부 수집되어 줄어든 분모로 나누면 오류율이 실제의 열 배 가까이 나옵니다. (자료: "기록 창고에 수집된 오류 기록 수 | 18,000")
-- 수집 비율을 바꾸고도 계산식을 그대로 두어 경보 기준을 넘게 되었습니다. (자료: "- 오류율 계산식은 바꾸지 않았습니다.")',
-    '200,000 / 2,000,000 = 10%
-18,000 / 200,000 = 9%
-18,000 / 200,000 > 5%
-18,000 / 2,000,000 < 5%
-14 > 3',
-    120, 60
-  FROM tbl_field f
-  WHERE f.field_name = 'DevOps'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '밤마다 울린 오류율 경보의 원인 분석')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '집계에서 기록 창고에 수집된 요청 기록 수를 찾았는가', '200,000', NULL, 15),
-    ('FIND', '집계에서 기록 창고에 수집된 오류 기록 수를 찾았는가', '18,000', NULL, 15),
-    ('JUDGE', '경보가 잘못 울린 원인을 계산으로 설명했는가', NULL, '["수집된 기록으로 계산한 오류율을 구한다", "실제 요청 수로 계산한 오류율을 구해 견준다", "성공 요청과 오류 요청의 수집 비율이 다르다는 설정을 원인으로 든다"]', 25),
-    ('JUDGE', '운영 기준과 견주었는가', NULL, '["오류율의 분모가 실제 요청 수여야 한다는 기준을 인용한다", "잘못 울린 경보 횟수가 규칙을 고쳐야 하는 기준을 넘었다는 점을 적는다"]', 15),
-    ('JUDGE', '오류율 계산을 어떻게 고칠지 제안했는가', NULL, '["수집 비율을 되돌려 곱하거나 앞단 장비의 요청 수를 분모로 쓰는 방법을 적는다", "고친 계산으로 그날의 오류율이 얼마인지 보인다"]', 20),
-    ('JUDGE', '기록 수집 방식에 대한 의견을 냈는가', NULL, '["비용 절감과 지표 정확도 사이의 절충을 다룬다", "수집 비율을 바꿀 때 영향을 받는 계산식을 함께 점검하는 절차를 제안한다"]', 10)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'ADVANCED', '데이터베이스 복구 훈련 결과와 목표 시간 검토',
     '■ 상황
 회원 150만 명의 진료 기록을 보관하는 직원 140명 규모의 건강 관리 앱 회사입니다. 분기마다 데이터베이스 복구 훈련을 하고 결과를 경영진에 보고합니다. 이번 분기 보고서의 복구 시간이 훈련 기록과 다르다는 감사팀 지적이 있어 플랫폼팀이 아래 자료를 모았습니다.
@@ -7975,7 +7691,7 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '행사 전 점검 절차를 제안했는가', NULL, '["행사 일정을 플랫폼팀이 미리 받는 절차를 둔다", "행사 전에 인스턴스를 미리 늘려 두는 방법을 적는다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
--- ===== 보안 / 초급 (6개) =====
+-- ===== 보안 / 초급 (5개) =====
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
@@ -8225,56 +7941,6 @@ FROM p CROSS JOIN (VALUES
     ('JUDGE', '점검 보고가 원본 결과와 맞는지 확인했는가', NULL, '["점검 결과의 열린 포트 수와 기준의 허용 개수를 견준다", "기준에 없는 포트 두 개가 무엇인지 밝힌다", "보고의 내용이 원본 결과와 다름을 짚는다"]', 30),
     ('JUDGE', '당일에 할 조치를 정했는가', NULL, '["기준에 없는 포트를 닫는다", "열려 있던 동안 외부 접속이 있었는지 확인한다"]', 25),
     ('JUDGE', '보고 절차의 개선안을 냈는가', NULL, '["보고에 원본 결과를 함께 붙이게 한다", "기준과 결과를 자동으로 대조하는 방법을 제안한다"]', 20)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'BEGINNER', '로그인 실패 잠금 설정 점검 보고',
-    '■ 상황
-회원 7만 명인 직원 25명 규모의 중고 책 거래 사이트 회사입니다. 어제 새벽 한 주소에서 로그인 실패가 수백 번 이어졌다는 감시 알림이 왔습니다. 계정 잠금이 걸렸어야 하는데 걸리지 않은 것 같아 보안 담당자가 아래 자료를 모았습니다.
-
-■ 자료 1. 로그인 서버 보안 설정
-# auth-api/security.yml (2026-02-03 배포)
-login:
-  max-failed-attempts: 50
-  lock-minutes: 15
-  captcha-after-failures: 0
-
-■ 자료 2. 로그인 실패 로그 요약
-[auth-api 로그인 실패 요약, 2026-05-20 03:00 ~ 04:00]
-
-접속 주소 | 대상 계정 수 | 실패 횟수
-203.0.113.47 | 8 | 312
-198.51.100.12 | 1 | 4
-192.0.2.90 | 1 | 2
-
-■ 자료 3. 계정 보호 정책
-[계정 보호 정책]
-
-- 한 계정에 로그인 실패가 5회 이어지면 그 계정을 15분 동안 잠급니다.
-- 실패가 3회 이어지면 자동 입력 방지 문자를 보여 줍니다.
-- 설정 값은 정책과 같게 유지합니다.',
-    '자료를 검토해 계정 잠금이 걸리지 않은 원인을 정리하고, 설정을 어떻게 고칠지와 영향을 받은 계정에 대한 조치를 보고서로 작성하세요.',
-    '- 잠금 기준이 정책보다 열 배 높게 배포되어 계정마다 수십 번씩 시도해도 잠기지 않았습니다. (자료: "max-failed-attempts: 50")
-- 한 주소에서 계정 여덟 개에 나누어 시도해 계정마다 실패가 잠금 기준에 못 미쳤습니다. (자료: "203.0.113.47 | 8 | 312")',
-    '50 != 5
-312 / 8 = 39
-39 < 50
-39 > 5',
-    60, 60
-  FROM tbl_field f
-  WHERE f.field_name = '보안'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'BEGINNER' AND e.title = '로그인 실패 잠금 설정 점검 보고')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '보안 설정 파일에 배포된 로그인 실패 잠금 기준 값을 찾았는가', '50', NULL, 25),
-    ('JUDGE', '잠금이 걸리지 않은 원인을 자료 근거로 설명했는가', NULL, '["설정의 잠금 기준과 정책의 기준을 나란히 인용한다", "실패 횟수를 계정 수로 나눠 계정당 시도 횟수를 구한다", "그 값이 설정 기준에는 못 미치고 정책 기준은 넘는다는 점을 보인다"]', 30),
-    ('JUDGE', '설정을 어떻게 고칠지 정했는가', NULL, '["잠금 기준을 정책 값으로 맞춘다", "자동 입력 방지 문자 설정도 정책대로 켠다"]', 25),
-    ('JUDGE', '영향을 받은 계정에 대한 조치를 적었는가', NULL, '["시도 대상이 된 계정의 로그인 성공 여부를 확인한다", "해당 계정 주인에게 비밀번호 변경을 안내한다"]', 20)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 -- ===== 보안 / 중급 (6개) =====
@@ -9050,114 +8716,6 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', '외부 연동 API 키 유출 정황과 호출 급증 원인 분석 보고서 작성',
-    '■ 상황
-직원 60명이 개발과 운영을 함께 하는 커머스 연동 SaaS 회사입니다. 외부 판매자에게 주문·재고·정산 데이터를 넘기는 API를 운영하며, 파트너사마다 고유한 키를 한 개씩 발급해 씁니다. 지난 10월 말부터 정산 데이터 조회가 실패했다는 파트너사 문의가 들어오기 시작했고, 같은 시점에 사내 게이트웨이 집계에서 알 수 없는 주소로 나가지 않은 외부 호출이 늘었습니다. 보안 담당은 키 발급 기록과 게이트웨이 로그, 운영 회의록을 뒤섞어 확인하다가 오늘까지 원인 정리를 끝내지 못했습니다. 아래 자료를 검토해 유출 경위를 분석하고 오늘 취할 조치와 우선순위를 정해 보고서로 제출합니다.
-
-■ 자료 1. 게이트웨이 접근 로그 요약
-# gateway/access/2024-11-04 요약 (KST)
-
-외부 IP 대역 203.***.***.*** / 키 식별자 prefix: pk_live_7f3c
-
-시간대 | 호출 건수 | 200 응답 | 401 응답 | 차단
-09시 | 312 | 286 | 26 | 0
-10시 | 587 | 541 | 46 | 3
-11시 | 640 | 588 | 52 | 7
-12시 | 233 | 209 | 24 | 1
-13시 | 705 | 651 | 54 | 9
-14시 | 891 | 802 | 89 | 14
-15시 | 662 | 604 | 58 | 11
-16시 | 430 | 397 | 33 | 5
-17시 | 288 | 264 | 24 | 2
-18시 | 0 | 0 | 0 | 0
-합계 | 4748 | 4342 | 406 | 52
-
-# 원시 로그 발췌
-[2024-11-04T09:14:22+09:00] WARN auth key=pk_live_7f3c*** ip=203.0.113.44 path=/v1/settlement/daily status=200
-[2024-11-04T09:37:58+09:00] WARN auth key=pk_live_7f3c*** ip=203.0.113.44 path=/v1/inventory/bulk status=200
-[2024-11-04T14:02:05+09:00] WARN auth key=pk_live_7f3c*** ip=203.
-
-■ 자료 2. API 키 발급 대장
-# 파트너사 API 키 관리 표 (2024-11-05 작성본)
-
-| 파트너사 | 키 식별자 prefix | 발급일 | 만료 예정 | 최근 순환 |
-| 가메이 유통 | pk_live_7f3c*** | 2024-08-06 | 2024-11-04 | 2회 |
-| 하루상사 | pk_live_2b91*** | 2024-10-15 | 2025-01-13 | 1회 |
-| 세움물산 | pk_live_5d48*** | 2024-11-02 | 2025-01-31 | 0회 |
-
-비고: 키는 파트너사별 1개만 발급한다. 사내에서 쓰는 테스트 키는 별도 표에서 관리한다.
-
-# 순환 이력 요약
-2024-08-06 가메이 유통 1차 발급
-2024-10-31 전 파트너사 키 일괄 순환 착수
-2024-11-02 세움물산 신규 발급
-
-■ 자료 3. 보안팀 메일
-발신: security-team@company-internal.example
-수신: infra-team@company-internal.example
-제목: [공유] 11월 4일 외부 호출 급증 집계 결과
-
-인프라팀,
-
-어제 하루 동안 게이트웨이에서 기록된 외부 호출은 총 5,120건으로 집계했습니다. 이 중 정산 관련 경로를 호출한 비중이 가장 컸고, 응답 코드가 401로 끝난 요청도 상당수였습니다.
-
-시간대별로는 13시부터 15시 사이에 호출이 몰려 있었습니다. 파트너사 키 중에서도 가메이 유통 건에 속한 키로 들어온 요청이 대부분이었습니다.
-
-다만 같은 기간 사내 네트워크에서 나간 정산 조회는 3건뿐이라, 전량이 외부에서 들어온 호출로 보입니다. 키 재발급 요청 메일이 어제 오후 4시 12분에 한 건 들어와 있어 확인 중입니다.
-
-집계 수치는 게이트웨이 로그를 기준으로 산출했습니다. 회신 주기 전에 키 순환 일정부터 먼저 맞춰 주시면 좋겠습니다.
-
-■ 자료 4. 분기 키 순환 회의록
-# 3분기 마지막 키 순환 회의록 (2024-10-31 16:00, 회의실 B)
-
-참석: 인프라팀 3명, 보안 담당 1명, 운영 담당 2명
-
-안건 1. 키 유효기간
-모든 파트너사 키는 발급일로부터 90일로 통일한다. 만료 7일 전 담당자에게 메일로 알린다.
-
-안건 2. 현재 사용 중 키 개수
-현재 사용 중인 키는 4개라고 정리했다. 세움물산이 이번 주 안에 추가 발급을 요청해 두었다.
-
-안건 3. 순환 착수일
-10월 31일에 전 파트너사 키 일괄 순환을 착수하기로 했다. 신규 발급분은 11월 중순까지 반영한다.
-
-안건 4. 유출 문의 대응
-정산 조회 실패 문의가 들어온 파트너사에는 재발급 절차를 안내한다. 재발급 요청 메일은 운영 담당이 하루에 한 번 모아서 처리한다.
-
-다음 순환 점검일은 12월 말로 정했다.',
-    '자료를 검토해 알 수 없는 외부 호출이 늘어난 경위를 분석하고, 오늘 취할 조치와 우선순위를 정해 보고서 한 부를 제출하세요. 보고서에는 다음을 포함해야 합니다.
-
-1. 시간대별 호출 건수를 합산한 값과 메일에 적힌 총 호출 건수를 각각 적고, 두 수치를 대조한 결과를 설명
-2. 키 발급 대장과 회의록에 적힌 키 개수·유효기간 기록을 나란히 비교해, 키 관리 체계의 허점을 지적
-3. 유출 경로를 복수의 가설로 나누고 각 가설을 뒷받침하는 자료의 수치를 인용
-4. 오늘 취할 조치를 우선순위로 나열하고, 각 조치의 근거가 되는 자료를 명시
-5. 키 순환 주정과 담당자 알림 시점을 다시 설계한 안을 제시',
-    '- 시간대별 호출 건수의 합계가 메일에 적힌 총 호출 건수와 맞지 않는다는 점을 보여 준다. 집계 수치가 어디서 어긋났는지 스스로 찾아야 원인 분석의 출발점이 된다. (자료: "합계 | 4748 | 4342 | 406 | 52")
-- 회의록에 적힌 키 개수와 발급 대장에 기재된 키가 서로 달라, 키 관리 기록이 실제로 신뢰할 수 있는지 판단해야 한다. (자료: "현재 사용 중인 키는 4개라고 정리했다.")',
-    '312 + 587 + 640 + 233 + 705 + 891 + 662 + 430 + 288 = 4748
-4748 != 5120
-312 + 587 + 640 + 233 + 705 + 891 + 662 + 430 + 288 - 52 = 4696
-4748 - 4342 = 406',
-    120, 68
-  FROM tbl_field f
-  WHERE f.field_name = '보안'
-    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '외부 연동 API 키 유출 정황과 호출 급증 원인 분석 보고서 작성')
-  RETURNING practice_problem_id
-)
-INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
-SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
-FROM p CROSS JOIN (VALUES
-    ('FIND', '알 수 없는 대역에서 기록된 첫 호출 시각을 로그에서 찾았는가', '09:14:22', NULL, 15),
-    ('FIND', '시간대별 표에서 호출 건수가 가장 높았던 값이 얼마인지 찾았는가', '891', NULL, 10),
-    ('JUDGE', '시간대별 호출 건수를 합산한 값과 메일에 적힌 총 호출 건수를 나란히 대조해 그 차이를 근거로 설명했는가', NULL, '["시간대별 표의 합산 값과 메일의 총 호출 건수를 각각 숫자로 적었다", "두 수치가 같지 않음을 지적하고 어느 쪽을 신뢰할지 판단했다"]', 20),
-    ('JUDGE', '키 발급 대장과 회의록의 키 개수·유효기간 기록을 비교해 키 관리 체계의 허점을 지적했는가', NULL, '["발급 대장에 기재된 키 목록과 회의록에 적힌 키 개수를 나란히 비교했다", "키 유효기간 90일 규칙이 실제 발급 기록에 적용되지 않은 지점을 짚었다"]', 20),
-    ('JUDGE', '유출 경로를 복수의 가설로 나누고 각 가설을 뒷받침하는 자료의 수치를 인용했는가', NULL, '["외부 유출, 내부 위조, 키 재사용 등 복수의 가설을 제시했다", "각 가설에 자료의 수치나 기록을 근거로 인용했다"]', 20),
-    ('JUDGE', '오늘 취할 조치를 우선순위로 나열하고 각 조치의 근거 자료를 명시했는가', NULL, '["조치에 우선순위를 부여하고 그 순서를 설명했다", "키 순환 주정과 담당자 알림 시점을 다시 설계한 안을 제시했다"]', 15)
-) AS v (item_type, item, expected_value, conditions, max_score);
-WITH p AS (
-  INSERT INTO tbl_practice_problem
-    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
   SELECT f.field_id, 'ADVANCED', '고객 첨부파일 저장 버킷의 공개 읽기 설정 변경 경위 분석',
     '■ 상황
 직원 62명이 일하는 온라인 견적 요청 관리 솔루션 회사입니다. 고객사가 계약서와 도면을 올리는 저장 버킷에 어제 오후부터 외부에서 파일을 내려받는 요청이 늘고, 일부 파일 주소가 검색에 노출되었습니다. 보안팀이 경위를 파악하려고 아래 자료를 모았습니다.
@@ -9274,77 +8832,140 @@ FROM p CROSS JOIN (VALUES
 WITH p AS (
   INSERT INTO tbl_practice_problem
     (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
-  SELECT f.field_id, 'ADVANCED', '외부 연동 서비스 계정 토큰 만료 오류 급증 원인 분석',
+  SELECT f.field_id, 'ADVANCED', '미등록 서비스 계정의 비정상 토큰 발급과 배치 실패 원인 분석',
     '■ 상황
-직원 120명이 일하는 이커머스 솔루션 회사로, 외부 파트너사에 주문과 재고 정보를 넘기는 API 게이트웨이를 직접 운영합니다. 지난주 화요일 오전부터 파트너사 연동 화면에서 401 오류가 쏟아진다는 제보가 들어왔고, 같은 날 고객사 담당자에게서도 연동 실패 문의가 34건 접수되었습니다. 게이트웨이 앞단에서 토큰을 발급하는 인증 서버와 파트너사별 서비스 계정 관리 기록을 뒤져봤지만, 어느 쪽에서 만료 주기가 어긋났는지 바로 확인되지는 않습니다. 보안팀과 운영팀이 함께 원인 자료를 모았습니다.
+직원 120명이 일하는 커머스 데이터 분석 SaaS 회사입니다. 사내 배치 작업은 5개의 서비스 계정으로 돌아가고, 각 계정의 상태와 키 만료일은 인프라팀이 관리하는 계정 관리표에 적힙니다. 어제 밤사이 주문 요약 집계 작업이 실패한 뒤, 오늘 오전에 서비스 계정이 3개 더 등록되어 있지 않다는 문의가 들어왔습니다. 인프라팀과 보안팀이 함께 원인을 확인하려고 아래 자료를 모았습니다.
 
-■ 자료 1. 게이트웨이 인증 로그
-[api-gateway/auth/access.log 2026-03-10]
-2026-03-10 09:12:44 WARN token.validate client=partner_a result=expired code=401 path=/v2/orders
-2026-03-10 09:12:47 WARN token.validate client=partner_a result=expired code=401 path=/v2/orders
-2026-03-10 09:14:02 INFO token.issued client=partner_a grant_type=client_credentials scope=order.read expires_in=2700
-2026-03-10 09:41:58 WARN token.validate client=partner_b result=invalid code=401 path=/v2/inventory
-2026-03-10 09:42:10 INFO token.issued client=partner_b grant_type=client_credentials scope=inventory.read expires_in=2700
-2026-03-10 10:05:33 WARN token.validate client=partner_c result=expired code=401 path=/v2/orders
-2026-03-10 10:05:41 INFO key
+■ 자료 1. 배치 잡 실행 로그
+[batch-exec.log, 2026-03-17]
+01:02:56 INFO  [etl-01] order-summary start
+01:03:19 ERROR [etl-02] token request failed - invalid_client (client_id=svc-etl-02)
+01:03:20 ERROR [etl-02] retry 1/5 failed - token request failed (client_id=svc-etl-02)
+01:03:21 ERROR [etl-02] retry 2/5 failed - token request failed (client_id=svc-etl-02)
+01:03:30 ERROR [etl-02] retry 3/5 failed - token request failed (client_id=svc-etl-02)
+01:03:41 ERROR [etl-02] retry 4/5 failed - token request failed (client_id=svc-etl-02)
+01:03:52 ERROR [etl-02] retry 5/5 failed - token request failed (client_id=svc-etl-02)
+01:03:52 ERROR [etl-02] abort - aborting batch (reason=auth_failed)
+01:04:12 INFO  [etl-03] order-summary a
 
-■ 자료 2. 서비스 계정 인벤토리 표
-[외부 연동 서비스 계정 인벤토리, 2026-03-09 작성]
-
-파트너사 | 서비스 계정 수 | 토큰 유효 기간(분) | 마지막 갱신일
-A상사 | 12 | 60 | 2026-02-11
-B물류 | 8 | 30 | 2026-01-28
-C유통 | 5 | 90 | 2026-02-14
-합계 | 27 | - | -
+■ 자료 2. 서비스 계정 인벤토리
+[cloud-it-service-accounts, 2026-03-17]
+계정 | 용도 | 상태 | 키 만료일 | 마지막 사용
+svc-etl-01 | 주문 요약 적재 | 활성 | 2026-07-31 | 2026-03-17
+svc-etl-02 | 재고 요약 적재 | 비활성 | 2026-01-31 | 2025-11-04
+svc-etl-03 | 매출 요약 적재 | 활성 | 2026-09-30 | 2026-03-17
+svc-bi-01 | 대시보드 조회 | 활성 | 2026-08-31 | 2026-03-17
+svc-partner-03 | 외부 리포트 발송 | 활성 | 2026-04-15 | 2026-03-17
 
 ■ 자료 3. 보안팀 메일
 보낸 사람: 보안팀 정하늘
-받는 사람: 운영팀, 개발팀
-제목: 3월 감사 대비 서비스 계정 점검 결과 공유
+받는 사람: 인프라팀
+제목: 오늘 오전 계정 관리표 확인 부탁드립니다
 
-안녕하세요, 보안팀입니다.
-감사 대비로 외부 연동에 쓰이는 서비스 계정을 전수 점검했습니다.
-현재 등록되어 있는 서비스 계정은 25개이며, 파트너사 3곳에 각각 발급되어 있습니다.
-계정별 토큰 유효 기간은 각 사의 연동 사양에 맞춰 30분에서 90분까지 다르게 설정되어 있습니다.
-만료 예정이 임박한 계정이 있어 이번 주 안에 갱신을 진행해 주세요.
+인프라팀, 오늘 오전에 확인 부탁드립니다.
+어제 밤사이 배치 잡이 실패한 뒤, 계정 관리표에svc-etl-02가 비활성으로 남아 있습니다.
+그런데 오늘 오전에 등록되지 않은 계정이 3개 더 있다는 문의가 들어왔습니다.
+계정 관리표에 없는 계정이 실제로 사용되고 있는지 확인해 주세요.
 
-■ 자료 4. OAuth 클라이언트 설정 파일
-# auth-server/oauth-client.yml (2026-03-01 배포본)
-oauth:
-  clients:
-    partner_a:
-      token-endpoint: /v2/token
-      access-token-ttl-minutes: 45
-      refresh-token-ttl-days: 30
-    partner_b:
-      token-endpoint: /v2/token
-      access-token-ttl-minutes: 30
-      refresh-token-ttl-days: 30
-    partner_c:
-      token-endpoint: /v2/token
-      access-token-ttl-minutes: 90
-      refresh-token-ttl-days: 30',
-    '자료를 검토해 토큰 만료 오류가 늘어난 원인을 정리하고, 오늘 취할 조치와 재발 방지 계획을 우선순위를 두어 A4 1쪽 보고서로 제출하세요.',
-    '- 인벤토리 표의 합계 행 계정 수가 각 행을 더한 값과 달라, 실제 등록 계정 수를 표와 메일 중 어디로 볼지 가려야 합니다. (자료: "합계 | 27")
-- 설정 파일의 A상사 토큰 유효 기간이 인벤토리 표에 적힌 60분과 달라, 어느 쪽이 실제 발급 주기인지 확인해야 합니다. (자료: "access-token-ttl-minutes: 45")',
-    '12 + 8 + 5 = 25
-25 != 27
-45 * 60 = 2700',
-    120, 65
+■ 자료 4. API 게이트웨이 요청 통계
+[api-gateway-stat, 2026-03-17]
+시간대 | 요청 수 | 실패 수
+00:00~01:00 | 12,431 | 87
+01:00~02:00 | 9,845 | 312
+02:00~03:00 | 7,204 | 156
+03:00~04:00 | 5,982 | 43
+합계 | 35,462 | 598',
+    '자료를 검토해 문제의 원인을 정리하고, 오늘 할 조치와 우선순위를 정해 보고서로 제출하세요.',
+    '- 인벤토리에는 비활성으로 적혀 있지만 로그에는 오늘 01:03에 토큰 요청이 시도되어, 계정이 실제로는 사용되고 있을 수 있음을 보여줍니다. (자료: "svc-etl-02 | 재고 요약 적재 | 비활성 | 2026-01-31 | 2025-11-04")
+- 배치 잡이 인증 실패로 중단되었음을 보여줍니다. (자료: "01:03:52 ERROR [etl-02] abort - aborting batch (reason=auth_failed)")',
+    '12,431 + 9,845 + 7,204 + 5,982 = 35,462
+87 + 312 + 156 + 43 = 598
+312 > 156',
+    120, 70
   FROM tbl_field f
   WHERE f.field_name = '보안'
     AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
-                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '외부 연동 서비스 계정 토큰 만료 오류 급증 원인 분석')
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '미등록 서비스 계정의 비정상 토큰 발급과 배치 실패 원인 분석')
   RETURNING practice_problem_id
 )
 INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
 SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
 FROM p CROSS JOIN (VALUES
-    ('FIND', '서비스 계정 인벤토리 표의 합계 행에 적힌 서비스 계정 수를 확인했는가', '27', NULL, 20),
-    ('FIND', 'OAuth 클라이언트 설정 파일에 적힌 A상사 토큰 유효 기간 값을 확인했는가', '45', NULL, 20),
-    ('JUDGE', '토큰 만료 오류의 원인을 자료 근거로 설명했는가', NULL, '["설정 파일의 토큰 유효 기간과 인벤토리 표에 적힌 기간이 다름을 지적한다", "로그의 발급 응답과 인벤토리 기록을 함께 인용해 근거로 든다", "표와 메일의 계정 수 값이 다름을 지적한다"]', 25),
-    ('JUDGE', '오늘 취할 조치와 우선순위를 정했는가', NULL, '["계정 수를 어느 자료 기준으로 셀지 정한다", "만료 예정 계정을 어떻게 갱신할지 적는다"]', 20),
-    ('JUDGE', '재발을 막을 확인 방법을 제시했는가', NULL, '["설정 파일과 인벤토리 기록의 기간을 대조하는 방법을 적는다", "갱신 이후 오류가 줄었는지 확인할 시점을 적는다"]', 15)
+    ('FIND', '인벤토리 표에서 원인이 되는 값을 찾았는가', '2026-01-31', NULL, 20),
+    ('FIND', '로그에서 원인이 되는 값을 찾았는가', '312', NULL, 20),
+    ('JUDGE', '원인을 자료 근거로 설명했는가', NULL, '["인벤토리의 계정 상태와 로그의 실패 기록을 함께 인용한다", "만료된 키나 비활성 계정 상태를 원인으로 지적한다"]', 25),
+    ('JUDGE', '오늘 할 조치와 우선순위를 정했는가', NULL, '["계정 상태 변경이나 키 갱신을 먼저 할 일로 제시한다", "이미 실패한 배치 작업을 어떻게 처리할지 적는다"]', 20),
+    ('JUDGE', '확인할 점과 이후 계획을 적었는가', NULL, '["인벤토리와 실제 사용 계정의 차이를 확인하는 방법을 적는다", "다음 점검 시점을 적는다"]', 15)
+) AS v (item_type, item, expected_value, conditions, max_score);
+WITH p AS (
+  INSERT INTO tbl_practice_problem
+    (field_id, difficulty, title, situation, requirement, intent, formula, estimated_minutes, pass_score)
+  SELECT f.field_id, 'ADVANCED', '외주 계약사 계정 접근 기록과 현황 대조 분석',
+    '■ 상황
+직원 120명이 재직하는 인사 관리 소프트웨어 개발 회사로, 고객사 340곳의 데이터를 클라우드에 저장해 서비스합니다. 최근 외부 감사 준비 과정에서 미회수 계정과 장기간 미사용 인증서가 지적되었고, 보안 담당 팀이 접근 기록과 계정 현황을 다시 확인해 정리 작업을 시작했습니다. 이번 달 한때 특정 시간대에 로그인 시도가 급증하는 지표가 관측되어 담당 부서가 자료를 모았습니다.
+
+■ 자료 1. 접근 관리 콘솔 요약
+[기간] 2025-03-01 ~ 2025-03-31
+[전체 로그인 시도] 48,210회
+[실패 로그인] 6,742회
+ - 비밀번호 오류: 5,437회
+ - 다중인증 실패: 1,305회
+[계정 잠금 발생] 274건
+[외주 계약사 계정] 총 63개, 이 중 활성 41개
+[금월 신규 발급 인증서] 9장 / [회수 완료] 6장
+
+■ 자료 2. 보안 담당자 메일
+발신: security-team@company-internal.example
+수신: audit-prep@example
+제목: 3월 계정 정리 현황 공유
+
+안녕하세요. 감사 대비 계정 정리 결과를 아래와 같이 공유합니다.
+외주 계약사 계정은 총 63개이며 이번 달 비활성 처리된 것은 18개입니다.
+나머지는 현재 진행 중이라고 확인받았습니다. 다중인증 재등록 주기는 365일로 운영되고 있으며, 이번 달에 재등록된 계정은 12개입니다.
+인증서 회수는 6건 완료되었고, 잔여분은 다음 주까지 처리할 예정입니다.
+감사 전까지 미사용 계정은 전부 비활성화하는 것을 목표로 합니다.
+
+■ 자료 3. 외주 계약사 접근 계정 명단
+[2025년 3월 말 기준]
+계정 A: 상태 활성, 마지막 로그인 2025-03-28 14:02:05
+계정 B: 상태 활성, 마지막 로그인 2025-03-27 09:41:33
+계정 C: 상태 비활성, 마지막 로그인 2025-01-17 18:22:47
+계정 D: 상태 비활성, 마지막 로그인 2025-02-03 11:05:19
+계정 E: 상태 활성, 마지막 로그인 2025-03-31 22:47:12
+계정 F: 상태 비활성, 마지막 로그인 2025-01-30 08:14:56
+[집계] 활성 41개, 비활성 22개, 합계 63개
+
+■ 자료 4. 인증 시스템 설정 발췌
+# access-control/config
+session_timeout_days: 90
+mfa_reregister_cycle_days: 730
+lockout_threshold_attempts: 5
+lockout_window_minutes: 30
+certificate_validity_days: 730
+inactive_account_disable_days: 60',
+    '자료를 검토해 이번 달 로그인 실패와 계정 상태 집계의 원인을 정리하고, 오늘 취할 조치와 이후 관리 계획을 보고서 형식으로 제출하세요. 숫자 근거를 함께 적어 주세요.',
+    '- 잠금 발생 건수를 그대로 읽어야 하는 핵심 수치입니다. (자료: "[계정 잠금 발생] 274건")
+- 명단 표의 합계와 메일의 비활성 처리 건수가 서로 달라, 어느 집계를 신뢰할지 판단해야 합니다. (자료: "[외주 계약사 계정] 총 63개, 이 중 활성 41개")
+- 설정상의 다중인증 재등록 주기와 메일에 적힌 365일이 달라, 정책과 실제 설정 중 어느 것이 운영 중인지를 가려야 합니다. (자료: "mfa_reregister_cycle_days: 730")',
+    '63 - 41 = 22
+5,437 + 1,305 = 6,742
+9 - 6 = 3',
+    120, 65
+  FROM tbl_field f
+  WHERE f.field_name = '보안'
+    AND NOT EXISTS (SELECT 1 FROM tbl_practice_problem e
+                    WHERE e.field_id = f.field_id AND e.difficulty = 'ADVANCED' AND e.title = '외주 계약사 계정 접근 기록과 현황 대조 분석')
+  RETURNING practice_problem_id
+)
+INSERT INTO tbl_practice_criteria (practice_problem_id, item_type, item, expected_value, conditions, max_score)
+SELECT p.practice_problem_id, v.item_type, v.item, v.expected_value, v.conditions::jsonb, v.max_score
+FROM p CROSS JOIN (VALUES
+    ('FIND', '이번 달 계정 잠금 발생 건수를 자료에서 확인해 적었는가', '274', NULL, 15),
+    ('FIND', '외주 계약사 계정의 활성·비활성 수치를 자료에서 확인해 적었는가', '63', NULL, 20),
+    ('JUDGE', '계정 상태와 활성·비활성 수치가 자료마다 다르게 집계된다는 점을 짚고, 어느 집계를 신뢰할지 근거를 들었는가', NULL, '["메일에 적힌 비활성 처리 건수와 명단 표의 활성·비활성 수치가 서로 다름을 지적한다", "두 집계가 왜 다른지 가능한 이유를 한 가지 이상 제시한다"]', 20),
+    ('JUDGE', '미사용·미회수 계정의 위험을 접근 권한 관점에서 설명했는가', NULL, '["다중인증 재등록 주기나 세션 만료, 인증서 유효 기간 같은 설정 값을 인용한다", "장기간 활동이 없는 계정이 어떤 위험을 만드는지 설명한다"]', 15),
+    ('JUDGE', '오늘 취할 조치와 우선순위를 단계적으로 제시했는가', NULL, '["즉시 비활성화할 계정과 확인이 필요한 계정을 구분해 제시한다", "조치의 실행 순서나 기준 시각·기한을 함께 적었다"]', 15),
+    ('JUDGE', '이후 관리 계획을 포함했는가', NULL, '["정기 점검 주기와 담당 부서를 명시했다", "점검 결과를 검증하는 방법을 서술했다"]', 15)
 ) AS v (item_type, item, expected_value, conditions, max_score);
 
 COMMIT;
