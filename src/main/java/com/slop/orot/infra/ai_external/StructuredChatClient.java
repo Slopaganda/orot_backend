@@ -1,6 +1,7 @@
 package com.slop.orot.infra.ai_external;
 
 import com.slop.orot.infra.ai.LlmException;
+import org.springframework.ai.chat.client.AdvisorParams;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -23,6 +24,7 @@ public class StructuredChatClient {
 
     /**
      * 모델을 골라 한 번 호출하고 답변을 type으로 바꾼다. 온도는 0으로 고정한다.
+     * type의 JSON schema를 OpenAI 구조화 출력(response_format=json_schema)으로 보내 답변 형식을 강제한다.
      *
      * @param model        호출할 모델 이름
      * @param systemPrompt 시스템 프롬프트
@@ -38,6 +40,7 @@ public class StructuredChatClient {
                     .system(systemPrompt)
                     .user(userPrompt)
                     .options(OpenAiChatOptions.builder().model(model).temperature(0.0))
+                    .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT)
                     .call()
                     .responseEntity(type);
         } catch (RuntimeException e) {
