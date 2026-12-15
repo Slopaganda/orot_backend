@@ -1,5 +1,6 @@
-package com.slop.orot.infra.ai;
+package com.slop.orot.infra.ai_external;
 
+import com.slop.orot.infra.ai.LlmException;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ResponseEntity;
 import org.springframework.ai.chat.model.ChatResponse;
