@@ -32,6 +32,23 @@ reviews:
     base_branches:
       - "^dev$"
 
+  # 기업 문제 AI 평가 코드만 적용. 다른 기능의 정규식 검사에는 적용하지 않는다.
+  path_instructions:
+    - path: "src/main/java/com/slop/orot/domain/evaluation/**"
+      instructions: |
+        기업 문제 AI 평가 코드다. 답안 사전 검토, 기준 평가, 신원 정보 가림, 평가 기준 노출 방지는
+        LLM 판단에 맡기는 것이 의도된 설계다. 모델이 지시를 어길 수 있다는 이유로
+        정규식, 키워드 목록, 문자열 비교 같은 규칙 기반 필터나 마스킹을 추가하라고 제안하지 않는다.
+        그런 우회 사례가 보이면 프롬프트 문구 개선으로만 제안한다.
+        리뷰는 기능 오류, 트랜잭션·동시성, 권한 검사, 재시도·상태 전이,
+        LLM 응답 형식 검증(항목 누락·중복)에 집중한다.
+        정규식과 AI의 역할 구분은 docs/backend-common-guide.md의 "기업 문제 평가: 정규식과 AI의 역할 나누기"를 따른다.
+    - path: "src/main/java/com/slop/orot/infra/ai_external/**"
+      instructions: |
+        기업 문제 AI 평가에서 쓰는 외부 LLM(OpenAI) 호출 코드다.
+        LLM 답변 내용을 정규식이나 규칙으로 다시 검사하는 코드를 제안하지 않는다.
+        예외 처리, 타임아웃, 설정 누락 위주로 리뷰한다.
+
 chat:
   # PR 댓글에 @coderabbitai로 질문하면 답변
-  auto_reply: true
+  auto_reply: true
