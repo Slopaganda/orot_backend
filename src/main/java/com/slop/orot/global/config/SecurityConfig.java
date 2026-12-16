@@ -69,6 +69,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/**").permitAll()
                         // S3 적용 전까지는 서버가 기업 이미지를 내려준다. <img> 요청에는 토큰이 없어 보기(GET)만 연다
                         .requestMatchers(HttpMethod.GET, "/api/company-images/**").permitAll()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
