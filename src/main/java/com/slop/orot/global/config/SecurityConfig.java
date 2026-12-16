@@ -65,15 +65,20 @@ public class SecurityConfig {
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(securityExceptionHandler).accessDeniedHandler(securityExceptionHandler))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // 로그아웃은 접속이 되야 로그아웃 가능
                         .requestMatchers("/api/auth/logout").authenticated()
+                        // 전체 허용
                         .requestMatchers("/api/auth/**").permitAll()
                         // S3 적용 전까지는 서버가 기업 이미지를 내려준다. <img> 요청에는 토큰이 없어 보기(GET)만 연다
                         .requestMatchers(HttpMethod.GET, "/api/company-images/**").permitAll()
+                        // ADMIN ROLE만 허용
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // COMPANY ROLE만 허용
                         .requestMatchers("/api/companies/**").hasRole("COMPANY")
                         .requestMatchers("/api/problems/me/**").hasRole("COMPANY")
                         .requestMatchers(HttpMethod.POST, "/api/problems", "/api/problems/analyze", "/api/problems/*/publish").hasRole("COMPANY")
                         .requestMatchers(HttpMethod.PUT, "/api/problems/*").hasRole("COMPANY")
+                        .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
