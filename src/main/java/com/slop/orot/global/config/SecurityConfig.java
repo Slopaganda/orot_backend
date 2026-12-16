@@ -78,6 +78,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/problems/me/**").hasRole("COMPANY")
                         .requestMatchers(HttpMethod.POST, "/api/problems", "/api/problems/analyze", "/api/problems/*/publish").hasRole("COMPANY")
                         .requestMatchers(HttpMethod.PUT, "/api/problems/*").hasRole("COMPANY")
+                        // 첨부 다운로드는 제출한 본인과 출제 기업이 받는다. 어떤 풀이를 받을 수 있는지는 서비스가 확인한다
+                        .requestMatchers(HttpMethod.GET, "/api/submissions/*/attachments/*").hasAnyRole("USER", "COMPANY")
                         // USER ROLE만 허용
                         .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
                         .requestMatchers("/api/practice/**", "/api/users/**").hasRole("USER")
