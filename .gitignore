@@ -49,3 +49,9 @@ out/
 application-secret.properties
 application-*.properties
 !application.properties
+
+### Claude Code ###
+.claude/
+
+### Uploads ###
+uploads/

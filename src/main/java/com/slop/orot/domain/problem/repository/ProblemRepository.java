@@ -1,0 +1,66 @@
+package com.slop.orot.domain.problem.repository;
+
+import com.slop.orot.domain.problem.entity.Problem;
+import com.slop.orot.domain.problem.entity.ProblemStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+
+public interface ProblemRepository extends JpaRepository<Problem, Long> {
+
+    // 본인 기업의 문제를 잠그고 조회한다. 같은 문제를 수정·게시하려는 다른 요청은 이 트랜잭션이 끝날 때까지 기다린다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Problem p where p.problemId = :problemId and p.company.companyId = :companyId")
+    Optional<Problem> findByIdForUpdate(@Param("problemId") Long problemId, @Param("companyId") Long companyId);
+
+    // 마감 시각이 지난 문제를 잠그고 조회한다. 자동 마감에 쓰며, 상태는 OPEN을 넘긴다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Problem p where p.status = :status and p.deadlineAt <= :now")
+    List<Problem> findExpiredForUpdate(@Param("status") ProblemStatus status, @Param("now") LocalDateTime now);
+
+    // 참여자용 상세 조회. 열람할 수 있는 상태의 문제만, 기업까지 한 번에 가져온다.
+    @Query("select p from Problem p join fetch p.company where p.problemId = :problemId and p.status in :statuses")
+    Optional<Problem> findViewableById(@Param("problemId") Long problemId, @Param("statuses") Collection<ProblemStatus> statuses);
+
+    // 참여자용 목록 조회. 상태, 분야, 검색어, 풀이 방식으로 거르고 기업까지 한 번에 가져온다.
+    // 검색어는 "%검색어%" 모양의 소문자 패턴이다. 검색어가 없으면 모두 해당하는 "%"를 넘긴다.
+    @Query(value = """
+            select p from Problem p join fetch p.company c
+            where p.status = :status
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
+              and (lower(p.title) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!'
+                   or exists (select 1 from p.tags t where lower(t) like :pattern escape '!'))
+              and ((:includePublic = true and p.timeLimitMinutes is null)
+                   or (:includePrivate = true and p.timeLimitMinutes is not null))
+            """,
+            countQuery = """
+            select count(p) from Problem p join p.company c
+            where p.status = :status
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
+              and (lower(p.title) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!'
+                   or exists (select 1 from p.tags t where lower(t) like :pattern escape '!'))
+              and ((:includePublic = true and p.timeLimitMinutes is null)
+                   or (:includePrivate = true and p.timeLimitMinutes is not null))
+            """)
+    Page<Problem> search(@Param("status") ProblemStatus status,
+                         @Param("fieldName") String fieldName,
+                         @Param("pattern") String pattern,
+                         @Param("includePublic") boolean includePublic,
+                         @Param("includePrivate") boolean includePrivate,
+                         Pageable pageable);
+}
