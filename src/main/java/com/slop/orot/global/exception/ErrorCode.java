@@ -73,9 +73,7 @@ public enum ErrorCode {
     PRACTICE_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "연습 문제를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // evaluation
-    EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다."),
-
-    ANONYMOUS_NO_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "익명 번호를 만들지 못했습니다. 잠시 후 다시 제출해 주세요.");
+    EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다.");
 
     private final HttpStatus status;
     private final String message;
