@@ -79,6 +79,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/problems", "/api/problems/analyze", "/api/problems/*/publish").hasRole("COMPANY")
                         .requestMatchers(HttpMethod.PUT, "/api/problems/*").hasRole("COMPANY")
                         // USER ROLE만 허용
+                        .requestMatchers("/api/problems/*/bookmark").hasRole("USER")
                         .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
                         .requestMatchers("/api/practice/**", "/api/users/**").hasRole("USER")
                         .anyRequest().authenticated())
