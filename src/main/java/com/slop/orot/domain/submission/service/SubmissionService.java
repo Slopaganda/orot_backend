@@ -226,7 +226,8 @@ public class SubmissionService {
      * @return 문제 정보, 공개 여부, (공개일 때) 문제 내용과 제출 답안, 참여자용 AI 피드백
      * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없을 때
      */
-    @Transactional(readOnly = true)
+    // 풀이와 평가를 따로 SELECT하므로, 그 사이 평가가 끝나도 한 응답 안의 값이 섞이지 않게 같은 스냅샷에서 읽는다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public MySubmissionDetailResponse getMyDetail(Long memberId, Long submissionId) {
         User user = findUser(memberId);
         Submission submission = submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId())
