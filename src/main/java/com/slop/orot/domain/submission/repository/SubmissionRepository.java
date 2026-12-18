@@ -27,24 +27,25 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     // [SUB-002, USER-002] 익명 번호 중복 확인
     boolean existsByAnonymousNo(String anomymousNo);
 
-    // [SUB-003] 내 풀이 목록. problem을 함께 가져와 문제 제목 조회 때 N+1이 나지 않게 한다.
-    //
+    // [SUB-003] 내 풀이 목록. problem과 company를 함께 가져와 문제 제목·기업명 조회 때 N+1이 나지 않게 한다.
+    // statuses는 비우지 않고 넘긴다. 상태 조건이 없으면 서비스에서 모든 상태를 넣는다.
     @Query(value = """
             select s from Submission s
-            join fetch s.problem
+            join fetch s.problem p
+            join fetch p.company
             where s.user.userId = :userId
-              and (:problemId is null or s.problem.problemId = :problemId)
-              and (:status is null or s.status = :status)
+              and (:problemId is null or p.problemId = :problemId)
+              and s.status in :statuses
             """,
             countQuery = """
             select count(s) from Submission s
             where s.user.userId = :userId
               and (:problemId is null or s.problem.problemId = :problemId)
-              and (:status is null or s.status = :status)
+              and s.status in :statuses
             """)
     Page<Submission> findMine(@Param("userId") Long userId,
                               @Param("problemId") Long problemId,
-                              @Param("status") SubmissionStatus status,
+                              @Param("statuses") Collection<SubmissionStatus> statuses,
                               Pageable pageable);
 
     // [SUB-006] 출제 기업의 첨부 접근 확인. AI 평가를 통과해 전달된 풀이만 허용한다.

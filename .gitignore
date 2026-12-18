@@ -55,3 +55,6 @@ application-*.properties
 
 ### Uploads ###
 uploads/
+
+### sql ###
+/infra/sql/samples/

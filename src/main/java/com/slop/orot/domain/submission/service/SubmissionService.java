@@ -7,6 +7,7 @@ import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.problem.repository.ProblemFieldRepository;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
 import com.slop.orot.domain.submission.dto.PrivacyCheckRequest;
+import com.slop.orot.domain.submission.dto.MySubmissionDetailResponse;
 import com.slop.orot.domain.submission.dto.PrivacyCheckResponse;
 import com.slop.orot.domain.submission.dto.SubmissionCreateRequest;
 import com.slop.orot.domain.submission.dto.SubmissionCreateResponse;
@@ -39,7 +40,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -191,7 +196,7 @@ public class SubmissionService {
      * @param memberId     로그인한 회원 ID
      * @param submissionId 조회할 풀이 ID
      * @return 풀이 상세, 문제 카드(평가 기준 제외), 평가 상태, 첨부 목록
-     * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없을 때
+     * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없거나, 취소한 풀이일 때
      */
     // 풀이·평가·첨부를 따로 SELECT하므로, 조회 중에 재참여가 커밋돼도 한 응답 안의 값이 섞이지 않게 같은 스냅샷에서 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -199,6 +204,10 @@ public class SubmissionService {
         User user = findUser(memberId);
         Submission submission = submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId())
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
+        // 취소한 풀이는 주소로 들어와도 열지 않는다. 비공개 문제는 취소 뒤 다시 참여할 수 없어서, 열어 주면 문제 본문이 새 나간다.
+        if (submission.getStatus() == SubmissionStatus.CANCELED) {
+            throw new BusinessException(ErrorCode.SUBMISSION_CANCELED);
+        }
 
         // 문제 카드에 쓸 분야 이름. 기업명은 같은 트랜잭션 안에서 지연 로딩으로 읽는다.
         List<String> fieldNames = problemFieldRepository.findAllWithField(submission.getProblem()).stream()
@@ -210,12 +219,35 @@ public class SubmissionService {
     }
 
     /**
+     * [API-SUB-11] 마이페이지 풀이 상세. 공개·비공개를 isPublic으로 구분하고, 비공개면 문제 내용과 답안을 주지 않는다.
+     *
+     * @param memberId     로그인한 회원 ID
+     * @param submissionId 조회할 풀이 ID
+     * @return 문제 정보, 공개 여부, (공개일 때) 문제 내용과 제출 답안, 참여자용 AI 피드백
+     * @throws BusinessException 참여자가 아니거나, 본인 풀이가 없을 때
+     */
+    @Transactional(readOnly = true)
+    public MySubmissionDetailResponse getMyDetail(Long memberId, Long submissionId) {
+        User user = findUser(memberId);
+        Submission submission = submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
+        return MySubmissionDetailResponse.from(submission, findFieldNames(submission.getProblem()),
+                evaluationRepository.findBySubmissionSubmissionId(submissionId).orElse(null));
+    }
+
+    private List<String> findFieldNames(Problem problem) {
+        return problemFieldRepository.findAllWithField(problem).stream()
+                .map(problemField -> problemField.getField().getFieldName())
+                .toList();
+    }
+
+    /**
      * [API-SUB-06] 내 제출 목록
      * 회원 ID는 토큰에서만 꺼낸다. 실무 풀이만 돌려주고, 연습 풀이는 /api/practice/submissions에서 조회한다.
      * 페이지 번호는 0부터 시작하고, 보내지 않으면 첫 페이지를 20개씩 최신순으로 돌려준다.
      *
      * @param memberId 로그인한 회원 ID
-     * @param request  문제 ID, 상태, 페이지 번호·크기
+     * @param request  문제 ID, 상태(여러 개 가능, 비우면 전체), 페이지 번호·크기
      * @return 풀이 요약 목록과 페이지 정보
      * @throws BusinessException 참여자가 아닐 때
      */
@@ -225,13 +257,30 @@ public class SubmissionService {
         int page = request.page() == null ? 0 : request.page();
         int size = request.size() == null ? DEFAULT_PAGE_SIZE : request.size();
 
+        Collection<SubmissionStatus> statuses = request.status() == null || request.status().isEmpty()
+                ? EnumSet.allOf(SubmissionStatus.class)
+                : request.status();
+
         Page<Submission> submissions = submissionRepository.findMine(
-                user.getUserId(), request.problemId(), request.status(),
+                user.getUserId(), request.problemId(), statuses,
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
+
+        // 목록에 나온 문제들의 분야를 한 번에 읽는다(N+1 방지).
+        List<Problem> problems = submissions.getContent().stream()
+                .map(Submission::getProblem)
+                .distinct()
+                .toList();
+        Map<Long, List<String>> fieldNamesByProblem = problems.isEmpty() ? Map.of()
+                : problemFieldRepository.findAllWithFieldByProblems(problems).stream()
+                .collect(Collectors.groupingBy(
+                        problemField -> problemField.getProblem().getProblemId(),
+                        Collectors.mapping(problemField -> problemField.getField().getFieldName(),
+                                Collectors.toList())));
 
         LocalDateTime now = LocalDateTime.now();
         List<SubmissionSummaryResponse> items = submissions.getContent().stream()
-                .map(s -> SubmissionSummaryResponse.from(s, now))
+                .map(s -> SubmissionSummaryResponse.from(s,
+                        fieldNamesByProblem.getOrDefault(s.getProblem().getProblemId(), List.of()), now))
                 .toList();
         return new SubmissionListResponse(items, page, size,
                 submissions.getTotalElements(), submissions.getTotalPages());
