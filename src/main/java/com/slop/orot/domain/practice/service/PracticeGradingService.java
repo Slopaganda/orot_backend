@@ -15,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -79,9 +80,18 @@ public class PracticeGradingService {
         }
 
         // 채점하는 동안 들어온 요청이 있으면 한 번 더 돈다. 이미 끝난 풀이면 gradeOnce가 LLM을 부르지 않고 넘어간다.
-        do {
-            gradeOnce(practiceSubmissionId);
-        } while (gradingRequests.compute(practiceSubmissionId, (id, count) -> count == 1 ? null : 1) != null);
+        boolean finished = false;
+        try {
+            do {
+                gradeOnce(practiceSubmissionId);
+            } while (gradingRequests.compute(practiceSubmissionId, (id, count) -> count == 1 ? null : 1) != null);
+            finished = true;
+        } finally {
+            // gradeOnce가 잡지 못한 오류(Error)로 끝나도 "채점 중" 표시를 지운다. 남아 있으면 이 풀이는 복구도 다시 채점도 되지 않는다.
+            if (!finished) {
+                gradingRequests.remove(practiceSubmissionId);
+            }
+        }
     }
 
     private void gradeOnce(Long practiceSubmissionId) {
@@ -124,6 +134,27 @@ public class PracticeGradingService {
 
         log.info("평가 중에 멈춰 있던 연습 풀이 {}건을 다시 채점합니다.", practiceSubmissionIds.size());
         practiceSubmissionIds.forEach(this::grade);
+    }
+
+    /**
+     * 제출한 지 오래됐는데 아직 평가 중(EVALUATING)인 풀이를 제출 순서대로 다시 채점한다.
+     * 지금 채점하고 있는 풀이는 멈춘 것이 아니므로 건너뛴다.
+     * 채점 줄에서 기다리던 풀이가 섞여도 괜찮다. 여기서 먼저 채점하면, 줄에서 차례가 왔을 때 이미 끝난 풀이라 넘어간다.
+     *
+     * @param submittedBefore 이 시각보다 먼저 제출된 풀이만 찾는다
+     * */
+    public void recoverStuck(LocalDateTime submittedBefore) {
+        List<Long> practiceSubmissionIds = practiceSubmissionRepository
+                .findIdsByStatusAndCreatedAtBefore(PracticeSubmissionStatus.EVALUATING, submittedBefore);
+
+        for (Long practiceSubmissionId : practiceSubmissionIds) {
+            if (gradingRequests.containsKey(practiceSubmissionId)) {
+                continue;
+            }
+
+            log.info("평가 중에 멈춘 연습 풀이를 다시 채점합니다. practiceSubmissionId={}", practiceSubmissionId);
+            grade(practiceSubmissionId);
+        }
     }
 
     // LLM 호출은 가끔 실패하고, 같은 입력에도 평가 항목과 맞지 않는 답이 올 수 있어 그런 실패는 다시 받아 본다.
