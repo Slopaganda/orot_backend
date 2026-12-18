@@ -114,7 +114,8 @@ public class PracticeProblemGenerationService {
             Duration attemptTimeout = remaining.compareTo(timeout) < 0 ? remaining : timeout;
 
             String userPrompt = practiceGenerationPromptBuilder.userPrompt(
-                    field.getFieldName(), request.difficulty(), request.topic(), existingTitles, previousProblems);
+                    field.getFieldName(), request.difficulty(), request.topic(), existingTitles, previousProblems,
+                    attempt, maxAttempts);
 
             String answer = null;
             PracticeProblemDraft draft;

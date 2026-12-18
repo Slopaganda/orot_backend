@@ -106,6 +106,30 @@ class PracticeProblemReviewerTest {
         assertThat(reviewer.review(withMoreMaterial(chunks + "재시도 10회\n", List.of("10 > 9")))).isEmpty();
     }
 
+    @Test
+    @DisplayName("숫자를 괄호로 감싸도 계산 결과와 단위 환산 숫자로 인정한다")
+    void review_parenthesizedLiteral() {
+        String more = "전체 9건 중 실패 3건\n";
+        assertThat(reviewer.review(withMoreMaterial(more, List.of("3 / 9 = (33.3)%", "33.3% < 60%")))).isEmpty();
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("72,000 / (1,000) = 72")))).isEmpty();
+        // 계산이 든 괄호 안의 숫자는 환산 숫자가 아니다.
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("72,000 / (1,000 + 0) = 72")))).hasSize(1);
+        // "(40)%"는 40%다. 자료의 40명은 근거가 아니다.
+        assertThat(reviewer.review(PracticeProblemDraftFixture.withFormulas(List.of("(40)% < 60%"))))
+                .singleElement().asString().contains("숫자 40%가");
+    }
+
+    @Test
+    @DisplayName("지수로 쓴 숫자의 일부는 계산식 숫자의 근거가 아니다")
+    void review_exponent() {
+        for (String exponent : List.of("1e-3%", "1E+3%", "1.5e3%", "2e3%")) {
+            assertThat(reviewer.review(withMoreMaterial("측정 오류율: " + exponent + "\n", List.of("3% < 60%"))))
+                    .as(exponent).singleElement().asString().contains("숫자 3%가");
+        }
+        assertThat(reviewer.review(withMoreMaterial("측정 오류율: 3%\n", List.of("3% < 60%")))).isEmpty();
+        assertThat(reviewer.review(withMoreMaterial("측정 오류율: 0.001%\n", List.of("0.001% < 60%")))).isEmpty();
+    }
+
     // 기본 초안의 마지막 자료 뒤에 글을 덧붙인 초안
     private static PracticeProblemDraft withMoreMaterial(String text, List<String> formulas) {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();

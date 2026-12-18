@@ -173,7 +173,7 @@ class PracticeProblemDraftValidatorTest {
     @DisplayName("평가 항목을 \"...\"으로 줄여 쓰거나 단서를 \"...\"만 옮기면 걸린다")
     void validate_placeholder() {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
-        List<PracticeCriteriaDraft> criteria = new java.util.ArrayList<>(valid.criteria());
+        List<PracticeCriteriaDraft> criteria = new ArrayList<>(valid.criteria());
         PracticeCriteriaDraft first = criteria.get(0);
         criteria.set(0, new PracticeCriteriaDraft(first.itemType(), "...(판단 항목)", first.expectedValue(),
                 first.conditions(), first.maxScore()));
@@ -385,5 +385,40 @@ class PracticeProblemDraftValidatorTest {
         PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
         return new PracticeProblemDraft(valid.title(), valid.situation(), valid.requirement(), valid.clues(),
                 valid.formulas(), valid.estimatedMinutes(), valid.passScore(), criteria);
+    }
+
+    @Test
+    @DisplayName("저장할 수 없는 NUL 문자가 어느 글에 있어도 걸린다")
+    void validate_nul() {
+        PracticeProblemDraft valid = PracticeProblemDraftFixture.valid();
+        String nul = String.valueOf((char) 0);
+        List<PracticeClueDraft> clues = List.of(
+                new PracticeClueDraft(valid.clues().get(0).quote(), "정산금이 규칙과 다르다." + nul));
+        List<PracticeClueDraft> quotes = List.of(
+                new PracticeClueDraft(valid.clues().get(0).quote() + nul, valid.clues().get(0).meaning()));
+        List<PracticeCriteriaDraft> criteria = new ArrayList<>(valid.criteria());
+        criteria.set(1, new PracticeCriteriaDraft("JUDGE", "원인을 설명했는가", "",
+                List.of("자료의 수치를 하나 이상 인용한다" + nul, "원인 가설을 하나 이상 제시한다"), 40));
+
+        List<PracticeProblemDraft> drafts = List.of(
+                nulDraft(valid, valid.title() + nul, valid.situation(), valid.requirement(), valid.clues(), valid.criteria()),
+                nulDraft(valid, valid.title(), valid.situation() + nul, valid.requirement(), valid.clues(), valid.criteria()),
+                nulDraft(valid, valid.title(), valid.situation(), valid.requirement() + nul, valid.clues(), valid.criteria()),
+                nulDraft(valid, valid.title(), valid.situation(), valid.requirement(), clues, valid.criteria()),
+                nulDraft(valid, valid.title(), valid.situation(), valid.requirement(), quotes, valid.criteria()),
+                nulDraft(valid, valid.title(), valid.situation(), valid.requirement(), valid.clues(), criteria));
+
+        assertThat(drafts).allSatisfy(draft -> assertThat(new PracticeProblemDraftValidator().validate(draft))
+                .singleElement().asString().contains("저장할 수 없는 문자"));
+        // 계산식의 NUL은 읽을 수 없는 식으로 이미 걸린다.
+        assertThat(new PracticeProblemDraftValidator().validate(
+                PracticeProblemDraftFixture.withFormulas(List.of("200,000 - 20,000 = 180,000" + nul)))).isNotEmpty();
+    }
+
+    private static PracticeProblemDraft nulDraft(PracticeProblemDraft valid, String title, String situation,
+                                                 String requirement, List<PracticeClueDraft> clues,
+                                                 List<PracticeCriteriaDraft> criteria) {
+        return new PracticeProblemDraft(title, situation, requirement, clues, valid.formulas(),
+                valid.estimatedMinutes(), valid.passScore(), criteria);
     }
 }
