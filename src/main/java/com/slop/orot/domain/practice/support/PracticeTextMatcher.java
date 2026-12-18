@@ -24,7 +24,7 @@ public final class PracticeTextMatcher {
     private static final Pattern YEAR = Pattern.compile("(?:19|20)\\d{2}");
     // 지수로 쓴 숫자 ("1e-3"). 정답 값은 지수로 쓰지 않으므로 그 일부가 값으로 잡히지 않게 지운다.
     private static final Pattern EXPONENT_NUMBER =
-            Pattern.compile("(?<![0-9A-Za-z])\\d+(?:\\.\\d+)?[eE][+\\-−]?\\d+(?!\\d)");
+            Pattern.compile("(?<![0-9A-Za-z])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?[eE][+\\-−]?\\d+(?!\\d)");
 
     private PracticeTextMatcher() {
     }

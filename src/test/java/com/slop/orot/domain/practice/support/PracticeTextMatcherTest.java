@@ -47,4 +47,10 @@ class PracticeTextMatcherTest {
         assertThat(PracticeTextMatcher.containsWholeValue("1", "오류율 1e-3%")).isFalse();
         assertThat(PracticeTextMatcher.containsWholeValue("3", "오류율 1e-3%, 재시도 3회")).isTrue();
     }
+
+    @Test
+    @DisplayName("containsWholeValue는 자릿수 쉼표가 있는 지수 숫자의 일부도 값으로 보지 않는다")
+    void containsWholeValue_exponentWithDigitGrouping() {
+        assertThat(PracticeTextMatcher.containsWholeValue("1", "변화율은 1,000e-3%이다")).isFalse();
+    }
 }
