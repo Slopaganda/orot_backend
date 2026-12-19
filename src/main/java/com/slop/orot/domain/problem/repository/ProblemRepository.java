@@ -44,6 +44,9 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
                    or exists (select 1 from p.tags t where lower(t) like :pattern escape '!'))
               and ((:includePublic = true and p.timeLimitMinutes is null)
                    or (:includePrivate = true and p.timeLimitMinutes is not null))
+              and (:bookmarkedOnly = false or exists (
+                    select 1 from ProblemBookmark b
+                    where b.problem = p and b.user.userId = :userId))
             """,
             countQuery = """
             select count(p) from Problem p join p.company c
@@ -56,12 +59,17 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
                    or exists (select 1 from p.tags t where lower(t) like :pattern escape '!'))
               and ((:includePublic = true and p.timeLimitMinutes is null)
                    or (:includePrivate = true and p.timeLimitMinutes is not null))
+              and (:bookmarkedOnly = false or exists (
+                    select 1 from ProblemBookmark b
+                    where b.problem = p and b.user.userId = :userId))
             """)
     Page<Problem> search(@Param("status") ProblemStatus status,
                          @Param("fieldName") String fieldName,
                          @Param("pattern") String pattern,
                          @Param("includePublic") boolean includePublic,
                          @Param("includePrivate") boolean includePrivate,
+                         @Param("bookmarkedOnly") boolean bookmarkedOnly,
+                         @Param("userId") Long userId,
                          Pageable pageable);
 
     // 기업의 출제 문제 목록. 본인 기업의 문제를 주어진 상태로 거른다.

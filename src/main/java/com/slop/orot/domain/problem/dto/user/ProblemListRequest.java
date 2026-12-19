@@ -23,6 +23,9 @@ public record ProblemListRequest(
         // 비공개 문제 포함 여부. 기본값 true
         Boolean includePrivate,
 
+        // true면 담은 문제만 본다. 기본값 false
+        Boolean bookmarkedOnly,
+
         // 정렬 기준. 기본값 DEADLINE
         ProblemSort sort,
 
