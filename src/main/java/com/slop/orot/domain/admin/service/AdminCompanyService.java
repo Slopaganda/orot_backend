@@ -12,7 +12,6 @@ import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -70,7 +69,8 @@ public class AdminCompanyService {
             throw new BusinessException(ErrorCode.COMPANY_NOT_REQUESTED);
         }
 
-        String reason = StringUtils.hasText(request.reason()) ? request.reason().trim() : null;
+        String trimmed = request.reason() == null ? null : request.reason().trim();
+        String reason = (trimmed == null || trimmed.isEmpty()) ? null : trimmed;
 
         if (request.decision() == VerificationDecision.APPROVE) {
             company.approve(reason);

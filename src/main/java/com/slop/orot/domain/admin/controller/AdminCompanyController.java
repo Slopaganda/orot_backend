@@ -6,7 +6,6 @@ import com.slop.orot.domain.admin.service.AdminCompanyService;
 import com.slop.orot.domain.company.dto.VerificationStatus;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import okhttp3.Response;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 

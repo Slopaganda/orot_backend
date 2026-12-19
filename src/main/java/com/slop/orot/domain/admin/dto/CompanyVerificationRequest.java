@@ -15,6 +15,6 @@ public record CompanyVerificationRequest(
     @AssertTrue(message = "반려 사유를 입력해 주세요.")
     public boolean isReasonValid() {
         return decision != VerificationDecision.REJECT ||
-                StringUtils.hasText(reason);
+                (reason != null && !reason.trim().isEmpty());
     }
 }
