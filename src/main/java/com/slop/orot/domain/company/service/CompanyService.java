@@ -2,6 +2,7 @@ package com.slop.orot.domain.company.service;
 
 import com.slop.orot.domain.company.dto.CompanyProfileResponse;
 import com.slop.orot.domain.company.dto.CompanyProfileUpdateRequest;
+import com.slop.orot.domain.company.dto.VerificationStatus;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.repository.CompanyRepository;
 import com.slop.orot.global.exception.BusinessException;
@@ -67,6 +68,9 @@ public class CompanyService {
         Company company = companyRepository.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
+        // 심사 중에는 관리자가 보는 내용이 바뀌지 않도록 수정을 막는다
+        validateNotUnderReview(company);
+
         // 값을 바꾼다. 반려된 기업은 심사 중으로 돌아가고 마지막 저장 시각도 갱신된다
         company.updateProfile(request.industry(), request.introduction());
 
@@ -94,6 +98,9 @@ public class CompanyService {
         // 로그인한 회원의 기업을 잠그고 읽는다
         Company company = companyRepository.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
+
+        // 심사 중에는 수정을 막는다. 파일을 저장하기 전에 확인해 쓸모없는 파일이 남지 않게 한다
+        validateNotUnderReview(company);
 
         // 지울 파일을 알 수 있게 옛 주소를 먼저 담아 둔다
         String oldImageUrl = company.getImageUrl();
@@ -133,6 +140,9 @@ public class CompanyService {
         Company company = companyRepository.findByMemberIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
+        // 심사 중에는 이미지가 없어도 수정 시각이 바뀌지 않도록 먼저 막는다
+        validateNotUnderReview(company);
+
         // 지울 파일을 알 수 있게 옛 주소를 먼저 담아 둔다
         String oldImageUrl = company.getImageUrl();
 
@@ -144,6 +154,13 @@ public class CompanyService {
         // 주소를 비우고, 저장이 성공하면 파일을 지운다
         company.changeImageUrl(null);
         deleteImageAfterCommit(oldImageUrl);
+    }
+
+    // 인증을 신청해 심사 중인 기업이면 수정을 막는다. 가입만 한 기업, 승인·반려된 기업은 수정할 수 있다
+    private void validateNotUnderReview(Company company) {
+        if (VerificationStatus.from(company) == VerificationStatus.PENDING) {
+            throw new BusinessException(ErrorCode.COMPANY_UNDER_REVIEW);
+        }
     }
 
     // 파일이 있고 허용한 확장자인지 확인한다. 크기 제한은 multipart 설정이 맡는다
