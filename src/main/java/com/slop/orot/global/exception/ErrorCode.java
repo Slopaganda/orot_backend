@@ -82,7 +82,8 @@ public enum ErrorCode {
     ADMIN_TARGET_FORBIDDEN(HttpStatus.FORBIDDEN, "관리자 계정은 변경할 수 없습니다."),
     CANCELED_PROBLEM(HttpStatus.CONFLICT, "취소됐거나 임시 저장 상태인 문제는 숨김 처리할 수 없습니다."),
     COMPANY_NOT_REQUESTED(HttpStatus.CONFLICT, "승인을 신청하지 않은 기업입니다."),
-    NOT_FAILED(HttpStatus.CONFLICT, "실패한 평가만 다시 실행할 수 있습니다.");
+    NOT_FAILED(HttpStatus.CONFLICT, "실패한 평가만 다시 실행할 수 있습니다."),
+    PROBLEM_NOT_EVALUABLE(HttpStatus.CONFLICT, "진행 중이거나 마감된 문제의 평가만 다시 실행할 수 있습니다.");
 
     private final HttpStatus status;
     private final String message;
