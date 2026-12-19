@@ -1,8 +1,15 @@
 package com.slop.orot.domain.member.repository;
 
 import com.slop.orot.domain.member.entity.Member;
+import com.slop.orot.domain.member.entity.MemberStatus;
+import com.slop.orot.domain.member.entity.Role;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.Optional;
 
 public interface MemberRepository extends JpaRepository<Member, Long> {
@@ -10,4 +17,24 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     boolean existsByEmail(String email);
 
     Optional<Member> findByEmail(String email);
+
+    /**
+     * 유형, 상태, 회원 ID 검색어로 거른 회원을 조회한다.
+     *
+     * @param roles    포함할 회원 유형
+     * @param statuses 포함할 계정 상태
+     * @param pattern  회원 ID에 적용할 LIKE 패턴
+     * @param pageable 페이지와 정렬
+     * @return 조건에 맞는 회원
+     */
+    @Query("""
+            select m from Member m
+            where m.role in :roles
+              and m.status in :statuses
+              and cast(m.memberId as string) like :pattern
+            """)
+    Page<Member> search(@Param("roles") Collection<Role> roles,
+                        @Param("statuses") Collection<MemberStatus> statuses,
+                        @Param("pattern") String pattern,
+                        Pageable pageable);
 }
