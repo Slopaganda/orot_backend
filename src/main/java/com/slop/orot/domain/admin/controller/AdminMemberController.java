@@ -2,6 +2,8 @@ package com.slop.orot.domain.admin.controller;
 
 import com.slop.orot.domain.admin.dto.AdminMemberListRequest;
 import com.slop.orot.domain.admin.dto.AdminMemberListResponse;
+import com.slop.orot.domain.admin.dto.AdminMemberResponse;
+import com.slop.orot.domain.admin.dto.AdminMemberStatusRequest;
 import com.slop.orot.domain.admin.service.AdminMemberService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -25,5 +27,19 @@ public class AdminMemberController {
     public ResponseEntity<AdminMemberListResponse> getMembers(
             @Valid @ModelAttribute AdminMemberListRequest request) {
         return ResponseEntity.ok(adminMemberService.getMembers(request));
+    }
+
+    /**
+     * 회원 비활성화·활성화 API (관리자 전용)
+     *
+     * @param memberId 대상 회원 ID
+     * @param request  ACTIVE 또는 SUSPENDED, 사유
+     * @return 200, 변경된 회원. 회원이 없으면 404, 관리자 계정이면 403, 탈퇴했거나 같은 상태면 409
+     */
+    @PatchMapping("/{memberId}/status")
+    public ResponseEntity<AdminMemberResponse> changeStatus(
+            @PathVariable Long memberId,
+            @Valid @RequestBody AdminMemberStatusRequest request) {
+        return ResponseEntity.ok(adminMemberService.changeStatus(memberId, request));
     }
 }

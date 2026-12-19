@@ -3,9 +3,11 @@ package com.slop.orot.domain.member.repository;
 import com.slop.orot.domain.member.entity.Member;
 import com.slop.orot.domain.member.entity.MemberStatus;
 import com.slop.orot.domain.member.entity.Role;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,6 +19,16 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     boolean existsByEmail(String email);
 
     Optional<Member> findByEmail(String email);
+    
+    /**
+     * 회원 행을 잠그고 조회한다. 같은 회원을 동시에 처리해도 한 번만 반영된다.
+     *
+     * @param memberId 회원 ID
+     * @return 회원, 없으면 빈 Optional
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select m from Member m where m.memberId = :memberId")
+    Optional<Member> findByIdForUpdate(@Param("memberId") Long memberId);
 
     /**
      * 유형, 상태, 회원 ID 검색어로 거른 회원을 조회한다.
