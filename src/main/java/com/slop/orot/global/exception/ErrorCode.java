@@ -74,7 +74,16 @@ public enum ErrorCode {
     PRACTICE_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "연습 문제를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
     // evaluation
-    EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다.");
+    EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다."),
+
+    // admin
+    MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
+    ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리된 요청입니다."),
+    WITHDRAWN_MEMBER(HttpStatus.CONFLICT, "탈퇴한 회원의 상태는 변경할 수 없습니다."),
+    ADMIN_TARGET_FORBIDDEN(HttpStatus.FORBIDDEN, "관리자 계정은 변경할 수 없습니다."),
+    CANCELED_PROBLEM(HttpStatus.CONFLICT, "취소됐거나 임시 저장 상태인 문제는 숨김 처리할 수 없습니다."),
+    COMPANY_NOT_REQUESTED(HttpStatus.CONFLICT, "승인을 신청하지 않은 기업입니다."),
+    NOT_FAILED(HttpStatus.CONFLICT, "실패한 평가만 다시 실행할 수 있습니다.");
 
     private final HttpStatus status;
     private final String message;

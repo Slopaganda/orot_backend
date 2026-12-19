@@ -44,6 +44,10 @@ public class Company {
 
     private LocalDateTime processedAt;
 
+    // 승인 또는 반려 사유를 500자 이내로 받음
+    @Column(columnDefinition = "TEXT")
+    private String processedReason;
+
     @Builder
     private Company(Member member, String companyName, String businessNumber, String industry, String introduction) {
         this.member = member;
@@ -61,6 +65,7 @@ public class Company {
         if (this.processStatus == CompanyStatus.REJECTED) {
             this.processStatus = CompanyStatus.PENDING;
             this.processedAt = null;
+            this.processedReason = null;
         }
         // 관리자 목록에서 최신순으로 다시 올라오도록 회원의 수정 시각도 갱신한다
         this.member.touchUpdatedAt();
@@ -70,5 +75,19 @@ public class Company {
     public void changeImageUrl(String imageUrl) {
         this.imageUrl = imageUrl;
         this.member.touchUpdatedAt();
+    }
+
+    // 관리자 승인(사유선택)
+    public void approve(String reason) {
+        this.processStatus = CompanyStatus.APPROVED;
+        this.processedAt = LocalDateTime.now();
+        this.processedReason = reason;
+    }
+
+    // 관리자 반려. 정보를 고쳐 저장하면 updateProfile()이 다시 심사 대상으로 되돌림
+    public void reject(String reason) {
+        this.processStatus = CompanyStatus.REJECTED;
+        this.processedAt = LocalDateTime.now();
+        this.processedReason = reason;
     }
 }
