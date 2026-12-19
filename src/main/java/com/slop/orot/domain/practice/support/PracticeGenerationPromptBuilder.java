@@ -87,10 +87,13 @@ public class PracticeGenerationPromptBuilder {
      * @param topic 관리자가 정한 주제. 없으면 null
      * @param existingTitles 같은 분야와 난이도에 이미 있는 문제 제목
      * @param previousProblems 지난번 생성 결과가 검증에 걸린 이유. 처음이면 빈 목록
+     * @param attempt 몇 번째 시도인지(1부터)
+     * @param maxAttempts 시도할 수 있는 횟수
      * @return LLM에 보낼 입력
      * */
     public String userPrompt(String fieldName, Difficulty difficulty, String topic,
-                             List<String> existingTitles, List<String> previousProblems) {
+                             List<String> existingTitles, List<String> previousProblems,
+                             int attempt, int maxAttempts) {
         StringBuilder prompt = new StringBuilder();
         prompt.append("[입력]\n")
                 .append("분야: ").append(fieldName).append('\n')
@@ -105,6 +108,15 @@ public class PracticeGenerationPromptBuilder {
         if (!existingTitles.isEmpty()) {
             prompt.append("\n[이미 있는 문제]\n");
             existingTitles.forEach(title -> prompt.append("- ").append(title).append('\n'));
+        }
+
+        if (attempt > 1) {
+            prompt.append("\n[시도]\n")
+                    .append(maxAttempts).append("번 중 ").append(attempt).append("번째 시도입니다.");
+            if (attempt == maxAttempts) {
+                prompt.append(" 마지막 시도이니 규칙을 하나씩 확인하며 만듭니다.");
+            }
+            prompt.append('\n');
         }
 
         if (!previousProblems.isEmpty()) {
