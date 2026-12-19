@@ -114,6 +114,24 @@ public class Evaluation {
         this.requeued = true;
     }
 
+    /**
+     * [ADMIN-002] 관리자 재시도. 자동 재시도 여부와 상관없이 처음부터 다시 시도하도록 되돌린다.
+     * 시도 횟수를 0으로 되돌리고 자동 재시도는 다시 돌지 않게 한다.
+     */
+    public void requeueByAdmin() {
+        this.status = EvaluationStatus.PENDING;
+        this.evaluatedAt = null;
+        this.retryCount = 0;
+        this.requeued = true;
+    }
+
+    /**
+     * @return 평가가 실패(FAILED) 상태이면 true
+     */
+    public boolean isFailed() {
+        return this.status == EvaluationStatus.FAILED;
+    }
+
     public boolean isPending() {
         return this.status == EvaluationStatus.PENDING;
     }

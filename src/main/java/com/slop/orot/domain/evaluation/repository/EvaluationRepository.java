@@ -50,4 +50,14 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, Long> {
             """)
     List<Evaluation> findRequeueableForUpdate(@Param("failedBefore") LocalDateTime failedBefore,
                                               Pageable pageable);
+
+    // [ADMIN-002] FAILED 평가를 최근 순으로 읽는다. 풀이·문제를 함께 읽어 N+1을 막는다.
+    @Query("""
+            select e from Evaluation e
+            join fetch e.submission s
+            join fetch s.problem
+            where e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.FAILED
+            order by e.evaluationId desc
+            """)
+    List<Evaluation> findFailedWithSubmission();
 }
