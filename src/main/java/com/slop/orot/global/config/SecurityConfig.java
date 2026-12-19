@@ -73,15 +73,13 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/company-images/**").permitAll()
                         // ADMIN ROLE만 허용
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        // COMPANY ROLE만 허용
-                        .requestMatchers("/api/companies/**").hasRole("COMPANY")
-                        .requestMatchers("/api/problems/me/**").hasRole("COMPANY")
-                        .requestMatchers(HttpMethod.POST, "/api/problems", "/api/problems/analyze", "/api/problems/*/publish").hasRole("COMPANY")
-                        .requestMatchers(HttpMethod.PUT, "/api/problems/*").hasRole("COMPANY")
                         // USER ROLE만 허용
-                        .requestMatchers("/api/problems/*/bookmark").hasRole("USER")
+                        .requestMatchers("/api/problems/user/**").hasRole("USER")
                         .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
                         .requestMatchers("/api/practice/**", "/api/users/**").hasRole("USER")
+                        // COMPANY ROLE만 허용
+                        .requestMatchers("/api/problems/**").hasRole("COMPANY")
+                        .requestMatchers("/api/companies/**").hasRole("COMPANY")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
