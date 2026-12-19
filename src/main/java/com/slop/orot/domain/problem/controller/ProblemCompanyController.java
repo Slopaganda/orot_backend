@@ -1,5 +1,7 @@
 package com.slop.orot.domain.problem.controller;
 
+import com.slop.orot.domain.problem.dto.company.ProblemListRequest;
+import com.slop.orot.domain.problem.dto.company.ProblemListResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemAnalyzeRequest;
 import com.slop.orot.domain.problem.dto.company.ProblemAnalyzeResponse;
 import com.slop.orot.domain.problem.dto.company.ProblemCreateRequest;
@@ -16,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -78,20 +81,6 @@ public class ProblemCompanyController {
     }
 
     /**
-     * 내 기업의 문제 한 건 조회 API
-     * 임시 저장한 문제를 이어서 수정할 때 사용한다.
-     *
-     * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
-     * @param problemId 조회할 문제 ID
-     * @return 문제의 전체 항목
-     * */
-    @GetMapping("/me/{problemId}")
-    public ResponseEntity<ProblemDetailResponse> getMyProblem(@AuthenticationPrincipal Long memberId,
-                                                              @PathVariable Long problemId) {
-        return ResponseEntity.ok(problemService.getMyProblem(memberId, problemId));
-    }
-
-    /**
      * 문제 분야·태그 추천 API
      * 작성 중인 제목, 상황, 요구사항을 AI에게 보내 추천받는다. 아무것도 저장하지 않는다.
      *
@@ -103,5 +92,33 @@ public class ProblemCompanyController {
     public ResponseEntity<ProblemAnalyzeResponse> analyzeProblem(@AuthenticationPrincipal Long memberId,
                                                                  @Valid @RequestBody ProblemAnalyzeRequest request) {
         return ResponseEntity.ok(problemAnalysisService.analyze(memberId, request));
+    }
+
+    /**
+     * 내 기업의 문제 목록 조회 API
+     * 임시 저장(DRAFT), 모집 중(OPEN), 마감(CLOSED) 문제를 상태로 거르고 최근 수정순으로 내려준다.
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param request  상태, 페이지 번호·크기 (모두 선택)
+     * @return 문제 목록과 페이지 정보
+     * */
+    @GetMapping("/me")
+    public ResponseEntity<ProblemListResponse> getMyProblems(@AuthenticationPrincipal Long memberId,
+                                                               @Valid @ModelAttribute ProblemListRequest request) {
+        return ResponseEntity.ok(problemService.getMyProblems(memberId, request));
+    }
+
+    /**
+     * 내 기업의 문제 한 건 조회 API
+     * 임시 저장한 문제를 이어서 수정할 때 사용한다.
+     *
+     * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param problemId 조회할 문제 ID
+     * @return 문제의 전체 항목
+     * */
+    @GetMapping("/me/{problemId}")
+    public ResponseEntity<ProblemDetailResponse> getMyProblem(@AuthenticationPrincipal Long memberId,
+                                                              @PathVariable Long problemId) {
+        return ResponseEntity.ok(problemService.getMyProblem(memberId, problemId));
     }
 }
