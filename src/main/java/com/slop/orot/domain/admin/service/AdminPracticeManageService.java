@@ -8,6 +8,7 @@ import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeProblemStatus;
 import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
+import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.practice.support.PracticeProblemReviewer;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
@@ -28,6 +29,7 @@ public class AdminPracticeManageService {
     private final PracticeProblemRepository practiceProblemRepository;
     private final PracticeCriteriaRepository practiceCriteriaRepository;
     private final PracticeProblemReviewer practiceProblemReviewer;
+    private final PracticeSubmissionRepository practiceSubmissionRepository;
 
     /**
      * 연습 문제 하나를 평가 기준과 함께 돌려준다.
@@ -66,6 +68,12 @@ public class AdminPracticeManageService {
     @Transactional
     public AdminPracticeDetailResponse updateProblem(Long practiceProblemId, AdminPracticeUpdateRequest request) {
         PracticeProblem problem = findProblem(practiceProblemId);
+
+        // 제출한 풀이는 현재 본문으로 채점하므로, 풀이가 있으면 본문을 바꾸지 않는다
+        if (practiceSubmissionRepository.existsByPracticeProblem(problem)) {
+            throw new BusinessException(ErrorCode.PRACTICE_PROBLEM_HAS_SUBMISSIONS);
+        }
+
         problem.edit(request.title(), request.situation(), request.requirement());
 
         if (request.publish() || problem.getStatus() == PracticeProblemStatus.PUBLISHED) {
