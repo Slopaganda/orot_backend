@@ -66,4 +66,39 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
 
     // 기업의 출제 문제 목록. 본인 기업의 문제를 주어진 상태로 거른다.
     Page<Problem> findByCompanyCompanyIdAndStatusIn(Long companyId, Collection<ProblemStatus> statuses, Pageable pageable);
+
+
+    /**
+     * 관리자용 문제 목록. 상태와 검색어(문제 ID, 기업명)로 거르고 기업까지 한 번에 가져온다.
+     *
+     * @param statuses 포함할 문제 상태
+     * @param pattern  소문자 LIKE 패턴, 이스케이프 문자는 !
+     * @param pageable 페이지와 정렬
+     * @return 조건에 맞는 문제
+     */
+    @Query(value = """
+            select p from Problem p join fetch p.company c
+            where p.status in :statuses
+              and (cast(p.problemId as string) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!')
+            """,
+            countQuery = """
+            select count(p) from Problem p join p.company c
+            where p.status in :statuses
+              and (cast(p.problemId as string) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!')
+            """)
+    Page<Problem> searchForAdmin(@Param("statuses") Collection<ProblemStatus> statuses,
+                                 @Param("pattern") String pattern,
+                                 Pageable pageable);
+
+    /**
+     * 관리자가 처리할 문제를 잠그고 조회한다. 자동 마감이나 다른 관리자 요청과 겹치지 않게 한다.
+     *
+     * @param problemId 문제 ID
+     * @return 문제, 없으면 빈 Optional
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Problem p where p.problemId = :problemId")
+    Optional<Problem> findByIdForAdminUpdate(@Param("problemId") Long problemId);
 }
