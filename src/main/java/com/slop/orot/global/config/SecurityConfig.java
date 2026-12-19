@@ -73,6 +73,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/company-images/**").permitAll()
                         // ADMIN ROLE만 허용
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // 참여자 메인과 실무 문제 목록은 로그인 없이 볼 수 있다
+                        .requestMatchers(HttpMethod.GET, "/api/problems/user").permitAll()
                         // USER ROLE만 허용
                         .requestMatchers("/api/problems/user/**").hasRole("USER")
                         .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
