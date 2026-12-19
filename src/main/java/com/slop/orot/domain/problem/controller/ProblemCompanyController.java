@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/problems")
 @RequiredArgsConstructor
-public class ProblemController {
+public class ProblemCompanyController {
 
     private final ProblemService problemService;
     private final ProblemAnalysisService problemAnalysisService;
