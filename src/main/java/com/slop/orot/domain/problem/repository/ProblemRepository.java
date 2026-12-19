@@ -63,4 +63,7 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
                          @Param("includePublic") boolean includePublic,
                          @Param("includePrivate") boolean includePrivate,
                          Pageable pageable);
+
+    // 기업의 출제 문제 목록. 본인 기업의 문제를 주어진 상태로 거른다.
+    Page<Problem> findByCompanyCompanyIdAndStatusIn(Long companyId, Collection<ProblemStatus> statuses, Pageable pageable);
 }

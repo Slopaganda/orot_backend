@@ -101,4 +101,21 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     // [EVAL] 기업용 평가 상세. 이 문제의 합격 풀이만 찾는다.
     Optional<Submission> findBySubmissionIdAndProblemProblemIdAndStatus(Long submissionId, Long problemId,
                                                                         SubmissionStatus status);
+
+    // 기업 문제 목록의 참여자 수. 제출한 풀이(제출 이후 상태)만 센다. 작성 중·취소·기한 만료는 제외한다.
+    @Query("""
+            select s.problem.problemId as problemId, count(s) as participantCount
+            from Submission s
+            where s.problem.problemId in :problemIds
+              and s.status in :statuses
+            group by s.problem.problemId
+            """)
+    List<ParticipantCount> countParticipants(@Param("problemIds") Collection<Long> problemIds,
+                                             @Param("statuses") Collection<SubmissionStatus> statuses);
+
+    interface ParticipantCount {
+        Long getProblemId();
+
+        long getParticipantCount();
+    }
 }
