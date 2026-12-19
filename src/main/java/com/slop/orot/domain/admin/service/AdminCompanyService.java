@@ -69,8 +69,7 @@ public class AdminCompanyService {
             throw new BusinessException(ErrorCode.COMPANY_NOT_REQUESTED);
         }
 
-        String trimmed = request.reason() == null ? null : request.reason().trim();
-        String reason = (trimmed == null || trimmed.isEmpty()) ? null : trimmed;
+        String reason = request.normalizedReason();
 
         if (request.decision() == VerificationDecision.APPROVE) {
             company.approve(reason);

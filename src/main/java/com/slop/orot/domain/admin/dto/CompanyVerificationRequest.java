@@ -13,8 +13,18 @@ public record CompanyVerificationRequest(
         String reason
 ) {
     @AssertTrue(message = "반려 사유를 입력해 주세요.")
+    // 검증과 저장이 같은 기준을 쓰도록 사유 정규화를 여기 한 곳에 둔다.
+    // strip()은 NUL을 지우지 않아서 먼저 없앤다.
+    public String normalizedReason() {
+        if (reason == null) {
+            return null;
+        }
+        String cleaned = reason.replace("\u0000", "").strip();
+        return cleaned.isEmpty() ? null : cleaned;
+    }
+
+    @AssertTrue(message = "반려 사유를 입력해 주세요.")
     public boolean isReasonValid() {
-        return decision != VerificationDecision.REJECT ||
-                (reason != null && !reason.trim().isEmpty());
+        return decision != VerificationDecision.REJECT || normalizedReason() != null;
     }
 }
