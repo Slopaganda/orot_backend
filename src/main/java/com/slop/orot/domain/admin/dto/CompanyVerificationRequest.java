@@ -12,7 +12,6 @@ public record CompanyVerificationRequest(
         @CodePointLength(max = 500, message = "사유는 500자 이내로 입력해 주세요.")
         String reason
 ) {
-    @AssertTrue(message = "반려 사유를 입력해 주세요.")
     // 검증과 저장이 같은 기준을 쓰도록 사유 정규화를 여기 한 곳에 둔다.
     // strip()은 NUL을 지우지 않아서 먼저 없앤다.
     public String normalizedReason() {
