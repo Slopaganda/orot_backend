@@ -56,19 +56,24 @@ public class AdminPracticeManageService {
     }
 
     /**
-     * 연습 문제의 제목·상황·요구사항을 고친다. 평가 기준은 고치지 않는다.
-     * 공개를 요청했거나 이미 공개된 문제는 숫자 검사를 다시 한다.
-     * 통과하면 공개하고, 걸리면 고친 내용은 저장한 채 확인 필요로 두고 사유를 남긴다.
+     * 확인 필요(NEEDS_CHECK) 상태인 연습 문제의 제목·상황·요구사항을 고친다. 평가 기준은 고치지 않는다.
+     * 공개된 문제는 참여자가 이미 받아 갔을 수 있어 고치지 않는다.
+     * 공개를 요청하면 숫자 검사를 다시 하고, 걸리면 확인 필요로 두고 사유를 남긴다.
      *
      * @param practiceProblemId 고칠 연습 문제 ID
      * @param request 제목, 상황, 요구사항, 공개 여부
      * @return 저장한 뒤의 문제 내용. 검사 결과는 status와 checkReason으로 알 수 있다
-     * @throws BusinessException PRACTICE_PROBLEM_NOT_FOUND: 문제가 없을 때
+     * @throws BusinessException PRACTICE_PROBLEM_NOT_FOUND: 문제가 없을 때,
+     *                           PRACTICE_PROBLEM_NOT_EDITABLE: 공개된 문제일 때,
+     *                           PRACTICE_PROBLEM_HAS_SUBMISSIONS: 제출한 풀이가 있을 때
      */
     @Transactional
     public AdminPracticeDetailResponse updateProblem(Long practiceProblemId, AdminPracticeUpdateRequest request) {
         PracticeProblem problem = findProblem(practiceProblemId);
 
+        if (problem.getStatus() == PracticeProblemStatus.PUBLISHED) {
+            throw new BusinessException(ErrorCode.PRACTICE_PROBLEM_NOT_EDITABLE);
+        }
         // 제출한 풀이는 현재 본문으로 채점하므로, 풀이가 있으면 본문을 바꾸지 않는다
         if (practiceSubmissionRepository.existsByPracticeProblem(problem)) {
             throw new BusinessException(ErrorCode.PRACTICE_PROBLEM_HAS_SUBMISSIONS);
@@ -76,7 +81,7 @@ public class AdminPracticeManageService {
 
         problem.edit(request.title(), request.situation(), request.requirement());
 
-        if (request.publish() || problem.getStatus() == PracticeProblemStatus.PUBLISHED) {
+        if (request.publish()) {
             List<String> reasons = checkNumbers(problem);
             if (reasons.isEmpty()) {
                 problem.publish();
