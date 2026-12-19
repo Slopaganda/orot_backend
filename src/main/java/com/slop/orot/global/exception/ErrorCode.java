@@ -60,6 +60,7 @@ public enum ErrorCode {
     SUBMISSION_NOT_EDITABLE(HttpStatus.CONFLICT, "작성 중인 풀이만 수정할 수 있습니다."),
     SUBMISSION_ALREADY_SUBMITTED(HttpStatus.CONFLICT, "이미 제출한 풀이입니다."),
     SUBMISSION_NOT_CANCELABLE(HttpStatus.CONFLICT, "작성 중이거나 제출한 풀이만 취소할 수 있습니다."),
+    SUBMISSION_CANCELED(HttpStatus.CONFLICT, "취소한 풀이는 열 수 없습니다."),
     // Spring 7에서 UNPROCESSABLE_ENTITY가 deprecated. IDE에서 UNPROCESSABLE_CONTENT가 없으면 UNPROCESSABLE_ENTITY로.
     PRIVACY_DETECTED(HttpStatus.UNPROCESSABLE_CONTENT, "풀이에 개인정보가 포함되어 있습니다. 개인정보 검토 결과를 확인해 수정해 주세요."),
 

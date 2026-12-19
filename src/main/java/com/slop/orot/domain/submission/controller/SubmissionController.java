@@ -1,5 +1,6 @@
 package com.slop.orot.domain.submission.controller;
 
+import com.slop.orot.domain.submission.dto.MySubmissionDetailResponse;
 import com.slop.orot.domain.submission.dto.SubmissionCreateRequest;
 import com.slop.orot.domain.submission.dto.SubmissionCreateResponse;
 import com.slop.orot.domain.submission.dto.SubmissionListRequest;
@@ -93,10 +94,24 @@ public class SubmissionController {
     }
 
     /**
+     * [API-SUB-11] 마이페이지 풀이 상세 API. 비공개 문제면 문제 내용과 답안은 null이다.
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param submissionId 조회할 풀이 ID
+     * @return 200, 문제 정보·공개 여부·(공개일 때) 문제 내용과 답안·AI 피드백
+     */
+    @GetMapping("/{submissionId}/detail")
+    public ResponseEntity<MySubmissionDetailResponse> getMyDetail(
+            @AuthenticationPrincipal Long memberId,
+            @PathVariable Long submissionId) {
+        return ResponseEntity.ok(submissionService.getMyDetail(memberId, submissionId));
+    }
+
+    /**
      * [API-SUB-06] 내 제출 목록 API
      *
      * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
-     * @param submissionListRequest 문제 ID, 상태, 페이지 번호·크기가 담긴 쿼리 파라미터
+     * @param submissionListRequest 문제 ID, 상태(여러 개 가능), 페이지 번호·크기가 담긴 쿼리 파라미터
      * @return 200, 풀이 요약 목록과 페이지 정보
      */
     @GetMapping
