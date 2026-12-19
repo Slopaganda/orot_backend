@@ -92,4 +92,32 @@ public interface PracticeProblemRepository extends JpaRepository<PracticeProblem
     List<String> findRecentTitles(@Param("fieldId") Long fieldId,
                                   @Param("difficulty") Difficulty difficulty,
                                   Pageable pageable);
+
+    /**
+     * [ADMIN-003] 상태와 관계없이 모든 연습 문제를 최근에 만든 것부터 조회
+     * 응답에 분야 이름이 필요해서 분야를 함께 읽어 온다.
+     *
+     * @return 연습 문제 목록, 없으면 빈 목록
+     * */
+    @Query("""
+            select p
+            from PracticeProblem p
+            join fetch p.field
+            order by p.createdAt desc, p.practiceProblemId desc
+            """)
+    List<PracticeProblem> findAllWithField();
+
+    /**
+     * [ADMIN-003] 상태와 관계없이 연습 문제 하나를 분야와 함께 조회
+     *
+     * @param practiceProblemId 조회할 연습 문제 ID
+     * @return 연습 문제, 없으면 빈 Optional
+     * */
+    @Query("""
+            select p
+            from PracticeProblem p
+            join fetch p.field
+            where p.practiceProblemId = :practiceProblemId
+            """)
+    Optional<PracticeProblem> findByIdWithField(@Param("practiceProblemId") Long practiceProblemId);
 }
