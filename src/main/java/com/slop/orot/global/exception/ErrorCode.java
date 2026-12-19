@@ -51,6 +51,8 @@ public enum ErrorCode {
     PRACTICE_ANSWER_TOO_LONG(HttpStatus.BAD_REQUEST, "답안이 최대 글자 수를 초과했습니다."),
     PRACTICE_SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "연습 풀이를 찾을 수 없습니다."),
     PRACTICE_REGRADE_NOT_ALLOWED(HttpStatus.CONFLICT, "채점에 실패한 풀이만 다시 채점할 수 있습니다."),
+    PRACTICE_PROBLEM_HAS_SUBMISSIONS(HttpStatus.CONFLICT, "제출한 풀이가 있는 연습 문제는 수정할 수 없습니다."),
+    PRACTICE_PROBLEM_NOT_EDITABLE(HttpStatus.CONFLICT, "확인이 필요한 상태의 연습 문제만 수정할 수 있습니다."),
 
     // submission
     SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "풀이를 찾을 수 없습니다."),

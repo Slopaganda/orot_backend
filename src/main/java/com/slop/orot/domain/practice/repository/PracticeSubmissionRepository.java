@@ -1,6 +1,7 @@
 package com.slop.orot.domain.practice.repository;
 
 import com.slop.orot.domain.practice.entity.Difficulty;
+import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
 import jakarta.persistence.LockModeType;
@@ -100,4 +101,12 @@ public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubm
             where s.practiceSubmissionId = :practiceSubmissionId
             """)
     Optional<PracticeSubmission> findByIdForUpdate(@Param("practiceSubmissionId") Long practiceSubmissionId);
+
+    /**
+     * [ADMIN-003] 문제에 제출된 풀이가 있는지 확인
+     *
+     * @param practiceProblem 확인할 연습 문제
+     * @return 상태와 관계없이 풀이가 하나라도 있으면 true
+     * */
+    boolean existsByPracticeProblem(PracticeProblem practiceProblem);
 }
