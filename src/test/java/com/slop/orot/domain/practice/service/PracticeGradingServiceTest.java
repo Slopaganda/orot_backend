@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -294,6 +295,62 @@ class PracticeGradingServiceTest {
 
         verify(practiceSubmissionRepository, never()).findWithProblemById(any());
         verify(llmClient, never()).complete(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("오래 멈춘 풀이를 제출 순서대로 채점하고, 하나가 실패해도 나머지는 계속 채점한다")
+    void recoverStuck_gradesOldEvaluating() {
+        LocalDateTime submittedBefore = LocalDateTime.of(2026, 12, 18, 12, 0);
+        given(practiceSubmissionRepository.findIdsByStatusAndCreatedAtBefore(
+                PracticeSubmissionStatus.EVALUATING, submittedBefore)).willReturn(List.of(30L, SUBMISSION_ID));
+        given(practiceSubmissionRepository.findWithProblemById(30L)).willReturn(Optional.empty());
+        givenSubmissionAndCriteria();
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+
+        practiceGradingService.recoverStuck(submittedBefore);
+
+        InOrder inOrder = inOrder(practiceScoringService);
+        inOrder.verify(practiceScoringService).fail(30L);
+        inOrder.verify(practiceScoringService).score(eq(SUBMISSION_ID), any(), any());
+    }
+
+    @Test
+    @DisplayName("지금 채점하고 있는 풀이는 멈춘 것으로 보지 않는다")
+    void recoverStuck_alreadyGrading_skips() throws Exception {
+        given(practiceSubmissionRepository.findIdsByStatusAndCreatedAtBefore(any(), any()))
+                .willReturn(List.of(SUBMISSION_ID));
+        givenSubmissionAndCriteria();
+        CountDownLatch llmCalled = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+            llmCalled.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return LLM_ANSWER;
+        });
+
+        Thread first = new Thread(() -> practiceGradingService.grade(SUBMISSION_ID));
+        first.start();
+        assertThat(llmCalled.await(5, TimeUnit.SECONDS)).isTrue();
+
+        practiceGradingService.recoverStuck(LocalDateTime.now());
+        release.countDown();
+        first.join(5000);
+
+        // 건너뛰었으므로 채점이 끝난 뒤 다시 확인하는 일도 없다.
+        verify(practiceSubmissionRepository, times(1)).findWithProblemById(SUBMISSION_ID);
+    }
+
+    @Test
+    @DisplayName("채점이 예상 못 한 오류(Error)로 끝나도 그 풀이를 다시 채점할 수 있다")
+    void grade_error_canGradeAgain() {
+        givenSubmissionAndCriteria();
+        given(llmClient.complete(anyString(), anyString(), anyMap()))
+                .willThrow(new StackOverflowError()).willReturn(LLM_ANSWER);
+
+        assertThatThrownBy(() -> practiceGradingService.grade(SUBMISSION_ID)).isInstanceOf(StackOverflowError.class);
+        practiceGradingService.grade(SUBMISSION_ID);
+
+        verify(practiceScoringService).score(eq(SUBMISSION_ID), any(), any());
     }
 
     private void givenSubmissionAndCriteria() {
