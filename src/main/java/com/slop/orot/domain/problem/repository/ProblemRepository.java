@@ -91,4 +91,14 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     Page<Problem> searchForAdmin(@Param("statuses") Collection<ProblemStatus> statuses,
                                  @Param("pattern") String pattern,
                                  Pageable pageable);
+
+    /**
+     * 관리자가 처리할 문제를 잠그고 조회한다. 자동 마감이나 다른 관리자 요청과 겹치지 않게 한다.
+     *
+     * @param problemId 문제 ID
+     * @return 문제, 없으면 빈 Optional
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Problem p where p.problemId = :problemId")
+    Optional<Problem> findByIdForAdminUpdate(@Param("problemId") Long problemId);
 }

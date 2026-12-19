@@ -3,6 +3,7 @@ package com.slop.orot.domain.admin.service;
 import com.slop.orot.domain.admin.dto.AdminProblemListRequest;
 import com.slop.orot.domain.admin.dto.AdminProblemListResponse;
 import com.slop.orot.domain.admin.dto.AdminProblemResponse;
+import com.slop.orot.domain.admin.dto.AdminProblemVisibilityRequest;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
@@ -16,6 +17,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
@@ -81,5 +83,39 @@ public class AdminProblemService {
                 .replace("%", "!%")
                 .replace("_", "!_");
         return "%" + escaped + "%";
+    }
+
+    /**
+     * 문제를 숨기거나 숨김을 해제한다.
+     *
+     * @param problemId 문제 ID
+     * @param request   숨김 여부와 사유
+     * @return 변경된 문제
+     * @throws BusinessException PROBLEM_NOT_FOUND: 문제가 없을 때,
+     *                           CANCELED_PROBLEM: 취소됐거나 임시 저장 상태일 때,
+     *                           ALREADY_PROCESSED: 이미 숨겼거나, 숨기지 않은 문제를 해제할 때
+     */
+    @Transactional
+    public AdminProblemResponse changeVisibility(Long problemId, AdminProblemVisibilityRequest request) {
+        Problem problem = problemRepository.findByIdForAdminUpdate(problemId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
+
+        if (problem.getStatus() == ProblemStatus.DRAFT || problem.getStatus() == ProblemStatus.CANCELED) {
+            throw new BusinessException(ErrorCode.CANCELED_PROBLEM);
+        }
+
+        boolean hidden = problem.getStatus() == ProblemStatus.HIDDEN;
+        // 숨긴 문제를 다시 숨기거나, 보이는 문제를 해제하는 요청은 거절한다.
+        if (hidden != request.visible()) {
+            throw new BusinessException(ErrorCode.ALREADY_PROCESSED);
+        }
+
+        if (request.visible()) {
+            problem.unhide(LocalDateTime.now());
+        } else {
+            problem.hide();
+        }
+
+        return AdminProblemResponse.from(problem);
     }
 }
