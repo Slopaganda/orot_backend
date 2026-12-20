@@ -32,7 +32,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -78,7 +77,6 @@ class AnswerReviewQueryServiceTest {
     @Spy
     private CriteriaParser criteriaParser = new CriteriaParser();
 
-    @InjectMocks
     private AnswerReviewQueryService service;
 
     private Company company;
@@ -86,6 +84,10 @@ class AnswerReviewQueryServiceTest {
     @BeforeEach
     void setUp() {
         company = company(COMPANY_ID);
+        AnswerReviewAccessChecker accessChecker =
+                new AnswerReviewAccessChecker(companyRepository, problemRepository, answerReviewStatsRepository);
+        service = new AnswerReviewQueryService(accessChecker, submissionRepository, submissionFileRepository,
+                evaluationRepository, contactRequestRepository, answerReviewStatsRepository, criteriaParser);
     }
 
     private static Company company(Long companyId) {
