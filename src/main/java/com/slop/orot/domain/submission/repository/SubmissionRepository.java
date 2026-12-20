@@ -99,12 +99,17 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     // 마감이 지난 작성 중(DRAFT) 풀이를 한 번에 만료(EXPIRED)로 바꾼다.
     // 제한시간이 있는 문제는 사람마다 마감이 달라서, 문제 마감일이 아닌 풀이의 마감 시각(deadlineAt)으로 판단한다.
     // 풀이 내역이 마지막 저장 시각(updatedAt)으로 정렬되므로 updatedAt은 바꾸지 않는다.
+    // 저장·제출·첨부 중이라 잠긴 풀이는 기다리지 않고 건너뛴다(SKIP LOCKED). 스케줄러 스레드를 다른 작업과 같이 쓰므로
+    // 여기서 기다리면 문제 마감과 평가도 늦어진다. 건너뛴 풀이는 다음 실행(1분 뒤)에 만료된다.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("""
-            update Submission s
-            set s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.EXPIRED
-            where s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.DRAFT
-              and s.deadlineAt <= :now
+    @Query(nativeQuery = true, value = """
+            update tbl_submission
+            set status = 'EXPIRED'
+            where status = 'DRAFT'
+              and submission_id in (
+                    select submission_id from tbl_submission
+                    where status = 'DRAFT' and deadline_at <= :now
+                    for update skip locked)
             """)
     int expireDrafts(@Param("now") LocalDateTime now);
 
