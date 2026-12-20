@@ -111,7 +111,7 @@ public class ProblemCompanyController {
 
     /**
      * 내 기업의 문제 한 건 조회 API
-     * 임시 저장한 문제를 이어서 수정할 때 사용한다.
+     * 임시 저장한 문제를 이어서 수정할 때와 모집 중·마감 문제의 상세 화면에서 사용한다.
      *
      * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
      * @param problemId 조회할 문제 ID
