@@ -100,7 +100,7 @@ public class AdminMemberService {
     }
 
     /**
-     * 회원을 비활성화하거나 다시 활성화한다. 저장이 확정되면 Refresh Token을 지운다.
+     * 회원을 비활성화하거나 다시 활성화한다. 두 경우 모두 Refresh Token을 지운다.
      *
      * @param memberId 대상 회원 ID
      * @param request  바꿀 상태와 사유
@@ -128,12 +128,13 @@ public class AdminMemberService {
 
         if (request.status() == MemberStatus.SUSPENDED) {
             member.suspend();
+            // 확정된 뒤에 지운다. 삭제에 실패해도 재발급은 상태 검사로 막힌다.
+            deleteRefreshTokenAfterCommit(memberId);
         } else {
+            // 활성화 전에 지운다. 삭제에 실패하면 예외가 나서 계정이 비활성 상태로 남는다.
+            refreshTokenRepository.delete(memberId);
             member.activate();
         }
-
-        // 활성화할 때도 지워, 남아 있던 예전 토큰이 다시 쓰이지 않게 한다.
-        deleteRefreshTokenAfterCommit(memberId);
 
         return AdminMemberResponse.from(member);
     }
