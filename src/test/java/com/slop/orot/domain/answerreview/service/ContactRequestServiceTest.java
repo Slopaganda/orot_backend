@@ -5,6 +5,7 @@ import com.slop.orot.domain.answerreview.dto.ContactStatus;
 import com.slop.orot.domain.answerreview.entity.ContactRequest;
 import com.slop.orot.domain.answerreview.repository.ContactRequestRepository;
 import com.slop.orot.domain.company.entity.Company;
+import com.slop.orot.domain.company.entity.CompanyStatus;
 import com.slop.orot.domain.member.entity.Member;
 import com.slop.orot.domain.member.entity.MemberStatus;
 import com.slop.orot.domain.member.entity.Role;
@@ -59,6 +60,7 @@ class ContactRequestServiceTest {
     void setUp() {
         company = Company.builder().companyName("오롯커머스").businessNumber("9990000101").build();
         ReflectionTestUtils.setField(company, "companyId", COMPANY_ID);
+        ReflectionTestUtils.setField(company, "processStatus", CompanyStatus.APPROVED);
         Member member = Member.builder().email(EMAIL).password("pw").role(Role.USER).build();
         ReflectionTestUtils.setField(member, "status", MemberStatus.ACTIVE);
         user = User.builder().member(member).nickname("참여자1").build();
@@ -191,5 +193,15 @@ class ContactRequestServiceTest {
         assertThatThrownBy(() -> service.request(MEMBER_ID, PROBLEM_ID, SUBMISSION_ID))
                 .extracting("errorCode").isEqualTo(ErrorCode.SUBMISSION_NOT_FOUND);
         verify(contactRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("승인되지 않은 기업이면 CONTACT_COMPANY_NOT_APPROVED이고 답안을 읽지 않는다")
+    void companyNotApproved() {
+        ReflectionTestUtils.setField(company, "processStatus", CompanyStatus.REJECTED);
+
+        assertThatThrownBy(() -> service.request(MEMBER_ID, PROBLEM_ID, SUBMISSION_ID))
+                .extracting("errorCode").isEqualTo(ErrorCode.CONTACT_COMPANY_NOT_APPROVED);
+        verify(submissionRepository, never()).findPassedByIdAndProblemIdForUpdate(any(), any());
     }
 }

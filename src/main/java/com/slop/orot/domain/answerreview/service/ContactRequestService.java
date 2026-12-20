@@ -4,6 +4,7 @@ import com.slop.orot.domain.answerreview.dto.ContactResponse;
 import com.slop.orot.domain.answerreview.entity.ContactRequest;
 import com.slop.orot.domain.answerreview.repository.ContactRequestRepository;
 import com.slop.orot.domain.company.entity.Company;
+import com.slop.orot.domain.company.entity.CompanyStatus;
 import com.slop.orot.domain.member.entity.Member;
 import com.slop.orot.domain.member.entity.MemberStatus;
 import com.slop.orot.domain.submission.entity.Submission;
@@ -40,12 +41,17 @@ public class ContactRequestService {
      * @param problemId    문제 ID
      * @param submissionId 풀이 ID
      * @return 요청 결과. 이메일은 PROVIDED일 때만 담는다.
-     * @throws BusinessException 내 기업의 마감 문제가 아니거나, AI 평가 중이거나, 이 문제의 통과 답안이 아닐 때(404),
+     * @throws BusinessException 승인되지 않은 기업일 때(CONTACT_COMPANY_NOT_APPROVED),
+     *                           내 기업의 마감 문제가 아니거나, AI 평가 중이거나, 이 문제의 통과 답안이 아닐 때(404),
      *                           거절된 뒤 7일이 지나지 않았을 때(CONTACT_REQUEST_TOO_EARLY)
      * */
     @Transactional
     public ContactResponse request(Long memberId, Long problemId, Long submissionId) {
         Company company = accessChecker.findCompany(memberId);
+        // 승인(APPROVED)된 기업만 연락처를 요청할 수 있다. 문제를 게시한 뒤 승인 상태가 바뀌었을 수 있어 요청 때 다시 확인한다.
+        if (company.getProcessStatus() != CompanyStatus.APPROVED) {
+            throw new BusinessException(ErrorCode.CONTACT_COMPANY_NOT_APPROVED);
+        }
         accessChecker.checkReviewable(company, problemId);
         Submission submission = submissionRepository.findPassedByIdAndProblemIdForUpdate(submissionId, problemId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
