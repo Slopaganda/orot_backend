@@ -32,7 +32,6 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
     Optional<Problem> findViewableById(@Param("problemId") Long problemId, @Param("statuses") Collection<ProblemStatus> statuses);
 
     // 참여자용 목록 조회. 상태, 분야, 검색어, 풀이 방식으로 거르고 기업까지 한 번에 가져온다.
-    // 검색어는 "%검색어%" 모양의 소문자 패턴이다. 검색어가 없으면 모두 해당하는 "%"를 넘긴다.
     @Query(value = """
             select p from Problem p join fetch p.company c
             where p.status = :status
@@ -72,6 +71,28 @@ public interface ProblemRepository extends JpaRepository<Problem, Long> {
                          @Param("userId") Long userId,
                          Pageable pageable);
 
-    // 기업의 출제 문제 목록. 본인 기업의 문제를 주어진 상태로 거른다.
-    Page<Problem> findByCompanyCompanyIdAndStatusIn(Long companyId, Collection<ProblemStatus> statuses, Pageable pageable);
+    // 기업의 출제 문제 목록. 본인 기업의 문제를 상태로 거르고, 제목 검색어와 분야로 더 거른다.
+    @Query(value = """
+            select p from Problem p
+            where p.company.companyId = :companyId
+              and p.status = :status
+              and lower(p.title) like :pattern escape '!'
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
+            """,
+            countQuery = """
+            select count(p) from Problem p
+            where p.company.companyId = :companyId
+              and p.status = :status
+              and lower(p.title) like :pattern escape '!'
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
+            """)
+    Page<Problem> searchMine(@Param("companyId") Long companyId,
+                             @Param("status") ProblemStatus status,
+                             @Param("pattern") String pattern,
+                             @Param("fieldName") String fieldName,
+                             Pageable pageable);
 }
