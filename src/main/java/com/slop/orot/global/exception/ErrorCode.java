@@ -38,6 +38,7 @@ public enum ErrorCode {
     COMPANY_NOT_FOUND(HttpStatus.NOT_FOUND, "기업 정보를 찾을 수 없습니다."),
     COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 문제를 출제할 수 있습니다."),
     COMPANY_IMAGE_INVALID(HttpStatus.BAD_REQUEST, "기업 이미지는 jpg, png, webp 파일만 가능합니다."),
+    COMPANY_UNDER_REVIEW(HttpStatus.CONFLICT, "심사 중에는 기업 정보를 수정할 수 없습니다."),
 
     // 문제 출제 에러
     PROBLEM_NOT_FOUND(HttpStatus.NOT_FOUND, "해당 문제를 찾을 수 없습니다."),
@@ -51,6 +52,8 @@ public enum ErrorCode {
     PRACTICE_ANSWER_TOO_LONG(HttpStatus.BAD_REQUEST, "답안이 최대 글자 수를 초과했습니다."),
     PRACTICE_SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "연습 풀이를 찾을 수 없습니다."),
     PRACTICE_REGRADE_NOT_ALLOWED(HttpStatus.CONFLICT, "채점에 실패한 풀이만 다시 채점할 수 있습니다."),
+    PRACTICE_PROBLEM_HAS_SUBMISSIONS(HttpStatus.CONFLICT, "제출한 풀이가 있는 연습 문제는 수정할 수 없습니다."),
+    PRACTICE_PROBLEM_NOT_EDITABLE(HttpStatus.CONFLICT, "확인이 필요한 상태의 연습 문제만 수정할 수 있습니다."),
 
     // submission
     SUBMISSION_NOT_FOUND(HttpStatus.NOT_FOUND, "풀이를 찾을 수 없습니다."),

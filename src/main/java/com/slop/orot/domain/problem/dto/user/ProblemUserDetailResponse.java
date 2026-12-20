@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * 참여자용 문제 상세 응답. 평가 기준(criteria)은 넣지 않는다.
- * 비공개 문제(제한시간 있음)는 마감돼도 상황과 요구사항을 null로 내려준다.
+ * 비공개 문제(제한시간 있음)는 상황과 요구사항을 null로 내려준다.
  * 기업 정보를 쓰므로 company를 fetch join으로 가져온 문제에서만 만든다.
  */
 public record ProblemUserDetailResponse(
@@ -23,7 +23,8 @@ public record ProblemUserDetailResponse(
         LocalDateTime publishedAt,
         LocalDateTime deadlineAt,
         Integer timeLimitMinutes,
-        CompanyInfo company
+        CompanyInfo company,
+        boolean bookmarked
 ) {
 
     /** 출제 기업 카드에 보여줄 정보 */
@@ -43,7 +44,8 @@ public record ProblemUserDetailResponse(
         }
     }
 
-    public static ProblemUserDetailResponse from(Problem problem, List<String> fieldNames) {
+    // bookmarked는 로그인한 참여자가 이 문제를 담았는지다
+    public static ProblemUserDetailResponse from(Problem problem, List<String> fieldNames, boolean bookmarked) {
         // 비공개 문제(제한시간 있음)는 상황과 요구사항을 내려주지 않는다
         boolean isPrivate = problem.getTimeLimitMinutes() != null;
 
@@ -59,6 +61,7 @@ public record ProblemUserDetailResponse(
                 problem.getPublishedAt(),
                 problem.getDeadlineAt(),
                 problem.getTimeLimitMinutes(),
-                CompanyInfo.from(problem.getCompany()));
+                CompanyInfo.from(problem.getCompany()),
+                bookmarked);
     }
 }

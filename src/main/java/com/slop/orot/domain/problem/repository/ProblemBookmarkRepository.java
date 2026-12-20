@@ -1,10 +1,14 @@
 package com.slop.orot.domain.problem.repository;
 
+import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemBookmark;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+import java.util.List;
 
 public interface ProblemBookmarkRepository extends JpaRepository<ProblemBookmark, Long> {
 
@@ -21,4 +25,12 @@ public interface ProblemBookmarkRepository extends JpaRepository<ProblemBookmark
     @Modifying
     @Query("delete from ProblemBookmark b where b.user.userId = :userId and b.problem.problemId = :problemId")
     void deleteByUserAndProblem(@Param("userId") Long userId, @Param("problemId") Long problemId);
+
+    // 이 참여자가 이 문제를 담았는지. 상세 조회의 bookmarked 표시에 쓴다.
+    boolean existsByUserUserIdAndProblemProblemId(Long userId, Long problemId);
+
+    // 주어진 문제들 중 이 참여자가 담은 문제의 ID만 한 번에 읽는다. 목록의 bookmarked 표시에 쓴다.
+    @Query("select b.problem.problemId from ProblemBookmark b where b.user.userId = :userId and b.problem in :problems")
+    List<Long> findBookmarkedProblemIds(@Param("userId") Long userId, @Param("problems") Collection<Problem> problems);
+
 }

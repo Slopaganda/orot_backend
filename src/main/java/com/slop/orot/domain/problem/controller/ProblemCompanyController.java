@@ -96,10 +96,11 @@ public class ProblemCompanyController {
 
     /**
      * 내 기업의 문제 목록 조회 API
-     * 임시 저장(DRAFT), 모집 중(OPEN), 마감(CLOSED) 문제를 상태로 거르고 최근 수정순으로 내려준다.
+     * 상태(DRAFT, OPEN, CLOSED 중 하나)는 필수이며, 상태별 정렬로 내려준다.
+     * 임시 저장은 마지막 저장 최신순, 모집 중은 마감 임박순, 모집 마감은 최근 마감순이다.
      *
      * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
-     * @param request  상태, 페이지 번호·크기 (모두 선택)
+     * @param request  상태(필수), 페이지 번호·크기(선택)
      * @return 문제 목록과 페이지 정보
      * */
     @GetMapping("/me")

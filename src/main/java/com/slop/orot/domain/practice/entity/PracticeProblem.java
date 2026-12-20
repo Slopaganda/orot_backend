@@ -92,4 +92,35 @@ public class PracticeProblem {
                 ? PracticeProblemStatus.PUBLISHED
                 : PracticeProblemStatus.NEEDS_CHECK;
     }
+
+    /**
+     * [ADMIN-003] 관리자가 참여자에게 보이는 글을 고친다.
+     *
+     * @param title 제목
+     * @param situation 문제 상황
+     * @param requirement 요구사항
+     */
+    public void edit(String title, String situation, String requirement) {
+        this.title = title;
+        this.situation = situation;
+        this.requirement = requirement;
+    }
+
+    /**
+     * [ADMIN-003] 검사를 통과한 문제를 공개하고 검수 사유를 지운다.
+     */
+    public void publish() {
+        this.status = PracticeProblemStatus.PUBLISHED;
+        this.checkReason = null;
+    }
+
+    /**
+     * [ADMIN-003] 검사에 걸린 문제를 확인 필요로 둔다.
+     *
+     * @param checkReason 검수에 걸린 사유
+     */
+    public void holdForCheck(String checkReason) {
+        this.status = PracticeProblemStatus.NEEDS_CHECK;
+        this.checkReason = checkReason;
+    }
 }

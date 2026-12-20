@@ -17,10 +17,12 @@ public record ProblemSummaryResponse(
         List<String> fieldNames,
         List<String> tags,
         LocalDateTime deadlineAt,
-        Integer timeLimitMinutes
+        Integer timeLimitMinutes,
+        boolean bookmarked
 ) {
 
-    public static ProblemSummaryResponse from(Problem problem, List<String> fieldNames) {
+    // bookmarked는 로그인한 참여자가 이 문제를 담았는지다. 로그인하지 않았거나 참여자가 아니면 false
+    public static ProblemSummaryResponse from(Problem problem, List<String> fieldNames, boolean bookmarked) {
         return new ProblemSummaryResponse(
                 problem.getProblemId(),
                 problem.getTitle(),
@@ -30,6 +32,7 @@ public record ProblemSummaryResponse(
                 // 태그는 순서가 없는 Set이라 응답이 흔들리지 않게 정렬해서 내려준다
                 problem.getTags().stream().sorted().toList(),
                 problem.getDeadlineAt(),
-                problem.getTimeLimitMinutes());
+                problem.getTimeLimitMinutes(),
+                bookmarked);
     }
 }
