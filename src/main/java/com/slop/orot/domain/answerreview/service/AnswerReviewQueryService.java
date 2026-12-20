@@ -14,13 +14,10 @@ import com.slop.orot.domain.answerreview.repository.ContactRequestRepository;
 import com.slop.orot.domain.answerreview.repository.ProblemReviewStats;
 import com.slop.orot.domain.answerreview.repository.ReviewTotals;
 import com.slop.orot.domain.company.entity.Company;
-import com.slop.orot.domain.company.repository.CompanyRepository;
 import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
 import com.slop.orot.domain.evaluation.support.CriteriaParser;
 import com.slop.orot.domain.problem.entity.Problem;
-import com.slop.orot.domain.problem.entity.ProblemStatus;
-import com.slop.orot.domain.problem.repository.ProblemRepository;
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
 import com.slop.orot.domain.submission.repository.SubmissionFileRepository;
@@ -39,7 +36,7 @@ import java.util.stream.Collectors;
 
 /**
  * [MATCH-001, 002] 기업의 답안 검토 조회. 마감(CLOSED)한 내 문제의 AI 평가 통과(PASSED) 답안만 보여 준다.
- * 남의 문제, 마감하지 않은 문제, 통과하지 않은 답안은 있는지도 숨기려고 404로 응답한다.
+ * 남의 문제, 마감하지 않은 문제, 통과하지 않은 답안은 있는지도 숨기려고 404로 응답한다(AnswerReviewAccessChecker).
  * */
 @Service
 @RequiredArgsConstructor
@@ -47,8 +44,7 @@ public class AnswerReviewQueryService {
 
     private static final int DEFAULT_PAGE_SIZE = 10;
 
-    private final CompanyRepository companyRepository;
-    private final ProblemRepository problemRepository;
+    private final AnswerReviewAccessChecker accessChecker;
     private final SubmissionRepository submissionRepository;
     private final SubmissionFileRepository submissionFileRepository;
     private final EvaluationRepository evaluationRepository;
@@ -67,7 +63,7 @@ public class AnswerReviewQueryService {
     // 페이지, 전체 집계, 분야를 따로 읽으므로 같은 시점의 값을 읽는다.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnswerReviewListResponse getList(Long memberId, AnswerReviewListRequest request) {
-        Company company = findCompany(memberId);
+        Company company = accessChecker.findCompany(memberId);
         ReviewFilter filter = request.review() == null ? ReviewFilter.ALL : request.review();
         AnswerReviewSort sort = AnswerReviewSort.from(request.sort());
         int page = request.page() == null ? 0 : request.page();
@@ -100,9 +96,9 @@ public class AnswerReviewQueryService {
      * */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AnswerReviewDetailResponse getDetail(Long memberId, Long problemId) {
-        Company company = findCompany(memberId);
-        Problem problem = findOwnClosedProblem(company, problemId);
-        ProblemReviewStats stats = findStats(company, problemId);
+        Company company = accessChecker.findCompany(memberId);
+        Problem problem = accessChecker.findOwnClosedProblem(company, problemId);
+        ProblemReviewStats stats = accessChecker.findStats(company, problemId);
         List<String> fieldNames = answerReviewStatsRepository.findFieldNames(List.of(problemId))
                 .getOrDefault(problemId, List.of());
 
@@ -126,12 +122,8 @@ public class AnswerReviewQueryService {
      * */
     @Transactional(readOnly = true)
     public AnswerReviewSubmissionResponse getSubmission(Long memberId, Long problemId, Long submissionId) {
-        Company company = findCompany(memberId);
-        findOwnClosedProblem(company, problemId);
-        // 평가가 모두 끝나기 전에는 목록에 통과 답안을 보여 주지 않으므로, 상세도 같은 기준으로 막는다.
-        if (findStats(company, problemId).reviewState() == ReviewState.EVALUATING) {
-            throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        Company company = accessChecker.findCompany(memberId);
+        accessChecker.checkReviewable(company, problemId);
         Submission submission = submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(
                         submissionId, problemId, SubmissionStatus.PASSED)
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
@@ -163,23 +155,5 @@ public class AnswerReviewQueryService {
                         evaluations.get(s.getSubmissionId()),
                         ContactResponse.statusOf(contacts.get(s.getSubmissionId()))))
                 .toList();
-    }
-
-    private Company findCompany(Long memberId) {
-        return companyRepository.findByMember_MemberId(memberId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.ACCESS_DENIED));
-    }
-
-    // 남의 문제와 마감하지 않은 문제는 있는지도 숨기려고 404로 응답한다.
-    private Problem findOwnClosedProblem(Company company, Long problemId) {
-        return problemRepository.findById(problemId)
-                .filter(problem -> problem.getCompany().getCompanyId().equals(company.getCompanyId()))
-                .filter(problem -> problem.getStatus() == ProblemStatus.CLOSED)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
-    }
-
-    private ProblemReviewStats findStats(Company company, Long problemId) {
-        return answerReviewStatsRepository.findOne(company.getCompanyId(), problemId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
     }
 }
