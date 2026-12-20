@@ -237,24 +237,28 @@ public class ProblemService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
 
         // 목록에 없는 상태(CANCELED, HIDDEN 등)를 고르면 400
-        if (request.status() != null && !MY_LIST_STATUSES.contains(request.status())) {
+        if (!MY_LIST_STATUSES.contains(request.status())) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
-
-        // 상태를 고르지 않으면 DRAFT·OPEN·CLOSED 모두, 골랐으면 그 상태만 조회
-        EnumSet<ProblemStatus> statuses = request.status() == null
-                ? MY_LIST_STATUSES
-                : EnumSet.of(request.status());
 
         // 페이지는 0부터, 크기를 보내지 않으면 10개
         int page = request.page() == null ? 0 : request.page();
         int size = request.size() == null ? DEFAULT_MY_PAGE_SIZE : request.size();
 
-        // 본인 기업의 문제를 최근 수정순으로 조회. 같은 시각이 겹쳐도 순서가 흔들리지 않게 문제 ID를 마지막 기준으로 덧붙인다
+        // 상태마다 정렬이 다르다. 같은 값이 겹쳐도 순서가 흔들리지 않게 문제 ID를 마지막 기준으로 덧붙인다
+        Sort sort = switch (request.status()) {
+            // 임시 저장: 마지막 저장 최신순
+            case DRAFT -> Sort.by(Sort.Direction.DESC, "updatedAt");
+            // 모집 중: 마감 임박순
+            case OPEN -> Sort.by(Sort.Direction.ASC, "deadlineAt");
+            // 모집 마감: 최근 마감순
+            default -> Sort.by(Sort.Direction.DESC, "deadlineAt");
+        };
+        sort = sort.and(Sort.by(Sort.Direction.DESC, "problemId"));
+
+        // 본인 기업의 문제를 고른 상태로 조회
         Page<Problem> problems = problemRepository.findByCompanyCompanyIdAndStatusIn(
-                company.getCompanyId(), statuses,
-                PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "updatedAt")
-                        .and(Sort.by(Sort.Direction.DESC, "problemId"))));
+                company.getCompanyId(), EnumSet.of(request.status()), PageRequest.of(page, size, sort));
 
         // 이 페이지에 나온 문제 ID만 모은다
         List<Long> problemIds = problems.getContent().stream().map(Problem::getProblemId).toList();
