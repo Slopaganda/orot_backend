@@ -57,4 +57,11 @@ public class Member {
         this.updatedAt = LocalDateTime.now();
     }
 
+    /**
+     * 회원 탈퇴 처리. 계정 상태를 INACTIVE로 바꾼다.
+     * 풀이와 평가 기록은 지우지 않고 그대로 남긴다.
+     */
+    public void withdraw() {
+        this.status = MemberStatus.INACTIVE;
+    }
 }
