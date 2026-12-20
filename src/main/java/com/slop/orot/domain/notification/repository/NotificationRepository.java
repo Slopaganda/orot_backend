@@ -1,9 +1,11 @@
 package com.slop.orot.domain.notification.repository;
 
 import com.slop.orot.domain.notification.entity.Notification;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -24,6 +26,9 @@ public interface NotificationRepository extends JpaRepository<Notification, Long
 
     long countByUserUserIdAndReadAtIsNull(Long userId);
 
-    // 다른 사람의 알림은 조회되지 않는다.
-    Optional<Notification> findByNotificationIdAndUserUserId(Long notificationId, Long userId);
+    // 본인 알림만 쓰기 잠금을 걸고 읽는다. 읽음 요청이 겹쳐도 처음 읽은 시각이 덮어써지지 않는다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select n from Notification n where n.notificationId = :notificationId and n.user.userId = :userId")
+    Optional<Notification> findByIdAndUserIdForUpdate(@Param("notificationId") Long notificationId,
+                                                      @Param("userId") Long userId);
 }

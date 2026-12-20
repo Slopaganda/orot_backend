@@ -74,7 +74,7 @@ public class NotificationService {
      */
     @Transactional
     public void markRead(Long memberId, Long notificationId) {
-        notificationRepository.findByNotificationIdAndUserUserId(notificationId, findUserId(memberId))
+        notificationRepository.findByIdAndUserIdForUpdate(notificationId, findUserId(memberId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND))
                 .markRead(LocalDateTime.now());
     }

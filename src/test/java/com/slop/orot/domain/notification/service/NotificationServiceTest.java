@@ -72,7 +72,7 @@ class NotificationServiceTest {
         Notification notification = notification();
         LocalDateTime first = LocalDateTime.of(2026, 12, 20, 9, 0);
         notification.markRead(first);
-        given(notificationRepository.findByNotificationIdAndUserUserId(1L, USER_ID))
+        given(notificationRepository.findByIdAndUserIdForUpdate(1L, USER_ID))
                 .willReturn(Optional.of(notification));
 
         notificationService.markRead(MEMBER_ID, 1L);
@@ -84,7 +84,7 @@ class NotificationServiceTest {
     @DisplayName("본인 알림이 아니면 404로 거절한다")
     void markRead_notMine() {
         givenUser();
-        given(notificationRepository.findByNotificationIdAndUserUserId(1L, USER_ID)).willReturn(Optional.empty());
+        given(notificationRepository.findByIdAndUserIdForUpdate(1L, USER_ID)).willReturn(Optional.empty());
 
         assertThatThrownBy(() -> notificationService.markRead(MEMBER_ID, 1L))
                 .isInstanceOf(BusinessException.class)
