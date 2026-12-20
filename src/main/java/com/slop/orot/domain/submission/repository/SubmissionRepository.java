@@ -95,6 +95,19 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
                                                          @Param("problemStatuses") Collection<ProblemStatus> problemStatuses,
                                                          Pageable pageable);
 
+    // [MATCH-003] 연락처 요청 때 이 문제의 통과 풀이 행만 쓰기 잠금을 걸고 읽는다.
+    // 같은 풀이에 동시에 들어온 요청이 줄을 서서, 연락처 요청 행이 하나만 생기고 재요청도 한 번만 반영된다.
+    // 문제 행까지 잠그지 않도록 problem을 join fetch하지 않는다(problemId 조건은 풀이의 외래 키로 비교한다).
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select s from Submission s
+            where s.submissionId = :submissionId
+              and s.problem.problemId = :problemId
+              and s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.PASSED
+            """)
+    Optional<Submission> findPassedByIdAndProblemIdForUpdate(@Param("submissionId") Long submissionId,
+                                                             @Param("problemId") Long problemId);
+
     // [EVAL] 기업용 합격 풀이 목록. 제출 순으로 돌려준다.
     List<Submission> findByProblemProblemIdAndStatusOrderBySubmittedAtAsc(Long problemId, SubmissionStatus status);
 
