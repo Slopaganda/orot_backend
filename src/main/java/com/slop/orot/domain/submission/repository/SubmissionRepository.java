@@ -8,6 +8,7 @@ import com.slop.orot.domain.problem.entity.ProblemStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -94,6 +95,18 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     List<Submission> findSubmittedAfterDeadlineForUpdate(@Param("now") LocalDateTime now,
                                                          @Param("problemStatuses") Collection<ProblemStatus> problemStatuses,
                                                          Pageable pageable);
+
+    // 마감이 지난 작성 중(DRAFT) 풀이를 한 번에 만료(EXPIRED)로 바꾼다.
+    // 제한시간이 있는 문제는 사람마다 마감이 달라서, 문제 마감일이 아닌 풀이의 마감 시각(deadlineAt)으로 판단한다.
+    // 풀이 내역이 마지막 저장 시각(updatedAt)으로 정렬되므로 updatedAt은 바꾸지 않는다.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Submission s
+            set s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.EXPIRED
+            where s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.DRAFT
+              and s.deadlineAt <= :now
+            """)
+    int expireDrafts(@Param("now") LocalDateTime now);
 
     // [EVAL] 기업용 합격 풀이 목록. 제출 순으로 돌려준다.
     List<Submission> findByProblemProblemIdAndStatusOrderBySubmittedAtAsc(Long problemId, SubmissionStatus status);

@@ -38,7 +38,7 @@ public class SolutionHistoryRepository {
                        s.status                               as status,
                        coalesce(s.submitted_at, s.updated_at) as activity_at,
                        c.company_name                         as company_name,
-                       (s.status = 'DRAFT' and s.deadline_at <= :now) as expired,
+                       (s.status = 'EXPIRED' or (s.status = 'DRAFT' and s.deadline_at <= :now)) as expired,
                        cast(null as varchar)                  as field_name,
                        cast(null as varchar)                  as difficulty,
                        cast(null as integer)                  as total_score,

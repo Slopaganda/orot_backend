@@ -298,6 +298,9 @@ public class SubmissionService {
     public void cancel(Long memberId, Long submissionId) {
         Submission submission = findOwnForUpdate(memberId, submissionId);
 
+        if (submission.isExpired(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
+        }
         SubmissionStatus status = submission.getStatus();
         if (status != SubmissionStatus.DRAFT && status != SubmissionStatus.SUBMITTED) {
             throw new BusinessException(ErrorCode.SUBMISSION_NOT_CANCELABLE);
@@ -323,11 +326,11 @@ public class SubmissionService {
 
     // 임시 저장·제출 공통: DRAFT이고 마감 전이어야 한다.
     private void validateWritable(Submission submission, LocalDateTime now) {
+        if (submission.isExpired(now)) {
+            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
+        }
         if (submission.getStatus() != SubmissionStatus.DRAFT) {
             throw new BusinessException(ErrorCode.SUBMISSION_NOT_EDITABLE);
-        }
-        if (submission.isDeadlinePassed(now)) {
-            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
         }
     }
 
