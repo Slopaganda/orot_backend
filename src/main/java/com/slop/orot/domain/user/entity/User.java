@@ -41,11 +41,13 @@ public class User {
 
     /**
      * 닉네임을 바꾼다. 중복 검사는 호출하는 쪽(UserService)에서 먼저 한다.
+     * 닉네임은 회원 테이블 밖의 값이라, 마지막 수정 시각이 남도록 회원의 수정 시각을 함께 갱신한다.
      *
      * @param nickname 새 닉네임
      * */
     public void changeNickname(String nickname) {
         this.nickname = nickname;
+        this.member.touchUpdatedAt();
     }
 
     /**

@@ -113,4 +113,21 @@ public class Problem {
             this.status = ProblemStatus.CLOSED;
         }
     }
+
+    /**
+     * 관리자가 문제를 숨긴다.
+     */
+    public void hide() {
+        this.status = ProblemStatus.HIDDEN;
+    }
+
+    /**
+     * 숨김을 해제한다. 마감 시각이 지났으면 마감, 아니면 모집 중으로 돌린다.
+     *
+     * @param now 현재 시각
+     */
+    public void unhide(LocalDateTime now) {
+        boolean expired = this.deadlineAt != null && !this.deadlineAt.isAfter(now);
+        this.status = expired ? ProblemStatus.CLOSED : ProblemStatus.OPEN;
+    }
 }
