@@ -34,6 +34,7 @@ import org.springframework.util.StringUtils;
 
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -256,9 +257,11 @@ public class ProblemService {
         };
         sort = sort.and(Sort.by(Sort.Direction.DESC, "problemId"));
 
-        // 본인 기업의 문제를 고른 상태로 조회
-        Page<Problem> problems = problemRepository.findByCompanyCompanyIdAndStatusIn(
-                company.getCompanyId(), EnumSet.of(request.status()), PageRequest.of(page, size, sort));
+        // 본인 기업의 문제를 고른 상태, 검색어, 분야로 조회
+        Page<Problem> problems = problemRepository.searchMine(
+                company.getCompanyId(), request.status(), toLikePattern(request.keyword()),
+                StringUtils.hasText(request.field()) ? request.field().trim() : "",
+                PageRequest.of(page, size, sort));
 
         // 이 페이지에 나온 문제 ID만 모은다
         List<Long> problemIds = problems.getContent().stream().map(Problem::getProblemId).toList();
@@ -270,13 +273,33 @@ public class ProblemService {
                         SubmissionRepository.ParticipantCount::getProblemId,
                         SubmissionRepository.ParticipantCount::getParticipantCount));
 
+        // 분야는 한 번에 읽어 문제별로 모은다(N+1 방지)
+        Map<Long, List<String>> fieldNames = problems.getContent().isEmpty() ? Map.of()
+                : problemFieldRepository.findAllWithFieldByProblems(problems.getContent()).stream()
+                .collect(Collectors.groupingBy(
+                        pf -> pf.getProblem().getProblemId(),
+                        Collectors.mapping(pf -> pf.getField().getFieldName(), Collectors.toList())));
+
         // 집계에 없는 문제는 참여자 0명으로 채워 응답 한 줄로 만든다
         List<ProblemSummaryResponse> items = problems.getContent().stream()
                 .map(problem -> ProblemSummaryResponse.from(problem,
-                        participantCounts.getOrDefault(problem.getProblemId(), 0L)))
+                        participantCounts.getOrDefault(problem.getProblemId(), 0L),
+                        fieldNames.getOrDefault(problem.getProblemId(), List.of())))
                 .toList();
 
         // 문제 목록과 페이지 번호·크기, 조건에 맞는 전체 문제 수·전체 페이지 수를 응답으로 반환
         return new ProblemListResponse(items, page, size, problems.getTotalElements(), problems.getTotalPages());
+    }
+
+    // 검색어를 소문자 LIKE 패턴으로 바꾼다. 검색어가 없으면 모든 값에 맞는 "%"를 돌려준다.
+    private String toLikePattern(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return "%";
+        }
+        String escaped = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + escaped + "%";
     }
 }
