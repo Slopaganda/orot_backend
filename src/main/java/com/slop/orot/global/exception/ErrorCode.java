@@ -79,9 +79,6 @@ public enum ErrorCode {
     // evaluation
     EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다."),
 
-    // notification
-    NOTIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND, "알림을 찾을 수 없습니다."),
-
     // admin
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리된 요청입니다."),

@@ -4,7 +4,6 @@ import com.slop.orot.domain.evaluation.dto.EvaluationDetails;
 import com.slop.orot.domain.evaluation.dto.EvaluationInput;
 import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
-import com.slop.orot.domain.notification.service.NotificationService;
 import com.slop.orot.domain.problem.entity.Problem;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,6 @@ import java.util.Optional;
 public class EvaluationWriter {
 
     private final EvaluationRepository evaluationRepository;
-    private final NotificationService notificationService;
     private final JsonMapper jsonMapper;
 
     // 평가할 차례(PENDING)면 입력을 꺼내고, 그사이 끝났으면 빈 값을 돌려준다.
@@ -38,7 +36,7 @@ public class EvaluationWriter {
                 });
     }
 
-    // [EVAL-004] 평가 결과를 저장하고 풀이를 PASSED 또는 FAILED로 바꾼 뒤 참여자에게 알린다.
+    // [EVAL-004] 평가 결과를 저장하고 풀이를 PASSED 또는 FAILED로 바꾼다.
     @Transactional
     public void complete(Long evaluationId, boolean passed, String companySummary, String participantFeedback,
                          EvaluationDetails details, String modelName) {
@@ -46,18 +44,16 @@ public class EvaluationWriter {
             evaluation.complete(passed, companySummary, participantFeedback,
                     jsonMapper.writeValueAsString(details), modelName, LocalDateTime.now());
             evaluation.getSubmission().finishEvaluation(passed);
-            notificationService.notifyEvaluationResult(evaluation.getSubmission(), passed);
         });
     }
 
-    // [EVAL-002] 검토에서 걸린 답안. 평가는 INVALID, 풀이는 FAILED. 참여자에게는 기준 미달과 같이 알린다.
+    // [EVAL-002] 검토에서 걸린 답안. 평가는 INVALID, 풀이는 FAILED
     @Transactional
     public void invalidate(Long evaluationId, String participantFeedback, EvaluationDetails details, String modelName) {
         findPendingForUpdate(evaluationId).ifPresent(evaluation -> {
             evaluation.invalidate(participantFeedback, jsonMapper.writeValueAsString(details),
                     modelName, LocalDateTime.now());
             evaluation.getSubmission().finishEvaluation(false);
-            notificationService.notifyEvaluationResult(evaluation.getSubmission(), false);
         });
     }
 

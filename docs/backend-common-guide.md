@@ -230,11 +230,10 @@ com.slop.orot
 | `01_auth_schema.sql` | `tbl_member`, `tbl_user`, `tbl_company` | member 1 : 1 user 또는 company. 이메일·닉네임·사업자번호(숫자 10자리) 유니크 |
 | `02_problem_schema.sql` | `tbl_field`, `tbl_problem`, `tbl_problem_field`, `tbl_problem_tag` | company 1 : N problem. DRAFT일 때만 상황·요구사항·평가기준·마감일이 비어 있어도 됨 |
 | `03_practice_schema.sql` | `tbl_practice_problem`, `_criteria`, `_submission`, `_score` | 연습 문제 배점 합계 **100점**. 다시 풀기는 새 행 |
-| `09_notification_schema.sql` | `tbl_notification` | 참여자 알림. 평가 결과 알림은 풀이마다 1개. `read_at`이 NULL이면 읽지 않음 |
 
 **엔티티는 있는데 SQL이 없는 테이블:** `tbl_submission`, `tbl_submission_file`. `ddl-auto=validate`라서 SQL을 추가하기 전에는 서버와 `contextLoads` 테스트가 `missing table`로 실패한다. 담당자가 `04_xxx.sql`로 추가할 예정이다.
 
-**아직 없는 테이블 (만들 사람이 SQL 번호를 이어서 추가):** AI 평가 결과, 연락처 요청
+**아직 없는 테이블 (만들 사람이 SQL 번호를 이어서 추가):** AI 평가 결과, 연락처 요청, 알림
 
 ---
 
@@ -272,8 +271,6 @@ com.slop.orot
 **풀이 제출:** 마감 전에 제출하고, 제출할 때 익명 번호를 만든다. 제한시간이 있는 문제의 마감은 (참여 시각 + 제한시간)과 문제 마감일 중 이른 쪽이다.
 
 **AI 평가:** 마감 후 평가한다. **점수 합산과 통과 판정은 LLM이 아니라 서버 코드가 한다.** 실패하면 재시도하고, 계속 실패하면 오류 상태로 두고 관리자가 다시 돌린다.
-
-**알림:** 평가가 끝나면(PASSED·FAILED) 결과와 같은 트랜잭션에서 참여자 알림을 저장한다. 평가 오류는 알리지 않는다. `GET /api/notifications`로 목록과 읽지 않은 수를 조회하고, `PATCH /api/notifications/{notificationId}/read`로 읽음 처리한다.
 
 **연락처 요청:** 기업이 요청하면 서버가 동의 여부를 확인하고, 동의했을 때만 이메일을 준다. 참여자에게 알림이 간다.
 
