@@ -1,6 +1,7 @@
 package com.slop.orot.domain.member.controller;
 
 import com.slop.orot.domain.auth.support.RefreshTokenCookieFactory;
+import com.slop.orot.domain.member.dto.PasswordChangeRequest;
 import com.slop.orot.domain.member.dto.WithdrawRequest;
 import com.slop.orot.domain.member.service.MemberService;
 import jakarta.validation.Valid;
@@ -9,6 +10,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -37,6 +39,25 @@ public class MemberController {
 
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookieFactory.expire().toString())
+                .build();
+    }
+
+    /**
+     * 비밀번호 변경 API
+     * 현재 비밀번호를 확인한 뒤 바꾸고, 새 Refresh Token을 쿠키로 내려줘 로그인 상태를 유지한다.
+     *
+     * @param memberId              로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param passwordChangeRequest 현재 비밀번호와 새 비밀번호
+     * @return 본문 없는 204 응답
+     * */
+    @PatchMapping("/me/password")
+    public ResponseEntity<Void> changePassword(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @RequestBody PasswordChangeRequest passwordChangeRequest) {
+        String newRefreshToken = memberService.changePassword(memberId, passwordChangeRequest);
+
+        return ResponseEntity.noContent()
+                .header(HttpHeaders.SET_COOKIE, refreshTokenCookieFactory.create(newRefreshToken).toString())
                 .build();
     }
 }
