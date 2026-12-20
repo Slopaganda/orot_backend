@@ -22,6 +22,7 @@ import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
 import com.slop.orot.domain.submission.entity.Submission;
+import com.slop.orot.domain.submission.entity.SubmissionFile;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
 import com.slop.orot.domain.submission.repository.SubmissionFileRepository;
 import com.slop.orot.domain.submission.repository.SubmissionRepository;
@@ -249,6 +250,30 @@ class AnswerReviewQueryServiceTest {
         assertThat(response.contact().status()).isEqualTo(ContactStatus.DENIED);
         assertThat(response.contact().email()).isNull();
         assertThat(response.contact().canRequestAgainAt()).isEqualTo(NOW.plusDays(7));
+    }
+
+    @Test
+    @DisplayName("첨부는 원본 파일명 대신 순번과 확장자만 내려준다")
+    void attachmentNamesHidden() {
+        givenOwnClosedProblem(stats(1, 0, 0));
+        Submission submission = passed(problem(company, ProblemStatus.CLOSED), 301L, "AN-0001");
+        SubmissionFile resume = SubmissionFile.builder().submission(submission)
+                .originalName("홍길동_포트폴리오.PDF").storedPath("a").fileSize(10L).build();
+        SubmissionFile noExtension = SubmissionFile.builder().submission(submission)
+                .originalName("010-1234-5678").storedPath("b").fileSize(20L).build();
+        ReflectionTestUtils.setField(resume, "submissionFileId", 9L);
+        ReflectionTestUtils.setField(noExtension, "submissionFileId", 10L);
+        given(submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(301L, PROBLEM_ID, SubmissionStatus.PASSED))
+                .willReturn(Optional.of(submission));
+        given(contactRequestRepository.findByCompanyCompanyIdAndSubmissionSubmissionId(COMPANY_ID, 301L))
+                .willReturn(Optional.empty());
+        given(submissionFileRepository.findBySubmissionSubmissionId(301L)).willReturn(List.of(resume, noExtension));
+
+        AnswerReviewSubmissionResponse response = service.getSubmission(MEMBER_ID, PROBLEM_ID, 301L);
+
+        assertThat(response.attachments())
+                .extracting("attachmentId", "fileName", "fileSize")
+                .containsExactly(tuple(9L, "첨부1.pdf", 10L), tuple(10L, "첨부2", 20L));
     }
 
     @Test
