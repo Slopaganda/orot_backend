@@ -39,14 +39,17 @@ public class ProblemUserController {
 
     /**
      * 문제 상세 조회 API
-     * 모집 중(OPEN)이거나 마감된(CLOSED) 문제의 본문과 출제 기업 정보를 내려준다.
+     * 모집 중(OPEN)인 문제의 본문과 출제 기업 정보를 내려준다. 마감된 문제는 볼 수 없다.
      * 평가 기준은 내려주지 않는다. 볼 수 없는 문제는 없는 문제와 같은 404다.
+     * 로그인한 참여자가 이 문제를 담았는지(bookmarked)도 내려준다.
      *
+     * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
      * @param problemId 조회할 문제 ID
-     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보
+     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보, 담음 여부
      * */
     @GetMapping("/{problemId}")
-    public ResponseEntity<ProblemUserDetailResponse> getProblem(@PathVariable Long problemId) {
-        return ResponseEntity.ok(problemUserService.getProblem(problemId));
+    public ResponseEntity<ProblemUserDetailResponse> getProblem(@AuthenticationPrincipal Long memberId,
+                                                                @PathVariable Long problemId) {
+        return ResponseEntity.ok(problemUserService.getProblem(memberId, problemId));
     }
 }

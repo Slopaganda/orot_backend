@@ -38,7 +38,7 @@ public class ProblemUserService {
     private static final int DEFAULT_PAGE_SIZE = 6;
 
     // 참여자가 상세를 볼 수 있는 상태. 임시 저장, 숨김, 취소는 볼 수 없다.
-    private static final List<ProblemStatus> VIEWABLE_STATUSES = List.of(ProblemStatus.OPEN, ProblemStatus.CLOSED);
+    private static final List<ProblemStatus> VIEWABLE_STATUSES = List.of(ProblemStatus.OPEN);
 
     private final ProblemRepository problemRepository;
     private final ProblemFieldRepository problemFieldRepository;
@@ -132,17 +132,19 @@ public class ProblemUserService {
     }
 
     /**
-     * 문제 한 건의 상세를 조회한다. 모집 중(OPEN)이거나 마감된(CLOSED) 문제만 볼 수 있다.
-     * 비공개 문제(제한시간 있음)는 상태와 상관없이 상황과 요구사항이 null이다.
+     * 문제 한 건의 상세를 조회한다. 모집 중(OPEN)인 문제만 볼 수 있고, 마감된 문제도 볼 수 없다.
+     * 비공개 문제(제한시간 있음)는 상황과 요구사항이 null이다.
+     * 로그인한 참여자가 이 문제를 관심 문제로 담았는지(bookmarked)도 알려 준다.
      * 없는 문제와 볼 수 없는 상태의 문제는 구분하지 않고 같은 404 에러를 던져 준다.
      * 본문, 분야, 태그를 나눠 읽으므로 REPEATABLE_READ로 같은 시점의 데이터를 본다.
      *
+     * @param memberId  로그인한 회원 ID
      * @param problemId 조회할 문제 ID
-     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보
-     * @throws BusinessException 문제가 없거나 볼 수 없는 상태이면 PROBLEM_NOT_FOUND
+     * @return 문제 본문, 분야, 태그, 일정, 출제 기업 정보, 담음 여부
+     * @throws BusinessException 문제가 없거나 모집 중(OPEN)이 아니면 PROBLEM_NOT_FOUND
      */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ProblemUserDetailResponse getProblem(Long problemId) {
+    public ProblemUserDetailResponse getProblem(Long memberId, Long problemId) {
         // 볼 수 있는 상태의 문제를 기업과 함께 읽는다. 없으면 404
         Problem problem = problemRepository.findViewableById(problemId, VIEWABLE_STATUSES)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
@@ -152,8 +154,13 @@ public class ProblemUserService {
                 .map(pf -> pf.getField().getFieldName())
                 .toList();
 
-        // 문제 본문과 분야, 태그, 기업 정보를 응답으로 반환
-        return ProblemUserDetailResponse.from(problem, fieldNames);
+        // 로그인한 참여자가 이 문제를 담았는지 확인한다. 참여자 정보가 없으면 담지 않은 것으로 본다
+        boolean bookmarked = userRepository.findByMember_MemberId(memberId)
+                .map(user -> problemBookmarkRepository.existsByUserUserIdAndProblemProblemId(user.getUserId(), problemId))
+                .orElse(false);
+
+        // 문제 본문과 분야, 태그, 기업 정보, 담음 여부를 응답으로 반환
+        return ProblemUserDetailResponse.from(problem, fieldNames, bookmarked);
     }
 
     // 검색어를 소문자 LIKE 패턴으로 바꾼다.
