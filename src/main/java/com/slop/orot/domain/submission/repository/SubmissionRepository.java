@@ -29,23 +29,36 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     // [SUB-003] 내 풀이 목록. problem과 company를 함께 가져와 문제 제목·기업명 조회 때 N+1이 나지 않게 한다.
     // statuses는 비우지 않고 넘긴다. 상태 조건이 없으면 서비스에서 모든 상태를 넣는다.
+    // 검색어는 "%검색어%" 모양의 소문자 패턴이며 없으면 "%", 분야가 없으면 빈 문자열을 넘긴다.
     @Query(value = """
             select s from Submission s
             join fetch s.problem p
-            join fetch p.company
+            join fetch p.company c
             where s.user.userId = :userId
               and (:problemId is null or p.problemId = :problemId)
               and s.status in :statuses
+              and (lower(p.title) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!')
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
             """,
             countQuery = """
             select count(s) from Submission s
             where s.user.userId = :userId
               and (:problemId is null or s.problem.problemId = :problemId)
               and s.status in :statuses
+              and (lower(s.problem.title) like :pattern escape '!'
+                   or lower(s.problem.company.companyName) like :pattern escape '!')
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = s.problem and pf.field.fieldName = :fieldName))
             """)
     Page<Submission> findMine(@Param("userId") Long userId,
                               @Param("problemId") Long problemId,
                               @Param("statuses") Collection<SubmissionStatus> statuses,
+                              @Param("pattern") String pattern,
+                              @Param("fieldName") String fieldName,
                               Pageable pageable);
 
     // [SUB-006] 출제 기업의 첨부 접근 확인. AI 평가를 통과해 전달된 풀이만 허용한다.
