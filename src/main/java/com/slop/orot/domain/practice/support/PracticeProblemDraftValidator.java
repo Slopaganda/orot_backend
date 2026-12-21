@@ -46,6 +46,7 @@ public class PracticeProblemDraftValidator {
     private static final String SECTION_MARK = "■";
     private static final String CANDIDATE = "지원자";
     private static final String FICTIONAL = "가상";
+    private static final char NUL = 0;
     private static final String ESCAPED_NEWLINE = "\\n";
     private static final Pattern HANGUL = Pattern.compile("[가-힣]");
     private static final Pattern DIGIT = Pattern.compile("[0-9]");
@@ -86,6 +87,7 @@ public class PracticeProblemDraftValidator {
         validateLeakedPlanning(draft, problems);
         validateHiddenClues(draft, problems);
         validateCounts(draft, problems);
+        validateStorable(draft, problems);
 
         return problems;
     }
@@ -385,6 +387,33 @@ public class PracticeProblemDraftValidator {
 
         if (draft.formulas() != null && draft.formulas().size() > PracticeGenerationResponseFormat.MAX_FORMULAS) {
             problems.add("formulas는 " + PracticeGenerationResponseFormat.MAX_FORMULAS + "줄까지 씁니다.");
+        }
+    }
+
+    // PostgreSQL의 글 칸에는 NUL 문자(U+0000)를 넣을 수 없다. 여기서 막지 않으면 저장에서 오류가 나 다시 만들지 못하고 요청이 실패한다.
+    // 정답 값과 계산식은 정해진 글자만 받으므로 validateFind와 PracticeFormula가 이미 막는다.
+    private void validateStorable(PracticeProblemDraft draft, List<String> problems) {
+        List<String> texts = new ArrayList<>();
+        texts.add(draft.title());
+        texts.add(draft.situation());
+        texts.add(draft.requirement());
+        if (draft.clues() != null) {
+            draft.clues().stream().filter(Objects::nonNull).forEach(clue -> {
+                texts.add(clue.quote());
+                texts.add(clue.meaning());
+            });
+        }
+        if (draft.criteria() != null) {
+            draft.criteria().stream().filter(Objects::nonNull).forEach(criterion -> {
+                texts.add(criterion.item());
+                if (criterion.conditions() != null) {
+                    texts.addAll(criterion.conditions());
+                }
+            });
+        }
+
+        if (texts.stream().anyMatch(text -> text != null && text.indexOf(NUL) >= 0)) {
+            problems.add("글에 저장할 수 없는 문자(\\u0000)가 들어 있습니다. 눈에 보이는 글자만 씁니다.");
         }
     }
 
