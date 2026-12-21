@@ -159,6 +159,42 @@ class PracticeFormulaTest {
         assertThat(PracticeFormula.parse("2,000,000,000 / 2 + 1 > 1,000,000,000").holds()).isTrue();
     }
 
+    @Test
+    @DisplayName("정확히 반인 값은 올려서 적은 숫자만 맞는 식으로 본다")
+    void holds_roundsHalfUp() {
+        assertThat(List.of("1 / 8 = 13%", "1 / 8 = 12.5%", "5 / 2 = 3", "-5 / 2 = -3", "3 = 5 / 2", "0.5 * 5 = 3",
+                "1 / 3 * 3 / 2 = 1", "1 / 8 != 12%"))
+                .allMatch(line -> PracticeFormula.parse(line).holds());
+        assertThat(List.of("1 / 8 = 12%", "5 / 2 = 2", "-5 / 2 = -2", "2 = 5 / 2", "1 / 8 != 13%"))
+                .noneMatch(line -> PracticeFormula.parse(line).holds());
+    }
+
+    @Test
+    @DisplayName("나눗셈이 있어도 양쪽이 모두 계산식이면 정확히 같아야 한다")
+    void holds_exactDivision() {
+        assertThat(List.of("1 / 1 = 1 + 0.0000000000000001", "1 / 3 * 3 = 1 + 0.0000000000000001",
+                "1 / 1 >= 1 + 0.0000000000000001"))
+                .noneMatch(line -> PracticeFormula.parse(line).holds());
+        assertThat(List.of("1 / 1 = 1 + 0", "1 / 3 + 1 / 6 = 1 / 2", "1 / 3 * 3 = 2 - 1",
+                "1 / 1 < 1 + 0.0000000000000001"))
+                .allMatch(line -> PracticeFormula.parse(line).holds());
+    }
+
+    @Test
+    @DisplayName("숫자 하나만 감싼 괄호는 없는 것처럼 읽고, 계산이 든 괄호 안의 숫자는 환산 숫자로 보지 않는다")
+    void numbers_parenthesizedLiteral() {
+        assertThat(PracticeFormula.parse("120,000 / ((1,000)) = 120").leftNumbers())
+                .extracting(PracticeFormula.Literal::scaling).containsExactly(true, true);
+        assertThat(PracticeFormula.parse("120,000 / (500 + 500) = 120").leftNumbers())
+                .extracting(PracticeFormula.Literal::scaling).containsExactly(true, false, false);
+
+        PracticeFormula.Literal percent = PracticeFormula.parse("1 / 3 = (33.3)%").rightNumbers().get(0);
+        assertThat(percent.text()).isEqualTo("33.3%");
+        assertThat(percent.value()).isEqualByComparingTo("0.333");
+        // 이미 %가 붙은 숫자의 괄호 뒤에 %를 또 붙이면 100분의 1의 100분의 1이다. 숫자 하나의 %로 합치지 않는다.
+        assertThat(PracticeFormula.parse("(50%)% = 0.005").holds()).isTrue();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "",

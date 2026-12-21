@@ -188,8 +188,9 @@ class PracticeProblemGenerationServiceTest {
         assertThat(response.attempts()).isEqualTo(2);
         ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
         verify(llmClient, times(2)).complete(anyString(), prompts.capture(), anyMap(), eq(MAX_TOKENS), any());
-        assertThat(prompts.getAllValues().get(0)).doesNotContain("버려진 이유");
-        assertThat(prompts.getAllValues().get(1)).contains("버려진 이유", "title이 비어 있습니다.");
+        assertThat(prompts.getAllValues().get(0)).doesNotContain("버려진 이유", "[시도]");
+        assertThat(prompts.getAllValues().get(1))
+                .contains("버려진 이유", "title이 비어 있습니다.", MAX_ATTEMPTS + "번 중 2번째 시도입니다.");
     }
 
     @Test

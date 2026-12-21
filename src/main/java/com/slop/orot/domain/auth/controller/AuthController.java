@@ -3,6 +3,7 @@ package com.slop.orot.domain.auth.controller;
 import com.slop.orot.domain.auth.dto.*;
 import com.slop.orot.domain.auth.service.AuthService;
 import com.slop.orot.domain.auth.service.EmailVerificationService;
+import com.slop.orot.domain.auth.service.PasswordResetService;
 import com.slop.orot.domain.auth.support.RefreshTokenCookieFactory;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class AuthController {
     private final AuthService authService;
     private final RefreshTokenCookieFactory refreshTokenCookieFactory;
     private final EmailVerificationService emailVerificationService;
+    private final PasswordResetService passwordResetService;
 
     /**
      * 중복 확인 API
@@ -123,6 +125,34 @@ public class AuthController {
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookieFactory.expire().toString())
                 .build();
+    }
+
+    /**
+     * 비밀번호 재설정 메일 요청 API
+     * 가입 여부와 상관없이 같은 202 응답을 주어 계정 유무가 드러나지 않게 한다.
+     *
+     * @param passwordResetRequest 재설정 링크를 받을 이메일
+     * @return 본문 없는 202 응답
+     * */
+    @PostMapping("/password/reset-requests")
+    public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody PasswordResetRequest passwordResetRequest) {
+        passwordResetService.requestReset(passwordResetRequest);
+
+        return ResponseEntity.accepted().build();
+    }
+
+    /**
+     * 비밀번호 재설정 API
+     * 메일 링크로 받은 토큰은 한 번만 쓸 수 있다.
+     *
+     * @param passwordResetConfirmRequest 토큰과 새 비밀번호, 비밀번호 확인
+     * @return 본문 없는 204 응답
+     * */
+    @PostMapping("/password/reset")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordResetConfirmRequest passwordResetConfirmRequest) {
+        passwordResetService.resetPassword(passwordResetConfirmRequest);
+
+        return ResponseEntity.noContent().build();
     }
 
     private ResponseEntity<LoginResponse> toTokenResponse(TokenResult tokenResult) {

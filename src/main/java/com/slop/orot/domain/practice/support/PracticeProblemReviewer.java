@@ -29,9 +29,10 @@ public class PracticeProblemReviewer {
             new BigDecimal("24"), new BigDecimal("30"), new BigDecimal("60"), new BigDecimal("100"),
             new BigDecimal("365"), new BigDecimal("1000"), new BigDecimal("1024"));
     // 숫자와 기호(. , : / - ~)가 빈칸 없이 붙어 있는 덩어리 하나. "10.0.2", "14:02:05", "2026-03-12"가 통째로 잡힌다.
-    private static final Pattern NUMBER_CHUNK = Pattern.compile("\\d+(?:[.,:/~∼\\-−–]\\d+)*");
+    // "1e-3"처럼 지수로 쓴 숫자도 한 덩어리다. 나눠 읽으면 "1e-3%"의 3이 "3%"의 근거가 된다.
+    private static final Pattern NUMBER_CHUNK = Pattern.compile("\\d+(?:[.,:/~∼\\-−–]\\d+|[eE][+\\-−]?\\d+)*");
     // 덩어리 전체가 이 모양일 때만 자료의 숫자로 본다. 자릿수 쉼표와 소수점 하나까지다.
-    // 버전, 시각, 날짜, IP 주소를 하나씩 가려내지 않는다. 평범한 숫자가 아닌 덩어리는 통째로 버려서
+    // 버전, 시각, 날짜, IP 주소, 지수로 쓴 숫자를 하나씩 가려내지 않는다. 평범한 숫자가 아닌 덩어리는 통째로 버려서
     // "배포 버전 10.0.2"의 10이나 "14:02:05"의 14가 계산식 숫자의 근거가 되지 않게 한다.
     private static final Pattern PLAIN_NUMBER = Pattern.compile("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?");
 

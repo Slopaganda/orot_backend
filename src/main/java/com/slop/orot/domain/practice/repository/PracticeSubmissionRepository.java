@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -86,6 +87,24 @@ public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubm
             order by s.practiceSubmissionId asc
             """)
     List<Long> findIdsByStatus(@Param("status") PracticeSubmissionStatus status);
+
+    /**
+     * 주어진 상태에 있는 풀이 중 기준 시각보다 먼저 제출된 풀이의 ID를 제출 순서대로 조회
+     * 서버가 켜져 있는 동안 평가 중(EVALUATING)에 오래 멈춰 있는 풀이를 찾는 데 쓴다.
+     *
+     * @param status 찾을 상태
+     * @param createdBefore 제출 시각의 기준
+     * @return 풀이 ID 목록, 없으면 빈 목록
+     * */
+    @Query("""
+            select s.practiceSubmissionId
+            from PracticeSubmission s
+            where s.status = :status
+              and s.createdAt < :createdBefore
+            order by s.practiceSubmissionId asc
+            """)
+    List<Long> findIdsByStatusAndCreatedAtBefore(@Param("status") PracticeSubmissionStatus status,
+                                                 @Param("createdBefore") LocalDateTime createdBefore);
 
     /**
      * 채점할 풀이를 잠그고 조회
