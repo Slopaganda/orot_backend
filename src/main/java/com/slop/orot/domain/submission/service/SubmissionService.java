@@ -42,6 +42,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -278,10 +279,22 @@ public class SubmissionService {
                         Collectors.mapping(problemField -> problemField.getField().getFieldName(),
                                 Collectors.toList())));
 
+        // 평가 완료 시각은 평가가 끝난 풀이만 한 번에 읽는다. 평가 오류로 남은 풀이(EVALUATING)의 시각은 내려주지 않는다.
+        List<Long> evaluatedIds = submissions.getContent().stream()
+                .filter(s -> s.getStatus() == SubmissionStatus.PASSED || s.getStatus() == SubmissionStatus.FAILED)
+                .map(Submission::getSubmissionId)
+                .toList();
+        Map<Long, LocalDateTime> evaluatedAtBySubmission = new HashMap<>();
+        if (!evaluatedIds.isEmpty()) {
+            evaluationRepository.findBySubmissionSubmissionIdIn(evaluatedIds).forEach(evaluation ->
+                    evaluatedAtBySubmission.put(evaluation.getSubmission().getSubmissionId(), evaluation.getEvaluatedAt()));
+        }
+
         LocalDateTime now = LocalDateTime.now();
         List<SubmissionSummaryResponse> items = submissions.getContent().stream()
                 .map(s -> SubmissionSummaryResponse.from(s,
-                        fieldNamesByProblem.getOrDefault(s.getProblem().getProblemId(), List.of()), now))
+                        fieldNamesByProblem.getOrDefault(s.getProblem().getProblemId(), List.of()),
+                        evaluatedAtBySubmission.get(s.getSubmissionId()), now))
                 .toList();
         return new SubmissionListResponse(items, page, size,
                 submissions.getTotalElements(), submissions.getTotalPages());
