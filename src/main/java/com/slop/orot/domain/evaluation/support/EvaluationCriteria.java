@@ -1,18 +1,9 @@
 package com.slop.orot.domain.evaluation.support;
 
-import java.util.List;
-
-// [EVAL-003] 기업 평가 기준을 코드가 나눈 결과. 번호는 목록 순서대로 R1.., D1..로 붙인다.
+// [EVAL-003] 기업 평가 기준을 제목 기준으로 나눈 세 덩어리. 줄로 쪼개지 않고 원문 그대로 담고, 없는 덩어리는 빈 문자열이다.
 public record EvaluationCriteria(
-        List<String> required,
-        List<String> disqualifying,
-        List<String> guidelines
+        String required,
+        String disqualifying,
+        String guidelines
 ) {
-    public static String requiredId(int index) {
-        return "R" + (index + 1);
-    }
-
-    public static String disqualifyingId(int index) {
-        return "D" + (index + 1);
-    }
 }

@@ -1,8 +1,8 @@
 package com.slop.orot.domain.evaluation.support;
 
-import com.slop.orot.domain.evaluation.dto.DisqualifyingItem;
+import com.slop.orot.domain.evaluation.dto.DisqualifyingVerdict;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
-import com.slop.orot.domain.evaluation.dto.RequiredItem;
+import com.slop.orot.domain.evaluation.dto.RequiredVerdict;
 import com.slop.orot.domain.submission.dto.PrivacyCheckResponse.Detection;
 import com.slop.orot.domain.submission.support.PrivacyChecker;
 import org.springframework.beans.factory.annotation.Value;
@@ -57,15 +57,13 @@ public class FixedFormatFilter {
         return rest.length() < minAnswerLength;
     }
 
-    // 기업에게 가는 문장(요약, 항목별 인용·이유)에서 연락처와 URL을 가린다. 참여자 피드백은 본인에게 가므로 그대로 둔다.
+    // 기업에게 가는 문장(요약, 판정의 인용·이유)에서 연락처와 URL을 가린다. 참여자 피드백은 본인에게 가므로 그대로 둔다.
     public LlmEvaluationResult maskForCompany(LlmEvaluationResult result) {
+        RequiredVerdict r = result.required();
+        DisqualifyingVerdict d = result.disqualifying();
         return new LlmEvaluationResult(
-                result.required().stream()
-                        .map(i -> new RequiredItem(i.id(), i.item(), i.met(), mask(i.quote()), mask(i.reason())))
-                        .toList(),
-                result.disqualifying().stream()
-                        .map(i -> new DisqualifyingItem(i.id(), i.item(), i.triggered(), mask(i.quote()), mask(i.reason())))
-                        .toList(),
+                r == null ? null : new RequiredVerdict(r.met(), mask(r.quote()), mask(r.reason())),
+                d == null ? null : new DisqualifyingVerdict(d.triggered(), mask(d.quote()), mask(d.reason())),
                 mask(result.companySummary()),
                 result.participantFeedback());
     }

@@ -198,11 +198,9 @@ class AnswerReviewQueryServiceTest {
 
         assertThat(response.problem().fieldNames()).containsExactly("백엔드", "DevOps");
         assertThat(response.problem().contactCount()).isEqualTo(1L);
-        assertThat(response.problem().criteria().required())
-                .extracting("id").containsExactly("R1", "R2");
-        assertThat(response.problem().criteria().disqualifying())
-                .extracting("id").containsExactly("D1");
-        assertThat(response.problem().criteria().guidelines()).hasSize(1);
+        assertThat(response.problem().criteria().required()).isEqualTo("- 원인\n- 재발 방지책");
+        assertThat(response.problem().criteria().disqualifying()).isEqualTo("- 책임 전가");
+        assertThat(response.problem().criteria().guidelines()).isEqualTo("- 하나만 근거가 있어도 인정");
         assertThat(response.passedSubmissions())
                 .extracting("anonymousNo", "contactStatus")
                 .containsExactly(
