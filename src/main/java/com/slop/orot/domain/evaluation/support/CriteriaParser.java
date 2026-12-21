@@ -10,9 +10,11 @@ import java.util.regex.Pattern;
 
 /**
  * [EVAL-003] 기업이 쓴 평가 기준을 줄 단위 항목으로 나눈다.
- * "꼭 포함돼야 해요" 아래 줄은 필수 항목, "탈락이에요" 아래 줄은 탈락 항목, "애매할 땐" 아래 줄은 판정 지침이다.
+ * 제목은 문제 등록 화면의 가이드 틀과 같다.
+ * "통과하려면 꼭 포함돼야 해요" 아래 줄은 필수 항목, "이런 내용이 있으면 탈락이에요" 아래 줄은 탈락 항목,
+ * "애매할 땐 이렇게 봐 주세요" 아래 줄은 판정 지침이다.
  * 제목 앞의 줄과 제목이 하나도 없는 기준은 모두 필수 항목으로 본다.
- * 제목 줄에 "꼭 포함돼야 해요: 원인 분석"처럼 콜론 뒤 내용이 있으면 그것도 항목으로 넣는다.
+ * 제목 줄에 "통과하려면 꼭 포함돼야 해요: 원인 분석"처럼 콜론 뒤 내용이 있으면 그것도 항목으로 넣는다.
  * */
 @Component
 public class CriteriaParser {
@@ -20,8 +22,9 @@ public class CriteriaParser {
     private enum Section { REQUIRED, DISQUALIFYING, GUIDELINE }
 
     // 목록 기호(-, *, •, 1., 1), ①)와 마크다운 강조·제목 기호를 지운다.
-    // 기호 뒤에 공백이 있을 때만 목록으로 본다. "1.5초", "-1 이상"의 숫자는 그대로 둔다.
-    private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])\\s+");
+    // 기호 뒤에 공백이 있거나 기호만 있을 때 목록으로 본다. "1.5초", "-1 이상"의 숫자는 그대로 둔다.
+    // 가이드 틀의 빈 "-" 줄처럼 기호만 있는 줄은 빈 줄이 되어 건너뛴다.
+    private static final Pattern BULLET = Pattern.compile("^(?:[-*•·▪◦]|\\d+[.)]|[①-⑳])(?:\\s+|$)");
     private static final Pattern HEADING = Pattern.compile("^#+\\s*");
     // 짝이 맞는 **굵게**만 푼다. "__init__" 같은 식별자와 `코드` 구간은 건드리지 않는다.
     private static final Pattern BOLD = Pattern.compile("\\*\\*(.+?)\\*\\*");
@@ -60,24 +63,13 @@ public class CriteriaParser {
         return new EvaluationCriteria(List.copyOf(required), List.copyOf(disqualifying), List.copyOf(guidelines));
     }
 
-    // 제목으로 인정하는 문구. 공백과 문장부호를 뺀 줄이 이 중 하나와 정확히 같을 때만 제목으로 본다.
+    // 제목으로 인정하는 문구. 문제 등록 화면(RubricStep)의 가이드 틀 제목과 같아야 한다.
+    // 공백과 문장부호를 뺀 줄이 이 중 하나와 정확히 같을 때만 제목으로 본다.
     // 접두어로 찾으면 "탈락 위험 설명" 같은 짧은 항목을 제목으로 잘못 읽는다.
-    private static final Map<String, Section> HEADERS = Map.ofEntries(
-            Map.entry("꼭포함돼야해요", Section.REQUIRED),
-            Map.entry("꼭포함되어야해요", Section.REQUIRED),
-            Map.entry("꼭포함", Section.REQUIRED),
-            Map.entry("필수", Section.REQUIRED),
-            Map.entry("필수항목", Section.REQUIRED),
-            Map.entry("필수조건", Section.REQUIRED),
-            Map.entry("탈락이에요", Section.DISQUALIFYING),
-            Map.entry("탈락", Section.DISQUALIFYING),
-            Map.entry("탈락조건", Section.DISQUALIFYING),
-            Map.entry("탈락기준", Section.DISQUALIFYING),
-            Map.entry("탈락항목", Section.DISQUALIFYING),
-            Map.entry("애매할땐", Section.GUIDELINE),
-            Map.entry("애매할때", Section.GUIDELINE),
-            Map.entry("애매할때는", Section.GUIDELINE),
-            Map.entry("애매한경우", Section.GUIDELINE));
+    private static final Map<String, Section> HEADERS = Map.of(
+            "통과하려면꼭포함돼야해요", Section.REQUIRED,
+            "이런내용이있으면탈락이에요", Section.DISQUALIFYING,
+            "애매할땐이렇게봐주세요", Section.GUIDELINE);
 
     private static Section headerOf(String head) {
         return HEADERS.get(head.replaceAll("[\\s\\p{Punct}]", ""));
