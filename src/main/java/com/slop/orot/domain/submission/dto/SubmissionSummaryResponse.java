@@ -34,7 +34,7 @@ public record SubmissionSummaryResponse(
                 s.getProblem().getCompany().getCompanyName(),
                 fieldNames,
                 s.getStatus(),
-                s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
+                s.isExpired(now),
                 s.getDeadlineAt(),
                 s.getSubmittedAt(),
                 s.getUpdatedAt(),

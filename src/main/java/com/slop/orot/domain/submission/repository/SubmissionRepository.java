@@ -8,6 +8,7 @@ import com.slop.orot.domain.problem.entity.ProblemStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -107,6 +108,23 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     List<Submission> findSubmittedAfterDeadlineForUpdate(@Param("now") LocalDateTime now,
                                                          @Param("problemStatuses") Collection<ProblemStatus> problemStatuses,
                                                          Pageable pageable);
+
+    // 마감이 지난 작성 중(DRAFT) 풀이를 한 번에 만료(EXPIRED)로 바꾼다.
+    // 제한시간이 있는 문제는 사람마다 마감이 달라서, 문제 마감일이 아닌 풀이의 마감 시각(deadlineAt)으로 판단한다.
+    // 풀이 내역이 마지막 저장 시각(updatedAt)으로 정렬되므로 updatedAt은 바꾸지 않는다.
+    // 저장·제출·첨부 중이라 잠긴 풀이는 기다리지 않고 건너뛴다(SKIP LOCKED). 스케줄러 스레드를 다른 작업과 같이 쓰므로
+    // 여기서 기다리면 문제 마감과 평가도 늦어진다. 건너뛴 풀이는 다음 실행(1분 뒤)에 만료된다.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update tbl_submission
+            set status = 'EXPIRED'
+            where status = 'DRAFT'
+              and submission_id in (
+                    select submission_id from tbl_submission
+                    where status = 'DRAFT' and deadline_at <= :now
+                    for update skip locked)
+            """)
+    int expireDrafts(@Param("now") LocalDateTime now);
 
     // [MATCH-003] 연락처 요청 때 이 문제의 통과 풀이 행만 쓰기 잠금을 걸고 읽는다.
     // 같은 풀이에 동시에 들어온 요청이 줄을 서서, 연락처 요청 행이 하나만 생기고 재요청도 한 번만 반영된다.
