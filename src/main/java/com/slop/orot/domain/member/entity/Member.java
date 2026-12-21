@@ -13,6 +13,7 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.LocalDateTime;
 
 @Entity
+@DynamicUpdate
 @Table(name = "tbl_member")
 @EntityListeners(AuditingEntityListener.class)
 @DynamicUpdate
@@ -45,6 +46,14 @@ public class Member {
     @LastModifiedDate
     @Column(nullable = false)
     private LocalDateTime updatedAt;
+
+    public void suspend() {
+        this.status = MemberStatus.SUSPENDED;
+    }
+
+    public void activate() {
+        this.status = MemberStatus.ACTIVE;
+    }
 
     @Builder
     private Member(String email, String password, Role role) {

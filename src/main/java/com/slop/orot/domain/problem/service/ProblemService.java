@@ -216,8 +216,13 @@ public class ProblemService {
                 .map(problemField -> problemField.getField().getFieldName())
                 .collect(Collectors.toSet());
 
-        // 저장된 항목 전체와 태그, 분야 이름을 응답으로 반환
-        return ProblemDetailResponse.from(problem, fieldNames);
+        // 제출한 풀이 수. 목록과 같은 기준으로 세고, 제출이 없으면 0
+        long participantCount = submissionRepository.countParticipants(List.of(problemId), PARTICIPANT_STATUSES).stream()
+                .mapToLong(SubmissionRepository.ParticipantCount::getParticipantCount)
+                .sum();
+
+        // 저장된 항목 전체와 태그, 분야 이름, 게시일, 제출 수를 응답으로 반환
+        return ProblemDetailResponse.from(problem, fieldNames, participantCount);
     }
 
     /**
