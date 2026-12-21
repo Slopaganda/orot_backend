@@ -82,6 +82,7 @@ public class SecurityConfig {
                         // COMPANY ROLE만 허용
                         .requestMatchers("/api/problems/**").hasRole("COMPANY")
                         .requestMatchers("/api/companies/**").hasRole("COMPANY")
+                        .requestMatchers("/api/answer-reviews/**").hasRole("COMPANY")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
