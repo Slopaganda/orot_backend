@@ -68,6 +68,15 @@ public class Member {
     }
 
     /**
+     * 비밀번호를 바꾼다. 해시는 호출하는 쪽(MemberService)이 만들어서 넘긴다.
+     *
+     * @param encodedPassword BCrypt로 해시한 새 비밀번호
+     */
+    public void changePassword(String encodedPassword) {
+        this.password = encodedPassword;
+    }
+
+    /**
      * 회원 탈퇴 처리. 계정 상태를 INACTIVE로 바꾼다.
      * 풀이와 평가 기록은 지우지 않고 그대로 남긴다.
      */

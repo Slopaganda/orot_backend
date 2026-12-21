@@ -21,6 +21,7 @@ public enum ErrorCode {
     INACTIVE_MEMBER(HttpStatus.FORBIDDEN, "탈퇴했거나 비활성화된 계정입니다."),
     LOGIN_ROLE_MISMATCH(HttpStatus.FORBIDDEN, "선택한 회원 유형과 다른 계정입니다. 개인·기업 회원을 확인해 주세요."),
     PASSWORD_MISMATCH(HttpStatus.BAD_REQUEST, "비밀번호가 올바르지 않습니다."),
+    PASSWORD_UNCHANGED(HttpStatus.BAD_REQUEST, "새 비밀번호는 현재 비밀번호와 달라야 합니다."),
 
     // 인증, 권한 에러
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
