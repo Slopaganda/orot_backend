@@ -1,11 +1,9 @@
 package com.slop.orot.domain.evaluation.dto;
 
-import java.util.List;
-
-// [EVAL-003] 평가 모델의 답변. 합격 여부는 담지 않고 코드가 판정한다.
+// [EVAL-003] 평가 모델의 답변. 필수·탈락 기준마다 판정 하나씩 받고, 합격 여부는 코드가 판정한다.
 public record LlmEvaluationResult(
-        List<RequiredItem> required,
-        List<DisqualifyingItem> disqualifying,
+        RequiredVerdict required,
+        DisqualifyingVerdict disqualifying,
         String companySummary,
         String participantFeedback
 ) {

@@ -92,7 +92,7 @@ public class CompanyEvaluationService {
                 return;
             }
 
-            // [EVAL-003] 평가. 기준은 코드가 항목으로 나누고, 합격 여부도 코드가 판정한다.
+            // [EVAL-003] 평가. 기준은 코드가 세 덩어리로 나누고, 합격 여부도 코드가 판정한다.
             EvaluationCriteria criteria = criteriaParser.parse(input.criteria());
             StructuredChatResult<LlmEvaluationResult> evaluation = structuredChatClient.call(evaluateModel,
                     evaluationPromptBuilder.evaluateSystem(), evaluationPromptBuilder.evaluateUser(input, criteria),
@@ -103,7 +103,7 @@ public class CompanyEvaluationService {
 
             // [EVAL-004] 저장
             evaluationWriter.complete(evaluationId, passed, result.companySummary(), result.participantFeedback(),
-                    EvaluationDetails.ofItems(result.required(), result.disqualifying()), evaluation.modelName());
+                    EvaluationDetails.ofVerdicts(result.required(), result.disqualifying()), evaluation.modelName());
             log.info("기업 문제 풀이를 평가했습니다. evaluationId={}, passed={}", evaluationId, passed);
         } catch (RuntimeException e) {
             log.warn("기업 문제 풀이 평가에 실패했습니다. evaluationId={}", evaluationId, e);

@@ -102,7 +102,7 @@ class AnswerReviewQueryServiceTest {
                 .title("재고 동기화 장애 회고")
                 .situation("상황")
                 .requirement("요구사항")
-                .criteria("꼭 포함돼야 해요\n- 원인\n- 재발 방지책\n탈락이에요\n- 책임 전가\n애매할 땐\n- 하나만 근거가 있어도 인정")
+                .criteria("통과하려면 꼭 포함돼야 해요\n- 원인\n- 재발 방지책\n이런 내용이 있으면 탈락이에요\n- 책임 전가\n애매할 땐 이렇게 봐 주세요\n- 하나만 근거가 있어도 인정")
                 .deadlineAt(NOW.minusDays(1))
                 .build();
         ReflectionTestUtils.setField(problem, "problemId", PROBLEM_ID);
@@ -198,11 +198,9 @@ class AnswerReviewQueryServiceTest {
 
         assertThat(response.problem().fieldNames()).containsExactly("백엔드", "DevOps");
         assertThat(response.problem().contactCount()).isEqualTo(1L);
-        assertThat(response.problem().criteria().required())
-                .extracting("id").containsExactly("R1", "R2");
-        assertThat(response.problem().criteria().disqualifying())
-                .extracting("id").containsExactly("D1");
-        assertThat(response.problem().criteria().guidelines()).hasSize(1);
+        assertThat(response.problem().criteria().required()).isEqualTo("- 원인\n- 재발 방지책");
+        assertThat(response.problem().criteria().disqualifying()).isEqualTo("- 책임 전가");
+        assertThat(response.problem().criteria().guidelines()).isEqualTo("- 하나만 근거가 있어도 인정");
         assertThat(response.passedSubmissions())
                 .extracting("anonymousNo", "contactStatus")
                 .containsExactly(

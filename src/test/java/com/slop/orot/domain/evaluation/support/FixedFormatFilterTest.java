@@ -1,13 +1,11 @@
 package com.slop.orot.domain.evaluation.support;
 
-import com.slop.orot.domain.evaluation.dto.DisqualifyingItem;
+import com.slop.orot.domain.evaluation.dto.DisqualifyingVerdict;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
-import com.slop.orot.domain.evaluation.dto.RequiredItem;
+import com.slop.orot.domain.evaluation.dto.RequiredVerdict;
 import com.slop.orot.domain.submission.support.PrivacyChecker;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,22 +38,22 @@ class FixedFormatFilterTest {
     }
 
     @Test
-    @DisplayName("기업용 요약·인용·이유의 이메일, 휴대폰 번호, URL을 가리고 참여자 피드백은 그대로 둔다")
+    @DisplayName("기업용 요약과 판정 인용·이유의 이메일, 휴대폰 번호, URL을 가리고 참여자 피드백은 그대로 둔다")
     void maskForCompany() {
         String pii = "연락은 abc.def@example.com 또는 010-1234-5678, 포트폴리오 https://github.com/me 참고";
         LlmEvaluationResult result = new LlmEvaluationResult(
-                List.of(new RequiredItem("R1", "원인", true, pii, "근거 " + pii)),
-                List.of(new DisqualifyingItem("D1", "삭제", false, "", "www.blog.com 언급")),
+                new RequiredVerdict(true, pii, "근거 " + pii),
+                new DisqualifyingVerdict(false, "", "www.blog.com 언급"),
                 "요약 " + pii, pii);
 
         LlmEvaluationResult masked = filter.maskForCompany(result);
 
         String expected = "연락은 [가림] 또는 [가림], 포트폴리오 [가림] 참고";
         assertThat(masked.companySummary()).isEqualTo("요약 " + expected);
-        assertThat(masked.required().getFirst().quote()).isEqualTo(expected);
-        assertThat(masked.required().getFirst().reason()).isEqualTo("근거 " + expected);
-        assertThat(masked.disqualifying().getFirst().reason()).isEqualTo("[가림] 언급");
-        assertThat(masked.disqualifying().getFirst().quote()).isEmpty();
+        assertThat(masked.required().quote()).isEqualTo(expected);
+        assertThat(masked.required().reason()).isEqualTo("근거 " + expected);
+        assertThat(masked.disqualifying().reason()).isEqualTo("[가림] 언급");
+        assertThat(masked.disqualifying().quote()).isEmpty();
         assertThat(masked.participantFeedback()).isEqualTo(pii);
     }
 

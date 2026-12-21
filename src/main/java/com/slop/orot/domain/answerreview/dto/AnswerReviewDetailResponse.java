@@ -8,7 +8,6 @@ import com.slop.orot.domain.submission.entity.Submission;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.stream.IntStream;
 
 /**
  * [MATCH-001, 002] 답안 검토 문제 상세. 위쪽 문제 정보와 왼쪽 통과 답안 목록을 담는다.
@@ -51,21 +50,11 @@ public record AnswerReviewDetailResponse(
         }
     }
 
-    // 평가 기준을 코드가 나눈 결과. 번호는 AI 평가 결과(API-EVAL-03)의 id와 같은 규칙(R1.., D1..)으로 붙인다.
-    public record Criteria(List<CriteriaItem> required, List<CriteriaItem> disqualifying, List<String> guidelines) {
+    // 평가 기준을 코드가 나눈 세 덩어리(필수, 탈락, 애매할 때 지침). 줄로 쪼개거나 번호를 붙이지 않고 원문 그대로 준다.
+    public record Criteria(String required, String disqualifying, String guidelines) {
         public static Criteria from(EvaluationCriteria criteria) {
-            return new Criteria(
-                    IntStream.range(0, criteria.required().size())
-                            .mapToObj(i -> new CriteriaItem(EvaluationCriteria.requiredId(i), criteria.required().get(i)))
-                            .toList(),
-                    IntStream.range(0, criteria.disqualifying().size())
-                            .mapToObj(i -> new CriteriaItem(EvaluationCriteria.disqualifyingId(i), criteria.disqualifying().get(i)))
-                            .toList(),
-                    criteria.guidelines());
+            return new Criteria(criteria.required(), criteria.disqualifying(), criteria.guidelines());
         }
-    }
-
-    public record CriteriaItem(String id, String item) {
     }
 
     public record PassedSubmission(
