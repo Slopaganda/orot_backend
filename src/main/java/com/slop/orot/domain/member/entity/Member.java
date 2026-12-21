@@ -13,7 +13,6 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.time.LocalDateTime;
 
 @Entity
-@DynamicUpdate
 @Table(name = "tbl_member")
 @EntityListeners(AuditingEntityListener.class)
 @DynamicUpdate

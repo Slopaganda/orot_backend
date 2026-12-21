@@ -177,11 +177,11 @@ public class SubmissionAttachmentService {
     }
 
     private void validateWritable(Submission submission) {
+        if (submission.isExpired(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
+        }
         if (submission.getStatus() != SubmissionStatus.DRAFT) {
             throw new BusinessException(ErrorCode.SUBMISSION_NOT_EDITABLE);
-        }
-        if (submission.isDeadlinePassed(LocalDateTime.now())) {
-            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
         }
     }
 }

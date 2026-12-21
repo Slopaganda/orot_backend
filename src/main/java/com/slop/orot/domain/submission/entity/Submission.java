@@ -67,9 +67,15 @@ public class Submission {
     }
 
     // 마감 시각이 지났는지. 마감 시각과 같은 순간부터 마감으로 본다(참여하기의 문제 마감 판정과 같은 기준).
-    // 응답 DTO의 expired도 이 메서드로 계산한다.
     public boolean isDeadlinePassed(LocalDateTime now) {
         return !now.isBefore(this.deadlineAt);
+    }
+
+    // 제출하지 못하고 마감이 지난 풀이인지. 응답 DTO의 expired를 이 메서드로 계산한다.
+    // 만료 처리는 1분마다 돌기 때문에, 아직 DRAFT여도 마감이 지났으면 만료로 본다.
+    public boolean isExpired(LocalDateTime now) {
+        return this.status == SubmissionStatus.EXPIRED
+                || (this.status == SubmissionStatus.DRAFT && isDeadlinePassed(now));
     }
 
     // [SUB-001] 임시 저장. 내용이 같아도 저장 시각(savedAt)이 바뀌도록 수정 시각을 직접 갱신한다.
