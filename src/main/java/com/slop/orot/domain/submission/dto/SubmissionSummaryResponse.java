@@ -9,6 +9,7 @@ import java.util.List;
 // [SUB-003] 내 풀이 목록의 한 줄. 본문·첨부는 넣지 않는다.
 // problem과 company를 fetch join으로 가져온 목록에서만 쓴다(problemTitle, companyName 때문).
 // fieldNames는 서비스에서 목록의 문제들을 한 번에 조회해 넘긴다.
+// lastSavedAt은 풀이의 마지막 수정 시각이다. evaluatedAt은 평가가 끝난 풀이(PASSED, FAILED)만 채우고 그 밖에는 null이다.
 public record SubmissionSummaryResponse(
         Long submissionId,
         Long problemId,
@@ -18,9 +19,11 @@ public record SubmissionSummaryResponse(
         SubmissionStatus status,
         boolean expired,
         LocalDateTime deadlineAt,
-        LocalDateTime submittedAt
+        LocalDateTime submittedAt,
+        LocalDateTime lastSavedAt,
+        LocalDateTime evaluatedAt
 ) {
-    public static SubmissionSummaryResponse from(Submission s, List<String> fieldNames, LocalDateTime now) {
+    public static SubmissionSummaryResponse from(Submission s, List<String> fieldNames, LocalDateTime evaluatedAt, LocalDateTime now) {
         return new SubmissionSummaryResponse(
                 s.getSubmissionId(),
                 s.getProblem().getProblemId(),
@@ -30,7 +33,9 @@ public record SubmissionSummaryResponse(
                 s.getStatus(),
                 s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
                 s.getDeadlineAt(),
-                s.getSubmittedAt()
+                s.getSubmittedAt(),
+                s.getUpdatedAt(),
+                evaluatedAt
         );
     }
 }
