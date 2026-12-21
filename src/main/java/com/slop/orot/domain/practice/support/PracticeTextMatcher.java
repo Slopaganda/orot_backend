@@ -23,8 +23,9 @@ public final class PracticeTextMatcher {
     // 1900~2099. 뒤에 한두 자리 숫자가 붙으면 "2024-11" 같은 연-월로 본다
     private static final Pattern YEAR = Pattern.compile("(?:19|20)\\d{2}");
     // 지수로 쓴 숫자 ("1e-3"). 정답 값은 지수로 쓰지 않으므로 그 일부가 값으로 잡히지 않게 지운다.
+    // 자릿수 쉼표 뒤 세 자리("V1,000e-3"의 000)에서는 시작하지 않는다. 시작하면 앞의 1만 따로 남는다.
     private static final Pattern EXPONENT_NUMBER =
-            Pattern.compile("(?<![0-9A-Za-z])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?[eE][+\\-−]?\\d+(?!\\d)");
+            Pattern.compile("(?<![0-9A-Za-z])(?!(?<=\\d,)\\d{3}(?!\\d))(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?[eE][+\\-−]?\\d+(?!\\d)");
 
     private PracticeTextMatcher() {
     }

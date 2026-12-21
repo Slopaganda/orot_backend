@@ -52,5 +52,6 @@ class PracticeTextMatcherTest {
     @DisplayName("containsWholeValue는 자릿수 쉼표가 있는 지수 숫자의 일부도 값으로 보지 않는다")
     void containsWholeValue_exponentWithDigitGrouping() {
         assertThat(PracticeTextMatcher.containsWholeValue("1", "변화율은 1,000e-3%이다")).isFalse();
+        assertThat(PracticeTextMatcher.containsWholeValue("1", "단위는 V1,000e-3이다")).isFalse();
     }
 }
