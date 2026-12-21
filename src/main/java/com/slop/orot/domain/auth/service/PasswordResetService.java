@@ -12,6 +12,7 @@ import com.slop.orot.global.exception.ErrorCode;
 import com.slop.orot.infra.mail.PasswordResetMailSender;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -61,14 +62,16 @@ public class PasswordResetService {
         Long memberId = member.get().getMemberId();
         String token = createToken();
 
-        passwordResetRepository.saveToken(memberId, token);
-
+        // 활성 계정에서만 Redis 오류가 서버 오류로 바뀌면 계정 유무가 드러나므로, 모든 실패를 로그만 남기고 같은 응답을 준다.
+        // 예외 메시지에 이메일 주소가 들어 있을 수 있어 종류만 남긴다.
         try {
+            passwordResetRepository.saveToken(memberId, token);
             passwordResetMailSender.send(member.get().getEmail(), token);
         } catch (MailException e) {
-            // 예외 메시지에 이메일 주소가 들어 있을 수 있어 종류만 남긴다.
             log.error("비밀번호 재설정 메일 발송 실패: {}", e.getClass().getSimpleName());
-            passwordResetRepository.deleteToken(memberId, token);
+            deleteTokenQuietly(memberId, token);
+        } catch (DataAccessException e) {
+            log.error("비밀번호 재설정 토큰 저장 실패: {}", e.getClass().getSimpleName());
         }
     }
 
@@ -98,6 +101,15 @@ public class PasswordResetService {
 
         // Redis 삭제가 실패하면 예외로 이 트랜잭션도 취소되어 비밀번호가 바뀌지 않는다.
         refreshTokenRepository.delete(memberId);
+    }
+
+    // 메일 발송 실패 뒤 토큰 정리가 다시 실패해도 응답은 바꾸지 않는다. 남은 토큰은 유효 시간이 지나면 사라진다.
+    private void deleteTokenQuietly(Long memberId, String token) {
+        try {
+            passwordResetRepository.deleteToken(memberId, token);
+        } catch (DataAccessException e) {
+            log.error("비밀번호 재설정 토큰 삭제 실패: {}", e.getClass().getSimpleName());
+        }
     }
 
     private String createToken() {
