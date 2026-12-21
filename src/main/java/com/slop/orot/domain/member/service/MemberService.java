@@ -77,7 +77,8 @@ public class MemberService {
      */
     @Transactional
     public String changePassword(Long memberId, PasswordChangeRequest request) {
-        Member member = memberRepository.findById(memberId)
+        // 같은 계정의 동시 변경 요청이 오래된 비밀번호 검증을 함께 통과하지 못하도록 행을 잠그고 읽는다.
+        Member member = memberRepository.findByIdForUpdate(memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
 
         if (member.getStatus() != MemberStatus.ACTIVE) {
@@ -91,6 +92,7 @@ public class MemberService {
         if (passwordEncoder.matches(request.newPassword(), member.getPassword())) {
             throw new BusinessException(ErrorCode.PASSWORD_UNCHANGED);
         }
+
         member.changePassword(passwordEncoder.encode(request.newPassword()));
 
         // Redis 저장이 실패하면 예외로 이 트랜잭션도 취소되어 비밀번호가 바뀌지 않는다

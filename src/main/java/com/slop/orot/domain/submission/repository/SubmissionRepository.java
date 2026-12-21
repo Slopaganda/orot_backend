@@ -8,6 +8,7 @@ import com.slop.orot.domain.problem.entity.ProblemStatus;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -29,23 +30,36 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
 
     // [SUB-003] 내 풀이 목록. problem과 company를 함께 가져와 문제 제목·기업명 조회 때 N+1이 나지 않게 한다.
     // statuses는 비우지 않고 넘긴다. 상태 조건이 없으면 서비스에서 모든 상태를 넣는다.
+    // 검색어는 "%검색어%" 모양의 소문자 패턴이며 없으면 "%", 분야가 없으면 빈 문자열을 넘긴다.
     @Query(value = """
             select s from Submission s
             join fetch s.problem p
-            join fetch p.company
+            join fetch p.company c
             where s.user.userId = :userId
               and (:problemId is null or p.problemId = :problemId)
               and s.status in :statuses
+              and (lower(p.title) like :pattern escape '!'
+                   or lower(c.companyName) like :pattern escape '!')
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = p and pf.field.fieldName = :fieldName))
             """,
             countQuery = """
             select count(s) from Submission s
             where s.user.userId = :userId
               and (:problemId is null or s.problem.problemId = :problemId)
               and s.status in :statuses
+              and (lower(s.problem.title) like :pattern escape '!'
+                   or lower(s.problem.company.companyName) like :pattern escape '!')
+              and (:fieldName = '' or exists (
+                    select 1 from ProblemField pf
+                    where pf.problem = s.problem and pf.field.fieldName = :fieldName))
             """)
     Page<Submission> findMine(@Param("userId") Long userId,
                               @Param("problemId") Long problemId,
                               @Param("statuses") Collection<SubmissionStatus> statuses,
+                              @Param("pattern") String pattern,
+                              @Param("fieldName") String fieldName,
                               Pageable pageable);
 
     // [SUB-006] 출제 기업의 첨부 접근 확인. AI 평가를 통과해 전달된 풀이만 허용한다.
@@ -94,6 +108,23 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
     List<Submission> findSubmittedAfterDeadlineForUpdate(@Param("now") LocalDateTime now,
                                                          @Param("problemStatuses") Collection<ProblemStatus> problemStatuses,
                                                          Pageable pageable);
+
+    // 마감이 지난 작성 중(DRAFT) 풀이를 한 번에 만료(EXPIRED)로 바꾼다.
+    // 제한시간이 있는 문제는 사람마다 마감이 달라서, 문제 마감일이 아닌 풀이의 마감 시각(deadlineAt)으로 판단한다.
+    // 풀이 내역이 마지막 저장 시각(updatedAt)으로 정렬되므로 updatedAt은 바꾸지 않는다.
+    // 저장·제출·첨부 중이라 잠긴 풀이는 기다리지 않고 건너뛴다(SKIP LOCKED). 스케줄러 스레드를 다른 작업과 같이 쓰므로
+    // 여기서 기다리면 문제 마감과 평가도 늦어진다. 건너뛴 풀이는 다음 실행(1분 뒤)에 만료된다.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update tbl_submission
+            set status = 'EXPIRED'
+            where status = 'DRAFT'
+              and submission_id in (
+                    select submission_id from tbl_submission
+                    where status = 'DRAFT' and deadline_at <= :now
+                    for update skip locked)
+            """)
+    int expireDrafts(@Param("now") LocalDateTime now);
 
     // [MATCH-003] 연락처 요청 때 이 문제의 통과 풀이 행만 쓰기 잠금을 걸고 읽는다.
     // 같은 풀이에 동시에 들어온 요청이 줄을 서서, 연락처 요청 행이 하나만 생기고 재요청도 한 번만 반영된다.

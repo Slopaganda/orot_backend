@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 // [SUB-001, 002, 003] 참여자 본인용 상세 응답. 기업용 응답은 따로 만든다(블라인드 규칙).
-// expired: 마감이 지났는데 아직 DRAFT인 풀이. 자동 마감(PROB-007) 전이라 status는 DB 값 그대로 둔다.
+// expired: 제출하지 못하고 마감이 지난 풀이. 만료 처리(1분마다) 전이면 status는 아직 DRAFT일 수 있다.
 // problem: 풀이 화면의 문제 카드. 참여자용 문제 상세는 비공개 문제의 본문을 숨기므로, 참여한 본인에게는 여기서 내려준다.
 public record SubmissionResponse(
         Long submissionId,
@@ -58,7 +58,7 @@ public record SubmissionResponse(
                 s.getProblem().getProblemId(),
                 ProblemInfo.from(s.getProblem(), fieldNames),
                 s.getStatus(),
-                s.getStatus() == SubmissionStatus.DRAFT && s.isDeadlinePassed(now),
+                s.isExpired(now),
                 s.getContent(),
                 s.getAiUsage(),
                 s.getAnonymousNo(),

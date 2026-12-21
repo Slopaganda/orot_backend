@@ -37,12 +37,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -263,7 +266,8 @@ public class SubmissionService {
                 : request.status();
 
         Page<Submission> submissions = submissionRepository.findMine(
-                user.getUserId(), request.problemId(), statuses,
+                user.getUserId(), request.problemId(), statuses, toLikePattern(request.keyword()),
+                StringUtils.hasText(request.field()) ? request.field().trim() : "",
                 PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt")));
 
         // 목록에 나온 문제들의 분야를 한 번에 읽는다(N+1 방지).
@@ -278,10 +282,22 @@ public class SubmissionService {
                         Collectors.mapping(problemField -> problemField.getField().getFieldName(),
                                 Collectors.toList())));
 
+        // 평가 완료 시각은 평가가 끝난 풀이만 한 번에 읽는다. 평가 오류로 남은 풀이(EVALUATING)의 시각은 내려주지 않는다.
+        List<Long> evaluatedIds = submissions.getContent().stream()
+                .filter(s -> s.getStatus() == SubmissionStatus.PASSED || s.getStatus() == SubmissionStatus.FAILED)
+                .map(Submission::getSubmissionId)
+                .toList();
+        Map<Long, LocalDateTime> evaluatedAtBySubmission = new HashMap<>();
+        if (!evaluatedIds.isEmpty()) {
+            evaluationRepository.findBySubmissionSubmissionIdIn(evaluatedIds).forEach(evaluation ->
+                    evaluatedAtBySubmission.put(evaluation.getSubmission().getSubmissionId(), evaluation.getEvaluatedAt()));
+        }
+
         LocalDateTime now = LocalDateTime.now();
         List<SubmissionSummaryResponse> items = submissions.getContent().stream()
                 .map(s -> SubmissionSummaryResponse.from(s,
-                        fieldNamesByProblem.getOrDefault(s.getProblem().getProblemId(), List.of()), now))
+                        fieldNamesByProblem.getOrDefault(s.getProblem().getProblemId(), List.of()),
+                        evaluatedAtBySubmission.get(s.getSubmissionId()), now))
                 .toList();
         return new SubmissionListResponse(items, page, size,
                 submissions.getTotalElements(), submissions.getTotalPages());
@@ -298,6 +314,9 @@ public class SubmissionService {
     public void cancel(Long memberId, Long submissionId) {
         Submission submission = findOwnForUpdate(memberId, submissionId);
 
+        if (submission.isExpired(LocalDateTime.now())) {
+            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
+        }
         SubmissionStatus status = submission.getStatus();
         if (status != SubmissionStatus.DRAFT && status != SubmissionStatus.SUBMITTED) {
             throw new BusinessException(ErrorCode.SUBMISSION_NOT_CANCELABLE);
@@ -323,11 +342,11 @@ public class SubmissionService {
 
     // 임시 저장·제출 공통: DRAFT이고 마감 전이어야 한다.
     private void validateWritable(Submission submission, LocalDateTime now) {
+        if (submission.isExpired(now)) {
+            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
+        }
         if (submission.getStatus() != SubmissionStatus.DRAFT) {
             throw new BusinessException(ErrorCode.SUBMISSION_NOT_EDITABLE);
-        }
-        if (submission.isDeadlinePassed(now)) {
-            throw new BusinessException(ErrorCode.SUBMISSION_DEADLINE_PASSED);
         }
     }
 
@@ -353,5 +372,17 @@ public class SubmissionService {
             }
         }
         throw new IllegalStateException("익명 번호 생성에 실패했습니다.");
+    }
+
+    // 검색어를 소문자 LIKE 패턴으로 바꾼다. 검색어가 없으면 모든 값에 맞는 "%"를 돌려준다.
+    private String toLikePattern(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return "%";
+        }
+        String escaped = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+        return "%" + escaped + "%";
     }
 }
