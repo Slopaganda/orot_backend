@@ -2,6 +2,7 @@ package com.slop.orot.domain.evaluation.support;
 
 import com.slop.orot.domain.evaluation.dto.DisqualifyingVerdict;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
+import com.slop.orot.domain.evaluation.dto.RequiredEvidence;
 import com.slop.orot.domain.evaluation.dto.RequiredVerdict;
 import com.slop.orot.domain.submission.dto.PrivacyCheckResponse.Detection;
 import com.slop.orot.domain.submission.support.PrivacyChecker;
@@ -57,15 +58,21 @@ public class FixedFormatFilter {
         return rest.length() < minAnswerLength;
     }
 
-    // 기업에게 가는 문장(요약, 판정의 인용·이유)에서 연락처와 URL을 가린다. 참여자 피드백은 본인에게 가므로 그대로 둔다.
+    // 기업에게 가는 문장(요약, 판정의 조건 이름·인용·이유)에서 연락처와 URL을 가린다. 참여자 피드백은 본인에게 가므로 그대로 둔다.
     public LlmEvaluationResult maskForCompany(LlmEvaluationResult result) {
         RequiredVerdict r = result.required();
         DisqualifyingVerdict d = result.disqualifying();
         return new LlmEvaluationResult(
-                r == null ? null : new RequiredVerdict(r.met(), mask(r.quote()), mask(r.reason())),
+                r == null ? null : new RequiredVerdict(r.met(), maskEvidences(r.evidences()), mask(r.reason())),
                 d == null ? null : new DisqualifyingVerdict(d.triggered(), mask(d.quote()), mask(d.reason())),
                 mask(result.companySummary()),
                 result.participantFeedback());
+    }
+
+    private List<RequiredEvidence> maskEvidences(List<RequiredEvidence> evidences) {
+        return evidences.stream()
+                .map(e -> new RequiredEvidence(mask(e.point()), mask(e.quote())))
+                .toList();
     }
 
     // 이메일·휴대폰 번호는 제출 전 검사(PrivacyChecker)와 같은 기준으로 찾는다. 검출 값은 원문과 길이가 같다.
