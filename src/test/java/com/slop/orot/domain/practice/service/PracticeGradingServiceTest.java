@@ -11,6 +11,7 @@ import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.practice.support.PracticeGradingPromptBuilder;
 import com.slop.orot.domain.practice.support.PracticeGradingResponseFormat;
+import com.slop.orot.domain.village.service.PointRewardService;
 import com.slop.orot.infra.ai.LlmClient;
 import com.slop.orot.infra.ai.LlmException;
 import com.slop.orot.infra.ai.LlmTimeoutException;
@@ -75,6 +76,9 @@ class PracticeGradingServiceTest {
     private PracticeScoringService practiceScoringService;
 
     @Mock
+    private PointRewardService pointRewardService;
+
+    @Mock
     private LlmClient llmClient;
 
     private PracticeGradingService practiceGradingService;
@@ -86,7 +90,7 @@ class PracticeGradingServiceTest {
     void setUp() {
         practiceGradingService = new PracticeGradingService(practiceSubmissionRepository, practiceCriteriaRepository,
                 new PracticeGradingPromptBuilder(), new PracticeGradingResponseFormat(JsonMapper.builder().build()),
-                practiceScoringService, llmClient, MAX_ATTEMPTS);
+                practiceScoringService, pointRewardService, llmClient, MAX_ATTEMPTS);
 
         problem = PracticeProblem.builder()
                 .title("느린 주문 조회 API")
@@ -111,6 +115,21 @@ class PracticeGradingServiceTest {
                         new ConditionCheck(1, true, List.of("원인은 인덱스가 없어서다.")),
                         new ConditionCheck(2, false, List.of())), "원인만 적었어요.")),
                 "원인은 잘 찾았어요.");
+        verify(practiceScoringService, never()).fail(any());
+    }
+
+    @Test
+    @DisplayName("채점 결과를 저장한 뒤 포인트 지급을 맡기고, 지급에 실패해도 채점 실패로 기록하지 않는다")
+    void grade_rewardFails_keepsGrading() {
+        givenSubmissionAndCriteria();
+        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        willThrow(new IllegalStateException("DB 오류")).given(pointRewardService).reward(SUBMISSION_ID);
+
+        practiceGradingService.grade(SUBMISSION_ID);
+
+        InOrder inOrder = inOrder(practiceScoringService, pointRewardService);
+        inOrder.verify(practiceScoringService).score(eq(SUBMISSION_ID), anyList(), anyString());
+        inOrder.verify(pointRewardService).reward(SUBMISSION_ID);
         verify(practiceScoringService, never()).fail(any());
     }
 

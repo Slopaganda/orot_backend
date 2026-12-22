@@ -87,6 +87,16 @@ public enum ErrorCode {
     CONTACT_REQUEST_TOO_EARLY(HttpStatus.CONFLICT, "아직 연락처를 다시 요청할 수 없습니다."),
     CONTACT_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 연락처를 요청할 수 있습니다."),
 
+    // village
+    ITEM_NOT_FOUND(HttpStatus.BAD_REQUEST, "없는 아이템입니다."),
+    VILLAGE_OUT_OF_BOUNDS(HttpStatus.BAD_REQUEST, "땅 밖에는 아이템을 놓을 수 없습니다."),
+    VILLAGE_POSITION_TAKEN(HttpStatus.BAD_REQUEST, "이미 아이템이 있는 칸입니다."),
+    VILLAGE_FULL(HttpStatus.BAD_REQUEST, "아이템을 놓을 빈칸이 없습니다."),
+    VILLAGE_NOT_ENOUGH_POINT(HttpStatus.BAD_REQUEST, "포인트가 부족합니다."),
+    VILLAGE_ITEM_MISMATCH(HttpStatus.BAD_REQUEST, "보낸 아이템이 내 마을의 아이템과 다릅니다."),
+    VILLAGE_INVALID_DIRECTION(HttpStatus.BAD_REQUEST, "아이템의 방향이 올바르지 않습니다."),
+    VILLAGE_VERSION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 마을이 바뀌었습니다. 새로 불러온 뒤 다시 시도해 주세요."),
+
     // admin
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리된 요청입니다."),
