@@ -69,6 +69,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/logout").authenticated()
                         // 전체 허용
                         .requestMatchers("/api/auth/**").permitAll()
+                        // ALB 헬스 체크는 토큰 없이 부른다
+                        .requestMatchers("/actuator/health").permitAll()
                         // S3 적용 전까지는 서버가 기업 이미지를 내려준다. <img> 요청에는 토큰이 없어 보기(GET)만 연다
                         .requestMatchers(HttpMethod.GET, "/api/company-images/**").permitAll()
                         // ADMIN ROLE만 허용

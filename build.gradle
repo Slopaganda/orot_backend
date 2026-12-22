@@ -34,6 +34,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
 
+    // 상태 확인 (ALB 헬스 체크)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+
     // DB (JPA, PostgreSQL)
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     runtimeOnly 'org.postgresql:postgresql'
