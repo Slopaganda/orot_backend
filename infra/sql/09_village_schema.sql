@@ -92,7 +92,7 @@ INSERT INTO tbl_item (tab, name, description, price, model_name) VALUES
     ('PROP', '벤치 쉼터', '벚나무를 둘러싼 벤치', 10, 'bench-rest'),
     ('PROP', '텃밭', '당근, 토마토, 호박과 허수아비', 10, 'vegetable-garden'),
     ('PROP', '놀이터', '미끄럼틀과 시소, 모래밭', 20, 'playground'),
-    ('PROP', '오리 동상', '헤드폰을 쓴 황금 오리', 25, 'duck-statue'),
+    ('PROP', '오리 동상', '헤드폰을 쓴 황금 오리', 777, 'duck-statue'),
     ('PROP', '주차장', '길 앞에 놓으면 차 네 대가 드나들어요', 15, 'parking-lot'),
     ('ROAD', '도로', '이어 놓으면 길이 돼요', 10, 'road'),
     ('ROAD', '벚꽃길', '길 양쪽에 벚나무', 20, 'blossom-road'),
