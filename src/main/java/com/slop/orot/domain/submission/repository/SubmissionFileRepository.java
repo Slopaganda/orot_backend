@@ -11,6 +11,9 @@ public interface SubmissionFileRepository extends JpaRepository<SubmissionFile, 
     // 첨부 목록 찾기
     List<SubmissionFile> findBySubmissionSubmissionId(Long submissionId);
 
+    // [MATCH-002] 첨부 순번(첨부1, 첨부2)이 조회할 때마다 바뀌지 않게 올린 순서로 읽는다.
+    List<SubmissionFile> findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(Long submissionId);
+
     // 개수 최대 검증
     long countBySubmissionSubmissionId(Long submissionId);
 
