@@ -99,7 +99,7 @@ public class SubmissionAttachmentService {
 
     /**
      * [API-SUB-09] 첨부 다운로드
-     * 본인 또는 출제 기업만 받을 수 있다. 기업은 블라인드 규칙에 따라 AI 평가를 통과해 전달된(PASSED) 풀이만 받는다.
+     * 본인만 받을 수 있다. 원본 파일 이름이 나가므로 기업은 답안 검토 API(MATCH-002)로 따로 받는다(블라인드 규칙).
      *
      * @param memberId 로그인한 회원 ID
      * @param submissionId 풀이 ID
@@ -112,7 +112,7 @@ public class SubmissionAttachmentService {
         boolean isOwner = userRepository.findByMember_MemberId(memberId)
                 .flatMap(user -> submissionRepository.findBySubmissionIdAndUserUserId(submissionId, user.getUserId()))
                 .isPresent();
-        if (!isOwner && !submissionRepository.existsPassedByOwnerCompany(submissionId, memberId)) {
+        if (!isOwner) {
             throw new BusinessException(ErrorCode.ACCESS_DENIED);
         }
 

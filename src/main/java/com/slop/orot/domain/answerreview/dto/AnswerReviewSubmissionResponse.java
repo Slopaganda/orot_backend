@@ -26,9 +26,19 @@ public record AnswerReviewSubmissionResponse(
      * 첨부 목록의 한 줄. 원본 파일명에 이름·연락처가 들어 있을 수 있어(블라인드 규칙) "첨부1.pdf"처럼 순번과 확장자만 내려준다.
      * */
     public record Attachment(Long attachmentId, String fileName, Long fileSize) {
-        public static Attachment of(SubmissionFile file, int order) {
+        private static Attachment of(SubmissionFile file, int order) {
             return new Attachment(file.getSubmissionFileId(), "첨부" + order + extensionOf(file.getOriginalName()),
                     file.getFileSize());
+        }
+
+        /**
+         * 상세 목록과 다운로드의 파일 이름이 같도록 순번은 여기서만 붙인다.
+         *
+         * @param files 답안의 전체 첨부 (올린 순서)
+         * @return 순번 이름을 붙인 첨부 목록
+         * */
+        public static List<Attachment> listOf(List<SubmissionFile> files) {
+            return IntStream.range(0, files.size()).mapToObj(i -> of(files.get(i), i + 1)).toList();
         }
 
         // 마지막 점 뒤가 영문·숫자 1~10자일 때만 확장자로 보고 소문자로 붙인다. 아니면 확장자 없이 둔다.
@@ -52,7 +62,7 @@ public record AnswerReviewSubmissionResponse(
                 submission.getSubmittedAt(),
                 submission.getContent(),
                 submission.getAiUsage(),
-                IntStream.range(0, files.size()).mapToObj(i -> Attachment.of(files.get(i), i + 1)).toList(),
+                Attachment.listOf(files),
                 contact);
     }
 }

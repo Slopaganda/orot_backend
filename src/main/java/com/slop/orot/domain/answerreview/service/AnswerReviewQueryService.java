@@ -18,12 +18,15 @@ import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
 import com.slop.orot.domain.evaluation.support.CriteriaParser;
 import com.slop.orot.domain.problem.entity.Problem;
+import com.slop.orot.domain.submission.dto.AttachmentDownload;
 import com.slop.orot.domain.submission.entity.Submission;
+import com.slop.orot.domain.submission.entity.SubmissionFile;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
 import com.slop.orot.domain.submission.repository.SubmissionFileRepository;
 import com.slop.orot.domain.submission.repository.SubmissionRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
+import com.slop.orot.infra.storage.FileStorage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -51,6 +54,7 @@ public class AnswerReviewQueryService {
     private final ContactRequestRepository contactRequestRepository;
     private final AnswerReviewStatsRepository answerReviewStatsRepository;
     private final CriteriaParser criteriaParser;
+    private final FileStorage fileStorage;
 
     /**
      * [MATCH-001] 답안 검토 목록
@@ -123,17 +127,47 @@ public class AnswerReviewQueryService {
     @Transactional(readOnly = true)
     public AnswerReviewSubmissionResponse getSubmission(Long memberId, Long problemId, Long submissionId) {
         Company company = accessChecker.findCompany(memberId);
-        accessChecker.checkReviewable(company, problemId);
-        Submission submission = submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(
-                        submissionId, problemId, SubmissionStatus.PASSED)
-                .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
+        Submission submission = findReviewableSubmission(company, problemId, submissionId);
 
         ContactResponse contact = contactRequestRepository
                 .findByCompanyCompanyIdAndSubmissionSubmissionId(company.getCompanyId(), submissionId)
                 .map(ContactResponse::from)
                 .orElseGet(ContactResponse::none);
         return AnswerReviewSubmissionResponse.of(submission,
-                submissionFileRepository.findBySubmissionSubmissionId(submissionId), contact);
+                submissionFileRepository.findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(submissionId), contact);
+    }
+
+    /**
+     * [MATCH-002] 통과 답안의 첨부 다운로드. 파일 이름은 원본 대신 상세와 같은 "첨부1.pdf" 이름을 쓴다(블라인드 규칙).
+     *
+     * @param memberId     로그인한 회원 ID
+     * @param problemId    문제 ID
+     * @param submissionId 풀이 ID
+     * @param attachmentId 첨부 ID
+     * @return 파일과 순번 이름, 크기
+     * @throws BusinessException 상세를 볼 수 없는 답안이거나(getSubmission과 같음), 이 답안의 첨부가 아닐 때(404)
+     * */
+    @Transactional(readOnly = true)
+    public AttachmentDownload downloadAttachment(Long memberId, Long problemId, Long submissionId, Long attachmentId) {
+        Company company = accessChecker.findCompany(memberId);
+        findReviewableSubmission(company, problemId, submissionId);
+
+        List<SubmissionFile> files =
+                submissionFileRepository.findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(submissionId);
+        SubmissionFile file = files.stream()
+                .filter(f -> f.getSubmissionFileId().equals(attachmentId))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.ATTACHMENT_NOT_FOUND));
+        String fileName = AnswerReviewSubmissionResponse.Attachment.listOf(files).get(files.indexOf(file)).fileName();
+        return new AttachmentDownload(fileStorage.load(file.getStoredPath()), fileName, file.getFileSize());
+    }
+
+    // 상세와 다운로드가 같은 접근 기준을 쓴다.
+    private Submission findReviewableSubmission(Company company, Long problemId, Long submissionId) {
+        accessChecker.checkReviewable(company, problemId);
+        return submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(
+                        submissionId, problemId, SubmissionStatus.PASSED)
+                .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
     }
 
     // 통과 답안을 제출 순으로 읽고, 평가 시각과 연락처 상태를 한 번씩 모아 붙인다(N+1 방지).

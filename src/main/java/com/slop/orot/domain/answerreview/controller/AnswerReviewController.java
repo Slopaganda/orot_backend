@@ -7,8 +7,13 @@ import com.slop.orot.domain.answerreview.dto.AnswerReviewSubmissionResponse;
 import com.slop.orot.domain.answerreview.dto.ContactResponse;
 import com.slop.orot.domain.answerreview.service.AnswerReviewQueryService;
 import com.slop.orot.domain.answerreview.service.ContactRequestService;
+import com.slop.orot.domain.submission.dto.AttachmentDownload;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +22,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/answer-reviews")
@@ -65,6 +72,35 @@ public class AnswerReviewController {
                                                                         @PathVariable Long problemId,
                                                                         @PathVariable Long submissionId) {
         return ResponseEntity.ok(answerReviewQueryService.getSubmission(memberId, problemId, submissionId));
+    }
+
+    /**
+     * [MATCH-002] 통과 답안 첨부 다운로드 API
+     * 업로드 때 받은 contentType은 믿지 않고 octet-stream으로 내려, 브라우저가 파일을 실행하지 않게 한다.
+     *
+     * @param memberId     로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param problemId    문제 ID
+     * @param submissionId 풀이 ID
+     * @param attachmentId 첨부 ID
+     * @return 200, 파일 (파일 이름은 원본 대신 "첨부1.pdf" 같은 순번 이름)
+     * */
+    @GetMapping("/{problemId}/submissions/{submissionId}/attachments/{attachmentId}")
+    public ResponseEntity<Resource> downloadAttachment(@AuthenticationPrincipal Long memberId,
+                                                       @PathVariable Long problemId,
+                                                       @PathVariable Long submissionId,
+                                                       @PathVariable Long attachmentId) {
+        AttachmentDownload download =
+                answerReviewQueryService.downloadAttachment(memberId, problemId, submissionId, attachmentId);
+
+        // 한글 파일 이름이 깨지지 않게 UTF-8로 인코딩한다(filename*=UTF-8''...).
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(download.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .contentLength(download.size())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(download.resource());
     }
 
     /**

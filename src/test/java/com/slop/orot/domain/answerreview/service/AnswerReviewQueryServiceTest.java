@@ -21,6 +21,7 @@ import com.slop.orot.domain.evaluation.support.CriteriaParser;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.problem.repository.ProblemRepository;
+import com.slop.orot.domain.submission.dto.AttachmentDownload;
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.entity.SubmissionFile;
 import com.slop.orot.domain.submission.entity.SubmissionStatus;
@@ -28,6 +29,7 @@ import com.slop.orot.domain.submission.repository.SubmissionFileRepository;
 import com.slop.orot.domain.submission.repository.SubmissionRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
+import com.slop.orot.infra.storage.FileStorage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -74,6 +78,8 @@ class AnswerReviewQueryServiceTest {
     private ContactRequestRepository contactRequestRepository;
     @Mock
     private AnswerReviewStatsRepository answerReviewStatsRepository;
+    @Mock
+    private FileStorage fileStorage;
     @Spy
     private CriteriaParser criteriaParser = new CriteriaParser();
 
@@ -87,7 +93,8 @@ class AnswerReviewQueryServiceTest {
         AnswerReviewAccessChecker accessChecker =
                 new AnswerReviewAccessChecker(companyRepository, problemRepository, answerReviewStatsRepository);
         service = new AnswerReviewQueryService(accessChecker, submissionRepository, submissionFileRepository,
-                evaluationRepository, contactRequestRepository, answerReviewStatsRepository, criteriaParser);
+                evaluationRepository, contactRequestRepository, answerReviewStatsRepository, criteriaParser,
+                fileStorage);
     }
 
     private static Company company(Long companyId) {
@@ -241,7 +248,7 @@ class AnswerReviewQueryServiceTest {
                 .willReturn(Optional.of(submission));
         given(contactRequestRepository.findByCompanyCompanyIdAndSubmissionSubmissionId(COMPANY_ID, 301L))
                 .willReturn(Optional.of(denied));
-        given(submissionFileRepository.findBySubmissionSubmissionId(301L)).willReturn(List.of());
+        given(submissionFileRepository.findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(301L)).willReturn(List.of());
 
         AnswerReviewSubmissionResponse response = service.getSubmission(MEMBER_ID, PROBLEM_ID, 301L);
 
@@ -267,13 +274,75 @@ class AnswerReviewQueryServiceTest {
                 .willReturn(Optional.of(submission));
         given(contactRequestRepository.findByCompanyCompanyIdAndSubmissionSubmissionId(COMPANY_ID, 301L))
                 .willReturn(Optional.empty());
-        given(submissionFileRepository.findBySubmissionSubmissionId(301L)).willReturn(List.of(resume, noExtension));
+        given(submissionFileRepository.findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(301L)).willReturn(List.of(resume, noExtension));
 
         AnswerReviewSubmissionResponse response = service.getSubmission(MEMBER_ID, PROBLEM_ID, 301L);
 
         assertThat(response.attachments())
                 .extracting("attachmentId", "fileName", "fileSize")
                 .containsExactly(tuple(9L, "첨부1.pdf", 10L), tuple(10L, "첨부2", 20L));
+    }
+
+    private void givenPassedSubmissionWithFiles() {
+        givenOwnClosedProblem(stats(1, 0, 0));
+        Submission submission = passed(problem(company, ProblemStatus.CLOSED), 301L, "AN-0001");
+        SubmissionFile first = SubmissionFile.builder().submission(submission)
+                .originalName("화면.png").storedPath("a").fileSize(10L).build();
+        SubmissionFile second = SubmissionFile.builder().submission(submission)
+                .originalName("홍길동_포트폴리오.PDF").storedPath("b").fileSize(20L).build();
+        ReflectionTestUtils.setField(first, "submissionFileId", 9L);
+        ReflectionTestUtils.setField(second, "submissionFileId", 10L);
+        given(submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(301L, PROBLEM_ID, SubmissionStatus.PASSED))
+                .willReturn(Optional.of(submission));
+        given(submissionFileRepository.findBySubmissionSubmissionIdOrderBySubmissionFileIdAsc(301L))
+                .willReturn(List.of(first, second));
+    }
+
+    @Test
+    @DisplayName("첨부 다운로드의 파일 이름은 원본이 아니라 상세 목록과 같은 순번 이름이다")
+    void downloadAttachment() {
+        givenPassedSubmissionWithFiles();
+        Resource resource = new ByteArrayResource(new byte[20]);
+        given(fileStorage.load("b")).willReturn(resource);
+
+        AttachmentDownload download = service.downloadAttachment(MEMBER_ID, PROBLEM_ID, 301L, 10L);
+
+        assertThat(download.fileName()).isEqualTo("첨부2.pdf");
+        assertThat(download.resource()).isSameAs(resource);
+        assertThat(download.size()).isEqualTo(20L);
+    }
+
+    @Test
+    @DisplayName("이 답안의 첨부가 아니면 ATTACHMENT_NOT_FOUND")
+    void downloadOtherAttachment() {
+        givenPassedSubmissionWithFiles();
+
+        assertThatThrownBy(() -> service.downloadAttachment(MEMBER_ID, PROBLEM_ID, 301L, 999L))
+                .extracting("errorCode").isEqualTo(ErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(fileStorage, never()).load(any());
+    }
+
+    @Test
+    @DisplayName("다른 기업의 문제면 첨부를 읽지 않고 PROBLEM_NOT_FOUND")
+    void downloadOtherCompany() {
+        given(companyRepository.findByMember_MemberId(MEMBER_ID)).willReturn(Optional.of(company));
+        given(problemRepository.findById(PROBLEM_ID)).willReturn(Optional.of(problem(company(99L), ProblemStatus.CLOSED)));
+
+        assertThatThrownBy(() -> service.downloadAttachment(MEMBER_ID, PROBLEM_ID, 301L, 9L))
+                .extracting("errorCode").isEqualTo(ErrorCode.PROBLEM_NOT_FOUND);
+        verify(fileStorage, never()).load(any());
+    }
+
+    @Test
+    @DisplayName("통과하지 않은 답안의 첨부는 SUBMISSION_NOT_FOUND")
+    void downloadNotPassed() {
+        givenOwnClosedProblem(stats(1, 0, 0));
+        given(submissionRepository.findBySubmissionIdAndProblemProblemIdAndStatus(999L, PROBLEM_ID, SubmissionStatus.PASSED))
+                .willReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.downloadAttachment(MEMBER_ID, PROBLEM_ID, 999L, 9L))
+                .extracting("errorCode").isEqualTo(ErrorCode.SUBMISSION_NOT_FOUND);
+        verify(fileStorage, never()).load(any());
     }
 
     @Test
