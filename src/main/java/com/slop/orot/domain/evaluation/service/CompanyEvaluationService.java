@@ -34,7 +34,6 @@ public class CompanyEvaluationService {
     private final StructuredChatClient structuredChatClient;
     private final String reviewModel;
     private final String evaluateModel;
-    private final int maxRetries;
 
     public CompanyEvaluationService(
             EvaluationWriter evaluationWriter,
@@ -44,8 +43,7 @@ public class CompanyEvaluationService {
             FixedFormatFilter fixedFormatFilter,
             StructuredChatClient structuredChatClient,
             @Value("${llm.models.company_review}") String reviewModel,
-            @Value("${llm.models.company_evaluate}") String evaluateModel,
-            @Value("${company.evaluation.max-retries}") int maxRetries) {
+            @Value("${llm.models.company_evaluate}") String evaluateModel) {
         this.evaluationWriter = evaluationWriter;
         this.evaluationPromptBuilder = evaluationPromptBuilder;
         this.criteriaParser = criteriaParser;
@@ -54,7 +52,6 @@ public class CompanyEvaluationService {
         this.structuredChatClient = structuredChatClient;
         this.reviewModel = reviewModel;
         this.evaluateModel = evaluateModel;
-        this.maxRetries = maxRetries;
     }
 
     /**
@@ -114,7 +111,7 @@ public class CompanyEvaluationService {
     // 실패 기록까지 실패해도 평가 스레드가 죽지 않게 한다.
     private void recordFailure(Long evaluationId) {
         try {
-            evaluationWriter.recordFailure(evaluationId, maxRetries);
+            evaluationWriter.recordFailure(evaluationId);
         } catch (RuntimeException e) {
             log.warn("평가 실패를 기록하지 못했습니다. evaluationId={}", evaluationId, e);
         }

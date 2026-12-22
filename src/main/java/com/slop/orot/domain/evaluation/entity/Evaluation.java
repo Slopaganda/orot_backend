@@ -1,5 +1,6 @@
 package com.slop.orot.domain.evaluation.entity;
 
+import com.slop.orot.domain.evaluation.support.EvaluationRetryPolicy;
 import com.slop.orot.domain.submission.entity.Submission;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -53,7 +54,7 @@ public class Evaluation {
     @Column(nullable = false)
     private int retryCount;
 
-    // 자동 재시도로 한 번 더 PENDING이 된 적이 있는지. 재시도는 한 번만 한다.
+    // 관리자가 재시도한 평가인지. true면 자동 재시도를 하지 않는다.
     @Column(nullable = false)
     private boolean requeued;
 
@@ -93,29 +94,24 @@ public class Evaluation {
         this.evaluatedAt = now;
     }
 
-    // LLM 호출 실패를 센다. 누적 실패가 한도(재시도 전 maxRetries, 재시도 뒤 2배)에 닿으면 FAILED, 아니면 PENDING으로 남긴다.
-    // 끝난 시각은 evaluatedAt에 남긴다. 설정값이 바뀌어도 한도 이상이면 FAILED가 되도록 ==가 아닌 >=로 비교한다.
-    public void recordFailure(int maxRetries, LocalDateTime now) {
+    // LLM 호출 실패를 센다. 이번 묶음의 시도를 다 썼으면 FAILED로 멈추고, 아니면 PENDING으로 남겨 다음 차례에 다시 시도한다.
+    // 멈춘 시각은 evaluatedAt에 남긴다. 자동 재시도는 이 시각부터 기다린다.
+    public void recordFailure(EvaluationRetryPolicy retryPolicy, LocalDateTime now) {
         this.retryCount++;
-        if (this.retryCount >= maxRetries * (this.requeued ? 2 : 1)) {
+        if (retryPolicy.isExhausted(this.retryCount, this.requeued)) {
             this.status = EvaluationStatus.FAILED;
             this.evaluatedAt = now;
         }
     }
 
-    // 아직 재시도하지 않은 FAILED 평가만 한 번 더 PENDING으로 돌린다. 판단은 설정값이 아닌 requeued 값으로 한다.
-    public boolean canRequeue() {
-        return this.status == EvaluationStatus.FAILED && !this.requeued;
-    }
-
+    // 자동 재시도. 누적 실패 횟수로 다음 묶음을 알 수 있게 횟수는 그대로 둔다.
     public void requeue() {
         this.status = EvaluationStatus.PENDING;
         this.evaluatedAt = null;
-        this.requeued = true;
     }
 
     /**
-     * [ADMIN-002] 관리자 재시도. 자동 재시도 여부와 상관없이 처음부터 다시 시도하도록 되돌린다.
+     * [ADMIN-002] 관리자 재시도. 정해진 횟수만 다시 시도하고 멈춘다.
      * 시도 횟수를 0으로 되돌리고 자동 재시도는 다시 돌지 않게 한다.
      */
     public void requeueByAdmin() {

@@ -2,6 +2,7 @@ package com.slop.orot.domain.evaluation.service;
 
 import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
+import com.slop.orot.domain.evaluation.support.EvaluationRetryPolicy;
 import com.slop.orot.domain.problem.entity.ProblemStatus;
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.repository.SubmissionRepository;
@@ -10,7 +11,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.EnumSet;
 import java.util.List;
@@ -26,6 +26,7 @@ public class EvaluationQueueService {
 
     private final SubmissionRepository submissionRepository;
     private final EvaluationRepository evaluationRepository;
+    private final EvaluationRetryPolicy retryPolicy;
 
     /**
      * [EVAL-001] 마감이 지난 문제의 제출 풀이마다 평가(PENDING)를 만들고 풀이를 평가 중(EVALUATING)으로 바꾼다.
@@ -47,18 +48,23 @@ public class EvaluationQueueService {
     }
 
     /**
-     * 처음 FAILED가 된 뒤 retryDelay가 지난 평가를 한 번 더 PENDING으로 돌린다. 일시적인 OpenAI 장애에서 회복하려는 것이다.
-     * 두 번째로 FAILED가 되면 다시 돌리지 않는다. 풀이는 그동안 계속 평가 중(EVALUATING)이다.
+     * FAILED로 멈춘 뒤 정해진 시간이 지난 평가를 PENDING으로 돌린다. 일시적인 OpenAI 장애에서 회복하려는 것이다.
+     * 기다리는 시간은 누적 실패 횟수마다 다르다(EvaluationRetryPolicy). 마지막 묶음까지 실패하면 다시 돌리지 않는다.
+     * 풀이는 그동안 계속 평가 중(EVALUATING)이다.
      *
-     * @param now        기준 시각
-     * @param retryDelay 실패 뒤 다시 돌릴 때까지 기다리는 시간
+     * @param now 기준 시각
      * @return 다시 돌린 평가 수
      * */
     @Transactional
-    public int requeueFailed(LocalDateTime now, Duration retryDelay) {
-        List<Evaluation> failed = evaluationRepository.findRequeueableForUpdate(
-                now.minus(retryDelay), PageRequest.of(0, ENQUEUE_BATCH_SIZE));
-        failed.forEach(Evaluation::requeue);
-        return failed.size();
+    public int requeueFailed(LocalDateTime now) {
+        int requeued = 0;
+        for (EvaluationRetryPolicy.Wait wait : retryPolicy.waits()) {
+            List<Evaluation> failed = evaluationRepository.findRequeueableForUpdate(
+                    wait.minFailures(), wait.maxFailures(), now.minus(wait.delay()),
+                    PageRequest.of(0, ENQUEUE_BATCH_SIZE));
+            failed.forEach(Evaluation::requeue);
+            requeued += failed.size();
+        }
+        return requeued;
     }
 }
