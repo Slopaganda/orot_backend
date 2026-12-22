@@ -64,4 +64,17 @@ class CriteriaParserTest {
         assertThat(c.required()).isEqualTo("통과하려면 꼭 포함돼야 해요\n이런 내용이 있으면 탈락이에요");
         assertThat(c.disqualifying()).isEmpty();
     }
+
+    @Test
+    @DisplayName("기호만 있는 입력은 항목이 없고, 제목과 기호만 있으면 제목만 필수로 남긴다")
+    void bulletOnlyLinesAreNotRestored() {
+        EvaluationCriteria bulletsOnly = parser.parse("-\n1.");
+        assertThat(bulletsOnly.required()).isEmpty();
+        assertThat(bulletsOnly.disqualifying()).isEmpty();
+        assertThat(bulletsOnly.guidelines()).isEmpty();
+
+        EvaluationCriteria headerOnly = parser.parse("통과하려면 꼭 포함돼야 해요\n-");
+        assertThat(headerOnly.required()).isEqualTo("통과하려면 꼭 포함돼야 해요");
+        assertThat(headerOnly.disqualifying()).isEmpty();
+    }
 }

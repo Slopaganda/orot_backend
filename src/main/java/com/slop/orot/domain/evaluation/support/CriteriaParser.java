@@ -38,6 +38,7 @@ public class CriteriaParser {
         for (Section s : Section.values()) {
             blocks.put(s, new StringBuilder());
         }
+        StringBuilder meaningful = new StringBuilder();
         Section section = Section.REQUIRED;
 
         for (String rawLine : (criteria == null ? "" : criteria).split("\\R")) {
@@ -46,6 +47,7 @@ public class CriteriaParser {
             if (BULLET.matcher(line).replaceFirst("").isBlank()) {
                 continue;
             }
+            meaningful.append(line).append('\n');
             int colon = line.indexOf(':');
             Section header = headerOf(colon >= 0 ? line.substring(0, colon) : line);
             if (header != null) {
@@ -60,9 +62,9 @@ public class CriteriaParser {
 
         String required = blocks.get(Section.REQUIRED).toString().strip();
         String disqualifying = blocks.get(Section.DISQUALIFYING).toString().strip();
-        // 제목만 있고 판정할 내용이 없으면 기준 전체를 필수로 본다.
-        if (required.isEmpty() && disqualifying.isEmpty() && criteria != null && !criteria.isBlank()) {
-            required = criteria.strip();
+        // 제목만 있고 판정할 내용이 없으면 기호만 있는 줄을 뺀 기준 전체를 필수로 본다. 기호만 있으면 비워 둔다.
+        if (required.isEmpty() && disqualifying.isEmpty()) {
+            required = meaningful.toString().strip();
         }
         return new EvaluationCriteria(required, disqualifying, blocks.get(Section.GUIDELINE).toString().strip());
     }
