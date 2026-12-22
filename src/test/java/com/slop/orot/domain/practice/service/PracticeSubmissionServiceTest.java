@@ -27,6 +27,8 @@ import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
+import com.slop.orot.domain.village.dto.PointRewardResponse;
+import com.slop.orot.domain.village.service.PointRewardService;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import jakarta.validation.Validation;
@@ -83,6 +85,9 @@ class PracticeSubmissionServiceTest {
 
     @Mock
     private PracticeProblemService practiceProblemService;
+
+    @Mock
+    private PointRewardService pointRewardService;
 
     @Mock
     private ApplicationEventPublisher applicationEventPublisher;
@@ -213,8 +218,12 @@ class PracticeSubmissionServiceTest {
                                 new ConditionCheck(2, false, List.of())))
                         .build()));
 
+        PointRewardResponse reward = new PointRewardResponse(10, null);
+        given(pointRewardService.findReward(submission)).willReturn(reward);
+
         PracticeEvaluationResponse response = practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID);
 
+        assertThat(response.reward()).isEqualTo(reward);
         assertThat(response.status()).isEqualTo(PracticeSubmissionStatus.DONE);
         assertThat(response.totalScore()).isEqualTo(70);
         assertThat(response.passScore()).isEqualTo(60);
@@ -260,11 +269,13 @@ class PracticeSubmissionServiceTest {
 
         givenSubmission(USER_ID, PracticeSubmissionStatus.EVALUATING);
         assertThat(practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID)).isEqualTo(
-                new PracticeEvaluationResponse(PracticeSubmissionStatus.EVALUATING, null, null, null, null, null, null));
+                new PracticeEvaluationResponse(PracticeSubmissionStatus.EVALUATING, null, null, null, null, null, null,
+                        null));
 
         givenSubmission(USER_ID, PracticeSubmissionStatus.FAILED);
         assertThat(practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID)).isEqualTo(
-                new PracticeEvaluationResponse(PracticeSubmissionStatus.FAILED, null, null, null, null, null, null));
+                new PracticeEvaluationResponse(PracticeSubmissionStatus.FAILED, null, null, null, null, null, null,
+                        null));
 
         verify(practiceScoreRepository, never()).findWithCriteriaBySubmission(any());
     }

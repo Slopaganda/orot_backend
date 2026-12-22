@@ -8,6 +8,7 @@ import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.practice.support.PracticeGradingPromptBuilder;
 import com.slop.orot.domain.practice.support.PracticeGradingResponseFormat;
+import com.slop.orot.domain.village.service.PointRewardService;
 import com.slop.orot.infra.ai.LlmClient;
 import com.slop.orot.infra.ai.LlmException;
 import com.slop.orot.infra.ai.LlmTimeoutException;
@@ -35,6 +36,7 @@ public class PracticeGradingService {
     private final PracticeGradingPromptBuilder practiceGradingPromptBuilder;
     private final PracticeGradingResponseFormat practiceGradingResponseFormat;
     private final PracticeScoringService practiceScoringService;
+    private final PointRewardService pointRewardService;
     private final LlmClient llmClient;
     private final int maxAttempts;
     // 풀이 ID별 채점 요청 수. 1 이상이면 그 풀이를 채점하고 있다.
@@ -48,6 +50,7 @@ public class PracticeGradingService {
             PracticeGradingPromptBuilder practiceGradingPromptBuilder,
             PracticeGradingResponseFormat practiceGradingResponseFormat,
             PracticeScoringService practiceScoringService,
+            PointRewardService pointRewardService,
             LlmClient llmClient,
             @Value("${practice.grading.max-attempts}") int maxAttempts
             ) {
@@ -56,6 +59,7 @@ public class PracticeGradingService {
         this.practiceGradingPromptBuilder = practiceGradingPromptBuilder;
         this.practiceGradingResponseFormat = practiceGradingResponseFormat;
         this.practiceScoringService = practiceScoringService;
+        this.pointRewardService = pointRewardService;
         this.llmClient = llmClient;
         this.maxAttempts = maxAttempts;
     }
@@ -112,6 +116,9 @@ public class PracticeGradingService {
                     practiceGradingPromptBuilder.systemPrompt(),
                     practiceGradingPromptBuilder.userPrompt(practiceSubmission, practiceCriteriaList),
                     practiceGradingResponseFormat.schema(practiceCriteriaList));
+
+            // 3. 통과했으면 마을 포인트 지급
+            rewardPoint(practiceSubmissionId);
         } catch (RuntimeException e) {
             log.warn("연습 풀이 채점에 실패했습니다. practiceSubmissionId={}", practiceSubmissionId, e);
             recordFailure(practiceSubmissionId);
@@ -192,6 +199,15 @@ public class PracticeGradingService {
         }
 
         return text.substring(0, MAX_LOGGED_ANSWER_LENGTH) + "...(" + text.length() + "자)";
+    }
+
+    // 채점 결과는 이미 저장됐으므로 지급에 실패해도 채점 실패로 기록하지 않는다. 못 준 포인트는 PointRewardRecoveryScheduler가 다시 준다.
+    private void rewardPoint(Long practiceSubmissionId) {
+        try {
+            pointRewardService.reward(practiceSubmissionId);
+        } catch (RuntimeException e) {
+            log.warn("마을 포인트를 주지 못했습니다. practiceSubmissionId={}", practiceSubmissionId, e);
+        }
     }
 
     // 실패 기록까지 실패해도(풀이가 없거나 그사이 채점이 끝난 경우) 채점 스레드가 죽지 않게 한다.

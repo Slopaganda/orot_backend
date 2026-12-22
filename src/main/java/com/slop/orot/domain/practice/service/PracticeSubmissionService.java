@@ -21,6 +21,7 @@ import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
+import com.slop.orot.domain.village.service.PointRewardService;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,7 @@ public class PracticeSubmissionService {
     private final PracticeScoreRepository practiceScoreRepository;
     private final UserRepository userRepository;
     private final PracticeProblemService practiceProblemService;
+    private final PointRewardService pointRewardService;
     private final ApplicationEventPublisher applicationEventPublisher;
 
     /**
@@ -198,7 +200,7 @@ public class PracticeSubmissionService {
      *
      * @param memberId 로그인한 회원 ID
      * @param practiceSubmissionId 조회할 풀이 ID
-     * @return 상태, 총점, 통과 여부, 항목별 결과가 담긴 응답
+     * @return 상태, 총점, 통과 여부, 항목별 결과, 받은 포인트가 담긴 응답
      * @throws BusinessException 참여자가 아니거나, 풀이가 없거나, 본인의 풀이가 아닐 때
      *
      */
@@ -225,7 +227,8 @@ public class PracticeSubmissionService {
 
     private PracticeEvaluationResponse toEvaluationResponse(PracticeSubmission practiceSubmission) {
         if (practiceSubmission.getStatus() != PracticeSubmissionStatus.DONE) {
-            return new PracticeEvaluationResponse(practiceSubmission.getStatus(), null, null, null, null, null, null);
+            return new PracticeEvaluationResponse(practiceSubmission.getStatus(), null, null, null, null, null, null,
+                    null);
         }
 
         List<PracticeScoreResponse> items = practiceScoreRepository
@@ -240,7 +243,8 @@ public class PracticeSubmissionService {
                 practiceSubmission.getPassed(),
                 practiceSubmission.getSummary(),
                 practiceSubmission.getEvaluatedAt(),
-                items);
+                items,
+                pointRewardService.findReward(practiceSubmission));
     }
 
     private PracticeScoreResponse toScoreResponse(PracticeScore practiceScore) {
