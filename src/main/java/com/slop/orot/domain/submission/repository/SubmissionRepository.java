@@ -62,16 +62,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, Long> {
                               @Param("fieldName") String fieldName,
                               Pageable pageable);
 
-    // [SUB-006] 출제 기업의 첨부 접근 확인. AI 평가를 통과해 전달된 풀이만 허용한다.
-    @Query("""
-            select count(s) > 0 from Submission s
-            where s.submissionId = :submissionId
-              and s.problem.company.member.memberId = :memberId
-              and s.status = com.slop.orot.domain.submission.entity.SubmissionStatus.PASSED
-            """)
-    boolean existsPassedByOwnerCompany(@Param("submissionId") Long submissionId,
-                                       @Param("memberId") Long memberId);
-
     // [SUB-001, 002, 005, 006] 본인 풀이만 쓰기 잠금을 걸고 읽는다. 저장·제출·취소·첨부가 겹쳐도 상태 확인이 한 번씩만 통과한다.
     // join fetch로 problem을 함께 읽으면 FOR UPDATE가 문제 행까지 잠가서, 같은 문제의 다른 참여자 요청이 줄을 선다.
     // 그래서 풀이 행만 잠그고, problem은 필요할 때 트랜잭션 안에서 지연 로딩으로 읽는다.
