@@ -2,10 +2,13 @@ package com.slop.orot.domain.evaluation.support;
 
 import com.slop.orot.domain.evaluation.dto.DisqualifyingVerdict;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
+import com.slop.orot.domain.evaluation.dto.RequiredEvidence;
 import com.slop.orot.domain.evaluation.dto.RequiredVerdict;
 import com.slop.orot.domain.submission.support.PrivacyChecker;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,7 +45,8 @@ class FixedFormatFilterTest {
     void maskForCompany() {
         String pii = "연락은 abc.def@example.com 또는 010-1234-5678, 포트폴리오 https://github.com/me 참고";
         LlmEvaluationResult result = new LlmEvaluationResult(
-                new RequiredVerdict(true, pii, "근거 " + pii),
+                new RequiredVerdict(true, List.of(new RequiredEvidence("조건 " + pii, pii),
+                        new RequiredEvidence("재발 방지", "알림을 추가한다")), "근거 " + pii),
                 new DisqualifyingVerdict(false, "", "www.blog.com 언급"),
                 "요약 " + pii, pii);
 
@@ -50,7 +54,9 @@ class FixedFormatFilterTest {
 
         String expected = "연락은 [가림] 또는 [가림], 포트폴리오 [가림] 참고";
         assertThat(masked.companySummary()).isEqualTo("요약 " + expected);
-        assertThat(masked.required().quote()).isEqualTo(expected);
+        assertThat(masked.required().evidences()).containsExactly(
+                new RequiredEvidence("조건 " + expected, expected),
+                new RequiredEvidence("재발 방지", "알림을 추가한다"));
         assertThat(masked.required().reason()).isEqualTo("근거 " + expected);
         assertThat(masked.disqualifying().reason()).isEqualTo("[가림] 언급");
         assertThat(masked.disqualifying().quote()).isEmpty();

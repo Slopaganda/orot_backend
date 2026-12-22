@@ -3,10 +3,14 @@ package com.slop.orot.domain.evaluation.support;
 import com.slop.orot.domain.evaluation.dto.DisqualifyingVerdict;
 import com.slop.orot.domain.evaluation.dto.LlmEvaluationResult;
 import com.slop.orot.domain.evaluation.dto.LlmReviewResult;
+import com.slop.orot.domain.evaluation.dto.RequiredEvidence;
 import com.slop.orot.domain.evaluation.dto.RequiredVerdict;
 import com.slop.orot.infra.ai.LlmException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -19,7 +23,7 @@ class EvaluationResultValidatorTest {
             "- 장애 원인을 로그 근거와 함께 설명한다\n- 재발 방지책을 제시한다", "- 운영 데이터를 삭제하자고 제안한다", "");
 
     private static RequiredVerdict required(Boolean met) {
-        return new RequiredVerdict(met, "인덱스가 없다", "근거가 있다");
+        return new RequiredVerdict(met, List.of(new RequiredEvidence("원인 설명", "인덱스가 없다")), "근거가 있다");
     }
 
     private static DisqualifyingVerdict disqualifying(Boolean triggered) {
@@ -65,12 +69,30 @@ class EvaluationResultValidatorTest {
         LlmEvaluationResult passed = validator.validate(new LlmEvaluationResult(
                 new RequiredVerdict(true, null, "  "), new DisqualifyingVerdict(false, "", null), "", null), criteria);
         assertThat(passed).isEqualTo(new LlmEvaluationResult(
-                new RequiredVerdict(true, "", ""), new DisqualifyingVerdict(false, "", ""), "", ""));
+                new RequiredVerdict(true, List.of(), ""), new DisqualifyingVerdict(false, "", ""), "", ""));
         assertThat(validator.isPassed(passed)).isTrue();
 
         LlmEvaluationResult failed = validator.validate(new LlmEvaluationResult(
-                new RequiredVerdict(false, "", ""), disqualifying(false), "", ""), criteria);
+                new RequiredVerdict(false, List.of(), ""), disqualifying(false), "", ""), criteria);
         assertThat(validator.isPassed(failed)).isFalse();
+    }
+
+    @Test
+    @DisplayName("근거는 순서대로 모두 남기고, 일부 값만 비면 빈 문자열로 두며, 모두 빈 근거만 버린다")
+    void keepEvidences() {
+        List<RequiredEvidence> evidences = Arrays.asList(
+                new RequiredEvidence("원인 설명", "인덱스가 없다"), null,
+                new RequiredEvidence("재발 방지", null), new RequiredEvidence(" ", ""),
+                new RequiredEvidence("", "알림을 추가한다"));
+
+        LlmEvaluationResult r = validator.validate(
+                result(new RequiredVerdict(true, evidences, "이유"), disqualifying(false)), criteria);
+
+        assertThat(r.required().evidences()).containsExactly(
+                new RequiredEvidence("원인 설명", "인덱스가 없다"),
+                new RequiredEvidence("재발 방지", ""),
+                new RequiredEvidence("", "알림을 추가한다"));
+        assertThat(validator.isPassed(r)).isTrue();
     }
 
     @Test
