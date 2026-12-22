@@ -49,7 +49,7 @@ class EvaluationResultValidatorTest {
     }
 
     @Test
-    @DisplayName("기준에 있는 덩어리의 판정이 없거나 값·이유가 비면 다시 평가하도록 예외")
+    @DisplayName("기준에 있는 덩어리의 판정이 없거나 판정 값·요약·피드백이 비면 다시 평가하도록 예외")
     void rejectMissingOrEmptyVerdict() {
         assertThatThrownBy(() -> validator.validate(result(null, disqualifying(false)), criteria))
                 .isInstanceOf(LlmException.class);
@@ -57,12 +57,27 @@ class EvaluationResultValidatorTest {
                 .isInstanceOf(LlmException.class);
         assertThatThrownBy(() -> validator.validate(result(required(null), disqualifying(false)), criteria))
                 .isInstanceOf(LlmException.class);
-        assertThatThrownBy(() -> validator.validate(
-                result(new RequiredVerdict(true, "", "  "), disqualifying(false)), criteria))
-                .isInstanceOf(LlmException.class);
         assertThatThrownBy(() -> validator.validate(new LlmEvaluationResult(
                 required(true), disqualifying(false), " ", "피드백"), criteria))
                 .isInstanceOf(LlmException.class);
+        assertThatThrownBy(() -> validator.validate(new LlmEvaluationResult(
+                required(true), disqualifying(false), "요약", ""), criteria))
+                .isInstanceOf(LlmException.class);
+    }
+
+    @Test
+    @DisplayName("판정 이유만 비면 평가를 버리지 않고 기본 문구를 넣으며, 합격 여부는 판정 값대로다")
+    void fillEmptyReason() {
+        LlmEvaluationResult passed = validator.validate(result(
+                new RequiredVerdict(true, "인용", ""), new DisqualifyingVerdict(false, "", "  ")), criteria);
+        assertThat(passed.required().reason()).isEqualTo(EvaluationResultValidator.EMPTY_REASON);
+        assertThat(passed.disqualifying().reason()).isEqualTo(EvaluationResultValidator.EMPTY_REASON);
+        assertThat(validator.isPassed(passed)).isTrue();
+
+        LlmEvaluationResult failed = validator.validate(result(
+                new RequiredVerdict(false, "", null), disqualifying(false)), criteria);
+        assertThat(failed.required().reason()).isEqualTo(EvaluationResultValidator.EMPTY_REASON);
+        assertThat(validator.isPassed(failed)).isFalse();
     }
 
     @Test
