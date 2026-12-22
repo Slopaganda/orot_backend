@@ -1,9 +1,11 @@
 package com.slop.orot.domain.evaluation.entity;
 
+import com.slop.orot.domain.evaluation.support.EvaluationRetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -11,37 +13,43 @@ class EvaluationTest {
 
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 15, 12, 0);
 
-    private static Evaluation failTimes(Evaluation evaluation, int times, int maxRetries) {
-        for (int i = 0; i < times; i++) {
-            evaluation.recordFailure(maxRetries, NOW);
+    private final EvaluationRetryPolicy policy = new EvaluationRetryPolicy(List.of(2, 2, 1), List.of(20, 60), 2);
+
+    private void failUntilStopped(Evaluation evaluation, int expectedAttempts) {
+        for (int i = 1; i <= expectedAttempts; i++) {
+            assertThat(evaluation.isPending()).as("%d번째 시도 전", i).isTrue();
+            evaluation.recordFailure(policy, NOW);
         }
-        return evaluation;
+        assertThat(evaluation.isFailed()).isTrue();
+        assertThat(evaluation.getEvaluatedAt()).isEqualTo(NOW);
     }
 
     @Test
-    @DisplayName("한도만큼 실패하면 FAILED, 재시도는 한 번만 하고 두 번째 한도에서 다시 FAILED")
-    void failThenRequeueOnce() {
-        Evaluation evaluation = failTimes(Evaluation.builder().build(), 3, 3);
-        assertThat(evaluation.getStatus()).isEqualTo(EvaluationStatus.FAILED);
-        assertThat(evaluation.canRequeue()).isTrue();
+    @DisplayName("2번, 2번, 1번 실패할 때마다 FAILED로 멈추고 누적 횟수를 이어 센다")
+    void failInRounds() {
+        Evaluation evaluation = Evaluation.builder().build();
 
+        failUntilStopped(evaluation, 2);
         evaluation.requeue();
-        assertThat(evaluation.isPending()).isTrue();
-        failTimes(evaluation, 3, 3);
-        assertThat(evaluation.getStatus()).isEqualTo(EvaluationStatus.FAILED);
-        assertThat(evaluation.canRequeue()).isFalse();
+        failUntilStopped(evaluation, 2);
+        evaluation.requeue();
+        failUntilStopped(evaluation, 1);
+
+        assertThat(evaluation.getRetryCount()).isEqualTo(5);
+        assertThat(evaluation.isRequeued()).isFalse();
     }
 
     @Test
-    @DisplayName("재기동 사이에 재시도 횟수 설정이 바뀌어도 재시도 대상과 FAILED 판정이 유지된다")
-    void configChange() {
-        Evaluation raised = failTimes(Evaluation.builder().build(), 3, 3);
-        assertThat(raised.canRequeue()).isTrue();
+    @DisplayName("관리자 재시도는 누를 때마다 2번만 시도하고, 자동 재시도 대상에서 빠진다")
+    void adminRetry() {
+        Evaluation evaluation = Evaluation.builder().build();
+        failUntilStopped(evaluation, 2);
 
-        Evaluation lowered = failTimes(Evaluation.builder().build(), 2, 3);
-        assertThat(lowered.isPending()).isTrue();
-        lowered.recordFailure(2, NOW);
-        assertThat(lowered.getStatus()).isEqualTo(EvaluationStatus.FAILED);
-        assertThat(lowered.canRequeue()).isTrue();
+        for (int press = 0; press < 2; press++) {
+            evaluation.requeueByAdmin();
+            failUntilStopped(evaluation, 2);
+            assertThat(evaluation.getRetryCount()).isEqualTo(2);
+            assertThat(evaluation.isRequeued()).isTrue();
+        }
     }
 }

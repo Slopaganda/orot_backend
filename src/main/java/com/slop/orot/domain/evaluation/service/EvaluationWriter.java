@@ -4,6 +4,7 @@ import com.slop.orot.domain.evaluation.dto.EvaluationDetails;
 import com.slop.orot.domain.evaluation.dto.EvaluationInput;
 import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
+import com.slop.orot.domain.evaluation.support.EvaluationRetryPolicy;
 import com.slop.orot.domain.problem.entity.Problem;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import java.util.Optional;
 public class EvaluationWriter {
 
     private final EvaluationRepository evaluationRepository;
+    private final EvaluationRetryPolicy retryPolicy;
     private final JsonMapper jsonMapper;
 
     // 평가할 차례(PENDING)면 입력을 꺼내고, 그사이 끝났으면 빈 값을 돌려준다.
@@ -59,9 +61,9 @@ public class EvaluationWriter {
 
     // LLM 호출 실패를 센다. 평가 오류는 기준 미달과 구분해야 하므로 풀이는 평가 중(EVALUATING)으로 둔다.
     @Transactional
-    public void recordFailure(Long evaluationId, int maxRetries) {
+    public void recordFailure(Long evaluationId) {
         findPendingForUpdate(evaluationId)
-                .ifPresent(evaluation -> evaluation.recordFailure(maxRetries, LocalDateTime.now()));
+                .ifPresent(evaluation -> evaluation.recordFailure(retryPolicy, LocalDateTime.now()));
     }
 
     private Optional<Evaluation> findPendingForUpdate(Long evaluationId) {

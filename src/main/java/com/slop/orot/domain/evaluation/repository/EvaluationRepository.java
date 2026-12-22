@@ -39,16 +39,20 @@ public interface EvaluationRepository extends JpaRepository<Evaluation, Long> {
     @Query("select e from Evaluation e join fetch e.submission where e.evaluationId = :evaluationId")
     Optional<Evaluation> findByIdForUpdate(@Param("evaluationId") Long evaluationId);
 
-    // 아직 재시도하지 않은 FAILED 평가 중 실패 뒤 정해진 시간이 지난 것을 잠그고 읽는다. 자동 재시도에 쓴다.
+    // 실패 횟수가 범위 안인 FAILED 평가 중 실패 뒤 정해진 시간이 지난 것을 잠그고 읽는다. 자동 재시도에 쓴다.
+    // 관리자가 재시도한 평가(requeued)는 자동으로 다시 돌리지 않는다.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select e from Evaluation e
             where e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.FAILED
               and e.requeued = false
+              and e.retryCount >= :minFailures and e.retryCount < :maxFailures
               and e.evaluatedAt <= :failedBefore
             order by e.evaluationId
             """)
-    List<Evaluation> findRequeueableForUpdate(@Param("failedBefore") LocalDateTime failedBefore,
+    List<Evaluation> findRequeueableForUpdate(@Param("minFailures") int minFailures,
+                                              @Param("maxFailures") int maxFailures,
+                                              @Param("failedBefore") LocalDateTime failedBefore,
                                               Pageable pageable);
 
     // [ADMIN-002] FAILED 평가를 최근 순으로 읽는다. 풀이·문제를 함께 읽어 N+1을 막는다.
