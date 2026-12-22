@@ -1,0 +1,19 @@
+name: orot-app
+
+services:
+  backend:
+    # 두 단계 위(orot_backend)의 Dockerfile로 빌드
+    build: ../..
+    image: orot-backend:local
+    container_name: orot_backend
+    ports:
+      - "8080:8080"
+    volumes:
+      # 비밀 파일을 읽기 전용으로 빌려줌 (이미지에는 안 들어감)
+      - ../../src/main/resources/application-secret.properties:/app/config/application-secret.properties:ro
+    environment:
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/app/config/application-secret.properties
+      # host.docker.internal = 컨테이너에서 본 내 맥
+      SPRING_DATASOURCE_URL: jdbc:postgresql://host.docker.internal:5432/orot_db
+      SPRING_DATA_REDIS_HOST: host.docker.internal
+
