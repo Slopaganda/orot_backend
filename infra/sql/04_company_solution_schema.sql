@@ -41,7 +41,7 @@ CREATE TABLE tbl_evaluation (
     details        JSONB,      -- 항목별 판정(필수·탈락 항목, 인용, 이유) 또는 부적합 사유
     model_name     VARCHAR(100),
     retry_count    INTEGER     NOT NULL DEFAULT 0 CHECK (retry_count >= 0),
-    requeued       BOOLEAN     NOT NULL DEFAULT FALSE, -- 자동 재시도로 한 번 더 PENDING이 된 적이 있는지
+    requeued       BOOLEAN     NOT NULL DEFAULT FALSE, -- 관리자가 재시도한 평가인지(TRUE면 자동 재시도 안 함)
     evaluated_at   TIMESTAMP,
     created_at     TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
