@@ -58,3 +58,10 @@ uploads/
 
 ### sql ###
 /infra/sql/samples/
+
+### Terraform ###
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
