@@ -9,16 +9,13 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
+import java.util.Objects;
 
 @Entity
 @Table(name = "tbl_competency",
         uniqueConstraints = @UniqueConstraint(columnNames = {"user_id", "field_id"}))
-@EntityListeners(AuditingEntityListener.class)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Competency {
@@ -45,25 +42,27 @@ public class Competency {
     @Column(nullable = false)
     private int interestScore;
 
-    @CreatedDate
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
-    @LastModifiedDate
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 
     @Builder
-    private Competency(User user, Field field, int proficiencyScore, int interestScore) {
+    private Competency(User user, Field field, int proficiencyScore, int interestScore, LocalDateTime now) {
         this.user = user;
         this.field = field;
         this.proficiencyScore = proficiencyScore;
         this.interestScore = interestScore;
+        this.createdAt = Objects.requireNonNull(now);
+        this.updatedAt = now;
     }
 
     // 계산을 마친 점수로 갱신한다. 변경 이력은 호출하는 서비스가 같은 트랜잭션에서 저장한다.
-    public void updateScores(int proficiencyScore, int interestScore) {
+    public void updateScores(int proficiencyScore, int interestScore, LocalDateTime now) {
+        Objects.requireNonNull(now);
         this.proficiencyScore = proficiencyScore;
         this.interestScore = interestScore;
+        this.updatedAt = now;
     }
 }
