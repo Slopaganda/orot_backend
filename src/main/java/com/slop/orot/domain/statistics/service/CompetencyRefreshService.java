@@ -40,9 +40,10 @@ public class CompetencyRefreshService {
      * 사용자별 정상 평가를 재집계한다. 호출자는 사용자 ID만 넘기며 점수는 전달하지 않는다.
      * 사용자 잠금 이후 원본을 읽어야 뒤 요청이 앞 요청의 저장 결과를 보고 계산할 수 있다.
      * 현재 점수와 이력을 한 트랜잭션으로 저장하며, 예외는 호출자에게 전달해 전체를 롤백한다.
-     * 평가 완료 연동과 주기적 복구 호출은 별도 단계에서 연결한다.
+     * 평가 완료 이벤트와 누락 복구가 같은 진입점을 사용한다.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED,
+            timeoutString = "${statistics.refresh.transaction-timeout-seconds:30}")
     public void refresh(Long userId) {
         User user = statisticsUserRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
