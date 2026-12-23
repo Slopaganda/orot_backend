@@ -54,7 +54,7 @@ public class PracticeProblemReviewer {
      * - 출제 의도의 단서가 자료에 실제로 있는지 본다.
      *
      * @param draft 형식 검증을 통과한 문제 초안
-     * @return 확인이 필요한 이유 목록. 비어 있으면 공개해도 된다
+     * @return 확인이 필요한 이유 목록. 비어 있어도 문제의 설명이 맞는지는 관리자가 확인해야 한다
      * */
     public List<String> review(PracticeProblemDraft draft) {
         List<String> reasons = new ArrayList<>();

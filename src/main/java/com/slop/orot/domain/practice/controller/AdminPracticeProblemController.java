@@ -23,7 +23,7 @@ public class AdminPracticeProblemController {
     /**
      * 연습 문제 생성 API (관리자 전용)
      * LLM이 문제와 평가 기준표를 만들고, 서버가 형식 검증과 검수를 거쳐 저장한다.
-     * 검수에 걸리면 확인 필요(NEEDS_CHECK)로 저장되어 참여자에게 출제되지 않는다.
+     * 검수를 통과해도 확인 필요(NEEDS_CHECK)로 저장되고, 관리자가 공개해야 참여자에게 출제된다.
      * LLM 응답을 기다리므로 1~3분, 다시 만들면 그 배수만큼 걸린다.
      * 관리자가 아니면 403(ACCESS_DENIED)이다.
      *
