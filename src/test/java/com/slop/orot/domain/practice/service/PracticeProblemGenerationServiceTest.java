@@ -81,16 +81,16 @@ class PracticeProblemGenerationServiceTest {
     }
 
     @Test
-    @DisplayName("형식과 검수를 모두 통과하면 공개 상태로 저장한다")
-    void generate_published() {
+    @DisplayName("형식과 검수를 모두 통과하면 검수 사유 없이 한 번에 저장하고, 관리자 확인 대기로 응답한다")
+    void generate_reviewPassed() {
         givenField();
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
                 .willReturn(json(PracticeProblemDraftFixture.valid()));
-        givenSaved(null);
+        givenSaved("관리자 확인 대기");
 
         PracticeProblemGenerateResponse response = service.generate(REQUEST);
 
-        assertThat(response.status()).isEqualTo(PracticeProblemStatus.PUBLISHED);
+        assertThat(response.status()).isEqualTo(PracticeProblemStatus.NEEDS_CHECK);
         assertThat(response.attempts()).isEqualTo(1);
         verify(practiceProblemWriter).save(eq(field), eq(Difficulty.INTERMEDIATE), any(), eq(List.of()));
     }
@@ -152,13 +152,13 @@ class PracticeProblemGenerationServiceTest {
     }
 
     @Test
-    @DisplayName("검수에 걸리면 걸린 이유를 알려 주며 다시 만들고, 고친 초안은 공개 상태로 저장한다")
+    @DisplayName("검수에 걸리면 걸린 이유를 알려 주며 다시 만들고, 고친 초안은 검수 사유 없이 저장한다")
     void generate_retryAfterReview() {
         givenField();
         PracticeProblemDraft wrong = PracticeProblemDraftFixture.withFormulas(List.of("150,000 - 10,000 != 140,000"));
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
                 .willReturn(json(wrong), json(PracticeProblemDraftFixture.valid()));
-        givenSaved(null);
+        givenSaved("관리자 확인 대기");
 
         PracticeProblemGenerateResponse response = service.generate(REQUEST);
 
@@ -181,7 +181,7 @@ class PracticeProblemGenerationServiceTest {
                 valid.clues(), valid.formulas(), valid.estimatedMinutes(), valid.passScore(), valid.criteria());
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
                 .willReturn(json(blankTitle), json(valid));
-        givenSaved(null);
+        givenSaved("관리자 확인 대기");
 
         PracticeProblemGenerateResponse response = service.generate(REQUEST);
 
@@ -199,7 +199,7 @@ class PracticeProblemGenerationServiceTest {
         givenField();
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
                 .willReturn("{}", json(PracticeProblemDraftFixture.valid()));
-        givenSaved(null);
+        givenSaved("관리자 확인 대기");
 
         PracticeProblemGenerateResponse response = service.generate(REQUEST);
 
@@ -276,7 +276,7 @@ class PracticeProblemGenerationServiceTest {
                 .willReturn(List.of("주문 중복 생성 원인 분석"));
         given(llmClient.complete(anyString(), anyString(), anyMap(), eq(MAX_TOKENS), any()))
                 .willReturn(json(PracticeProblemDraftFixture.valid()));
-        givenSaved(null);
+        givenSaved("관리자 확인 대기");
 
         service.generate(REQUEST);
 
