@@ -14,6 +14,7 @@ import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.practice.support.PracticeHiddenValueMasker;
 import com.slop.orot.domain.practice.support.PracticeScoreCalculator;
+import com.slop.orot.domain.statistics.event.PracticeEvaluationCompletedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +24,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PracticeScoringServiceTest {
@@ -51,6 +54,9 @@ class PracticeScoringServiceTest {
     @Mock
     private PracticeScoreRepository practiceScoreRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @Captor
     private ArgumentCaptor<List<PracticeScore>> scoresCaptor;
 
@@ -63,7 +69,7 @@ class PracticeScoringServiceTest {
     void setUp() {
         practiceScoringService = new PracticeScoringService(practiceSubmissionRepository,
                 practiceCriteriaRepository, practiceScoreRepository, new PracticeScoreCalculator(),
-                new PracticeHiddenValueMasker());
+                new PracticeHiddenValueMasker(), eventPublisher);
 
         problem = PracticeProblem.builder().passScore(70).build();
         submission = PracticeSubmission.builder().practiceProblem(problem).content(CONTENT).build();
@@ -120,6 +126,7 @@ class PracticeScoringServiceTest {
 
         assertThat(submission.getTotalScore()).isEqualTo(70);
         assertThat(submission.getPassed()).isTrue();
+        verify(eventPublisher).publishEvent(new PracticeEvaluationCompletedEvent(SUBMISSION_ID));
     }
 
     @Test
@@ -132,6 +139,8 @@ class PracticeScoringServiceTest {
         assertThat(submission.getTotalScore()).isEqualTo(60);
         assertThat(submission.getPassed()).isFalse();
         assertThat(submission.getStatus()).isEqualTo(PracticeSubmissionStatus.DONE);
+        verify(eventPublisher).publishEvent(new PracticeEvaluationCompletedEvent(SUBMISSION_ID));
+        verify(eventPublisher).publishEvent(new PracticeEvaluationCompletedEvent(SUBMISSION_ID));
     }
 
     @Test
@@ -147,6 +156,7 @@ class PracticeScoringServiceTest {
 
         assertThat(submission.getStatus()).isEqualTo(PracticeSubmissionStatus.EVALUATING);
         verify(practiceScoreRepository, never()).saveAll(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -219,6 +229,22 @@ class PracticeScoringServiceTest {
         given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.of(submission));
         given(practiceCriteriaRepository.findByPracticeProblemOrderByPracticeCriteriaIdAsc(problem))
                 .willReturn(List.of(find, judge));
+    }
+
+    @Test
+    void 항목점수_저장에_실패하면_완료_이벤트를_발행하지_않는다() {
+        givenSubmissionAndCriteria();
+        given(practiceScoreRepository.saveAll(any())).willThrow(new IllegalStateException("저장 실패"));
+        assertThatThrownBy(() -> practiceScoringService.score(SUBMISSION_ID, judgments(true, true, true), "총평"))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void 채점_오류_기록은_완료_이벤트를_발행하지_않는다() {
+        given(practiceSubmissionRepository.findByIdForUpdate(SUBMISSION_ID)).willReturn(Optional.of(submission));
+        practiceScoringService.fail(SUBMISSION_ID);
+        verifyNoInteractions(eventPublisher);
     }
 
     // FIND 40점, JUDGE 60점(조건 2개). 인자는 FIND를 찾았는지와 JUDGE의 조건별 충족 여부
