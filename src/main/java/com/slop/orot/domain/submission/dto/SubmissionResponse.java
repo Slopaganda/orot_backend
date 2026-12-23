@@ -2,6 +2,8 @@ package com.slop.orot.domain.submission.dto;
 
 import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.entity.EvaluationStatus;
+import com.slop.orot.domain.company.entity.Company;
+import com.slop.orot.domain.problem.dto.user.ProblemUserDetailResponse.CompanyInfo;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.entity.SubmissionFile;
@@ -37,9 +39,11 @@ public record SubmissionResponse(
             String situation,
             String requirement,
             Integer timeLimitMinutes,
-            LocalDateTime deadlineAt
+            LocalDateTime deadlineAt,
+            CompanyInfo company
     ) {
         static ProblemInfo from(Problem problem, List<String> fieldNames) {
+            Company company = problem.getCompany();
             return new ProblemInfo(
                     problem.getTitle(),
                     problem.getCompany().getCompanyName(),
@@ -48,7 +52,10 @@ public record SubmissionResponse(
                     problem.getSituation(),
                     problem.getRequirement(),
                     problem.getTimeLimitMinutes(),
-                    problem.getDeadlineAt());
+                    problem.getDeadlineAt(),
+                    // 출제 기업 보기 창용. 문제 상세(ProblemUserDetailResponse)와 같은 모양이고, 마감된 문제도 풀이는 열 수 있어서 여기서 준다.
+                    new CompanyInfo(company.getCompanyName(), company.getImageUrl(),
+                            company.getIndustry(), company.getIntroduction()));
         }
     }
 
