@@ -1,0 +1,40 @@
+package com.slop.orot.domain.statistics.repository;
+
+import com.slop.orot.domain.practice.entity.PracticeSubmission;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.Repository;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+
+// 기존 평가 도메인의 Repository와 서비스를 바꾸지 않고 계산에 필요한 값만 읽는다.
+public interface StatisticsEvaluationRepository extends Repository<PracticeSubmission, Long> {
+
+    @Query("""
+            select new com.slop.orot.domain.statistics.repository.PracticeEvaluationData(
+                s.practiceSubmissionId, p.practiceProblemId, p.field.fieldId,
+                p.difficulty, s.totalScore, s.passed, s.createdAt)
+            from PracticeSubmission s
+            join s.practiceProblem p
+            where s.user.userId = :userId
+              and s.status = com.slop.orot.domain.practice.entity.PracticeSubmissionStatus.DONE
+            order by s.practiceSubmissionId
+            """)
+    List<PracticeEvaluationData> findCompletedPractice(@Param("userId") Long userId);
+
+    // 잘못된 기존 데이터에 분야가 없어도 누락시키지 않고 Reader에서 오류로 처리한다.
+    @Query("""
+            select new com.slop.orot.domain.statistics.repository.CompanyEvaluationData(
+                e.evaluationId, p.problemId, pf.field.fieldId, e.passed, s.submittedAt)
+            from Evaluation e
+            join e.submission s
+            join s.problem p
+            left join ProblemField pf on pf.problem = p
+            where s.user.userId = :userId
+              and e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.DONE
+              and s.status in (com.slop.orot.domain.submission.entity.SubmissionStatus.PASSED,
+                               com.slop.orot.domain.submission.entity.SubmissionStatus.FAILED)
+            order by e.evaluationId, pf.field.fieldId
+            """)
+    List<CompanyEvaluationData> findCompletedCompany(@Param("userId") Long userId);
+}
