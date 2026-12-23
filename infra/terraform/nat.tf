@@ -18,7 +18,7 @@ resource "aws_nat_gateway" "main" {
   }
 
   # 인터넷 게이트웨이가 먼저 있어야 NAT가 인터넷에 나갈 수 있음
-  depends_on = [aws_internet_gateway.main]
+  depends_on = [aws_internet_gateway.main, aws_route_table_association.public_a]
 }
 
 ## 프라이빗 라우팅
