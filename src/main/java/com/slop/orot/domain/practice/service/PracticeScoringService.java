@@ -9,7 +9,9 @@ import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
 import com.slop.orot.domain.practice.support.PracticeHiddenValueMasker;
 import com.slop.orot.domain.practice.support.PracticeScoreCalculator;
+import com.slop.orot.domain.statistics.event.PracticeEvaluationCompletedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class PracticeScoringService {
     private final PracticeScoreRepository practiceScoreRepository;
     private final PracticeScoreCalculator practiceScoreCalculator;
     private final PracticeHiddenValueMasker practiceHiddenValueMasker;
+    private final ApplicationEventPublisher eventPublisher;
 
     /**
      * 연습 풀이의 채점 결과를 계산해 저장한다.
@@ -97,6 +100,7 @@ public class PracticeScoringService {
         practiceSubmission.completeEvaluation(totalScore, maskedSummary, LocalDateTime.now());
 
         practiceScoreRepository.saveAll(practiceScores);
+        eventPublisher.publishEvent(new PracticeEvaluationCompletedEvent(practiceSubmissionId));
     }
 
     /**

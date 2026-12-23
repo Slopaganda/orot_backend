@@ -4,11 +4,31 @@ import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 // 기존 평가 도메인의 Repository와 서비스를 바꾸지 않고 계산에 필요한 값만 읽는다.
 public interface StatisticsEvaluationRepository extends Repository<PracticeSubmission, Long> {
+
+    @Transactional(readOnly = true)
+    @Query("""
+            select s.user.userId from PracticeSubmission s
+            where s.practiceSubmissionId = :submissionId
+              and s.status = com.slop.orot.domain.practice.entity.PracticeSubmissionStatus.DONE
+            """)
+    Optional<Long> findCompletedPracticeUserId(@Param("submissionId") Long submissionId);
+
+    @Transactional(readOnly = true)
+    @Query("""
+            select s.user.userId from Evaluation e join e.submission s
+            where e.evaluationId = :evaluationId
+              and e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.DONE
+              and s.status in (com.slop.orot.domain.submission.entity.SubmissionStatus.PASSED,
+                               com.slop.orot.domain.submission.entity.SubmissionStatus.FAILED)
+            """)
+    Optional<Long> findCompletedCompanyUserId(@Param("evaluationId") Long evaluationId);
 
     @Query("""
             select new com.slop.orot.domain.statistics.repository.PracticeEvaluationData(

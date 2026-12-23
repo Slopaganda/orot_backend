@@ -6,7 +6,9 @@ import com.slop.orot.domain.evaluation.entity.Evaluation;
 import com.slop.orot.domain.evaluation.repository.EvaluationRepository;
 import com.slop.orot.domain.evaluation.support.EvaluationRetryPolicy;
 import com.slop.orot.domain.problem.entity.Problem;
+import com.slop.orot.domain.statistics.event.CompanyEvaluationCompletedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,6 +27,7 @@ public class EvaluationWriter {
     private final EvaluationRepository evaluationRepository;
     private final EvaluationRetryPolicy retryPolicy;
     private final JsonMapper jsonMapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     // 평가할 차례(PENDING)면 입력을 꺼내고, 그사이 끝났으면 빈 값을 돌려준다.
     @Transactional(readOnly = true)
@@ -46,6 +49,7 @@ public class EvaluationWriter {
             evaluation.complete(passed, companySummary, participantFeedback,
                     jsonMapper.writeValueAsString(details), modelName, LocalDateTime.now());
             evaluation.getSubmission().finishEvaluation(passed);
+            eventPublisher.publishEvent(new CompanyEvaluationCompletedEvent(evaluationId));
         });
     }
 
