@@ -11,7 +11,7 @@ import java.util.List;
 
 // [SUB-003] 마이페이지 풀이 상세. 공개·비공개 문제를 함께 다루고 isPublic으로 구분한다(제한 시간이 없으면 공개).
 // 비공개 문제는 문제 유출을 막으려고 situation, requirement, content를 null로 준다. 평가 기준은 넣지 않는다.
-// participantFeedback은 평가가 끝나기 전이면 null.
+// participantFeedback은 평가가 끝나기 전이면 null. tags는 문제 상태와 상관없이 주고, 없으면 빈 배열이다.
 public record MySubmissionDetailResponse(
         Long submissionId,
         Long problemId,
@@ -19,6 +19,7 @@ public record MySubmissionDetailResponse(
         String problemTitle,
         String companyName,
         List<String> fieldNames,
+        List<String> tags,
         LocalDateTime deadlineAt,
         String situation,
         String requirement,
@@ -37,6 +38,7 @@ public record MySubmissionDetailResponse(
                 problem.getTitle(),
                 problem.getCompany().getCompanyName(),
                 fieldNames,
+                problem.getTags().stream().sorted().toList(),
                 problem.getDeadlineAt(),
                 isPrivate ? null : problem.getSituation(),
                 isPrivate ? null : problem.getRequirement(),
