@@ -116,9 +116,9 @@ class CompetencyCalculatorTest {
     void 기업_미통과도_각_분야의_관심도에_반영한다() {
         var actual = calculator.calculate(List.of(company(1, 1, List.of(1L, 2L), false, SUBMITTED_AT)));
         assertThat(actual).hasSize(2).allSatisfy(field -> {
-                    assertThat(field.proficiencyScore()).isZero();
-                    assertThat(field.interestScore()).isEqualTo(3);
-                });
+            assertThat(field.proficiencyScore()).isZero();
+            assertThat(field.interestScore()).isEqualTo(3);
+        });
         assertThat(actual).extracting(CalculatedCompetency::fieldId).containsExactly(1L, 2L);
     }
 

@@ -6,6 +6,8 @@ import com.slop.orot.domain.statistics.repository.PracticeEvaluationData;
 import com.slop.orot.domain.statistics.repository.StatisticsEvaluationRepository;
 import com.slop.orot.domain.statistics.support.ProblemType;
 import com.slop.orot.domain.statistics.support.CompetencyCalculator;
+import com.slop.orot.global.exception.BusinessException;
+import com.slop.orot.global.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -45,7 +47,17 @@ class StatisticsEvaluationReaderTest {
         given(repository.findCompletedCompany(31L)).willReturn(List.of(
                 new CompanyEvaluationData(1L, 1L, null, true, SUBMITTED)));
 
-        assertThatThrownBy(() -> reader.readCompleted(31L)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> reader.readCompleted(31L)).isInstanceOfSatisfying(BusinessException.class,
+                exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.FIELD_NOT_FOUND));
+    }
+
+    @Test
+    void 완료된_연습평가의_분야_누락도_공통_예외로_전달한다() {
+        given(repository.findCompletedPractice(31L)).willReturn(List.of(
+                new PracticeEvaluationData(1L, 1L, null, Difficulty.BEGINNER, 80, true, SUBMITTED)));
+
+        assertThatThrownBy(() -> reader.readCompleted(31L)).isInstanceOfSatisfying(BusinessException.class,
+                exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.FIELD_NOT_FOUND));
     }
 
     @Test
