@@ -80,6 +80,12 @@ public enum ErrorCode {
     ATTACHMENT_STORAGE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "파일 저장에 실패했습니다."),
     PRACTICE_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "연습 문제를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."),
 
+    // statistics
+    GROWTH_SUMMARY_NOT_READY(HttpStatus.CONFLICT, "성장 요약을 만들기 위한 정상 평가 횟수가 부족합니다."),
+    GROWTH_SUMMARY_DAILY_LIMIT(HttpStatus.TOO_MANY_REQUESTS, "성장 요약은 하루에 한 번 생성할 수 있습니다."),
+    GROWTH_SUMMARY_IN_PROGRESS(HttpStatus.CONFLICT, "성장 요약을 생성 중입니다. 잠시 후 다시 확인해 주세요."),
+    GROWTH_SUMMARY_FAILED(HttpStatus.BAD_GATEWAY, "성장 요약을 생성하지 못했습니다. 기존 요약은 유지됩니다. 다시 시도해 주세요."),
+
     // evaluation
     EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND, "평가 결과를 찾을 수 없습니다."),
 

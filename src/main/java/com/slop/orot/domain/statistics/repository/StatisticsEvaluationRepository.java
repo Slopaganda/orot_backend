@@ -1,6 +1,7 @@
 package com.slop.orot.domain.statistics.repository;
 
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +12,28 @@ import java.util.Optional;
 
 // 기존 평가 도메인의 Repository와 서비스를 바꾸지 않고 계산에 필요한 값만 읽는다.
 public interface StatisticsEvaluationRepository extends Repository<PracticeSubmission, Long> {
+
+    @Query("""
+            select new com.slop.orot.domain.statistics.repository.GrowthFeedbackData(
+                s.practiceSubmissionId, s.totalScore, s.passed, s.summary, coalesce(s.evaluatedAt, s.createdAt))
+            from PracticeSubmission s
+            where s.user.userId = :userId
+              and s.status = com.slop.orot.domain.practice.entity.PracticeSubmissionStatus.DONE
+            order by coalesce(s.evaluatedAt, s.createdAt) desc, s.practiceSubmissionId desc
+            """)
+    List<GrowthFeedbackData> findRecentPracticeFeedback(@Param("userId") Long userId, Pageable pageable);
+
+    @Query("""
+            select new com.slop.orot.domain.statistics.repository.GrowthFeedbackData(
+                e.evaluationId, null, e.passed, e.participantFeedback, coalesce(e.evaluatedAt, e.createdAt))
+            from Evaluation e join e.submission s
+            where s.user.userId = :userId
+              and e.status = com.slop.orot.domain.evaluation.entity.EvaluationStatus.DONE
+              and s.status in (com.slop.orot.domain.submission.entity.SubmissionStatus.PASSED,
+                               com.slop.orot.domain.submission.entity.SubmissionStatus.FAILED)
+            order by coalesce(e.evaluatedAt, e.createdAt) desc, e.evaluationId desc
+            """)
+    List<GrowthFeedbackData> findRecentCompanyFeedback(@Param("userId") Long userId, Pageable pageable);
 
     @Transactional(readOnly = true)
     @Query("""
