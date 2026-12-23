@@ -40,16 +40,58 @@ resource "aws_iam_role_policy_attachment" "backend_ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-# 프론트: ECR에서 이미지 내려받기 (읽기 전용)
-resource "aws_iam_role_policy_attachment" "frontend_ecr" {
-  role       = aws_iam_role.frontend.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+# 프론트: 프론트 저장소의 이미지만 내려받기
+resource "aws_iam_role_policy" "frontend_ecr" {
+  name = "orot-frontend-ecr-pull"
+  role = aws_iam_role.frontend.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        # ECR 로그인 토큰 받기 (저장소를 지정할 수 없는 작업)
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        # 이미지 내려받기 (지정한 저장소만)
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+        ]
+        Resource = aws_ecr_repository.frontend.arn
+      },
+    ]
+  })
 }
 
-# 백엔드: ECR에서 이미지 내려받기 (읽기 전용)
-resource "aws_iam_role_policy_attachment" "backend_ecr" {
-  role       = aws_iam_role.backend.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+# 백엔드: 백엔드 저장소의 이미지만 내려받기
+resource "aws_iam_role_policy" "backend_ecr" {
+  name = "orot-backend-ecr-pull"
+  role = aws_iam_role.backend.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "ecr:GetAuthorizationToken"
+        Resource = "*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchGetImage",
+        ]
+        Resource = aws_ecr_repository.backend.arn
+      },
+    ]
+  })
 }
 
 ## 역할을 EC2에 끼우는 틀

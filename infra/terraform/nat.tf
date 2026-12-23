@@ -11,7 +11,7 @@ resource "aws_eip" "nat" {
 # 프라이빗 서버가 밖으로 나갈 때 거치는 출구 (퍼블릭 서브넷에 둠)
 resource "aws_nat_gateway" "main" {
   allocation_id = aws_eip.nat.id
-  subnet_id = aws_subnet.public_a.id
+  subnet_id     = aws_subnet.public_a.id
 
   tags = {
     Name = "orot-nat"
@@ -27,7 +27,7 @@ resource "aws_route_table" "private" {
   vpc_id = aws_vpc.main.id
 
   route {
-    cidr_block = "0.0.0.0/0"
+    cidr_block     = "0.0.0.0/0"
     nat_gateway_id = aws_nat_gateway.main.id
   }
 
@@ -38,12 +38,12 @@ resource "aws_route_table" "private" {
 
 # 프라이빗 서브넷 A에 안내표 연결
 resource "aws_route_table_association" "private_a" {
-  subnet_id = aws_subnet.private_a.id
+  subnet_id      = aws_subnet.private_a.id
   route_table_id = aws_route_table.private.id
 }
 
 # 프라이빗 서브넷 C에 안내표 연결
 resource "aws_route_table_association" "private_c" {
-  subnet_id = aws_subnet.private_c.id
+  subnet_id      = aws_subnet.private_c.id
   route_table_id = aws_route_table.private.id
 }
