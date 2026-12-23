@@ -5,45 +5,28 @@ import com.slop.orot.domain.statistics.repository.GrowthSummaryLock;
 import com.slop.orot.domain.statistics.support.GrowthSummaryPromptBuilder;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
-import com.slop.orot.infra.ai.LlmClient;
 import com.slop.orot.infra.ai.LlmException;
+import com.slop.orot.infra.ai_external.GrowthSummaryAiClient;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.time.Duration;
-import java.util.Map;
 
 @Slf4j
 @Service
 public class GrowthSummaryService {
 
-    private static final Map<String, Object> SCHEMA = Map.of("type", "object", "additionalProperties", false,
-            "required", new String[]{"summary"}, "properties",
-            Map.of("summary", Map.of("type", "string", "minLength", 1, "maxLength", 6000)));
-
     private final GrowthSummaryDataService data;
     private final GrowthSummaryLock lock;
     private final GrowthSummaryPromptBuilder prompts;
-    private final LlmClient llm;
-    private final JsonMapper jsonMapper;
-    private final Duration timeout;
+    private final GrowthSummaryAiClient aiClient;
 
     public GrowthSummaryService(GrowthSummaryDataService data, GrowthSummaryLock lock,
-                                GrowthSummaryPromptBuilder prompts, LlmClient llm, JsonMapper jsonMapper,
-                                @Value("${statistics.growth.timeout-seconds:45}") long timeoutSeconds) {
-        if (timeoutSeconds < 1 || timeoutSeconds > 60) {
-            throw new IllegalArgumentException("성장 요약 대기 시간은 1~60초여야 합니다.");
-        }
+                                GrowthSummaryPromptBuilder prompts, GrowthSummaryAiClient aiClient) {
         this.data = data;
         this.lock = lock;
         this.prompts = prompts;
-        this.llm = llm;
-        this.jsonMapper = jsonMapper;
-        this.timeout = Duration.ofSeconds(timeoutSeconds);
+        this.aiClient = aiClient;
     }
 
     public GrowthSummaryResponse get(Long memberId) {
@@ -76,17 +59,14 @@ public class GrowthSummaryService {
 
     private String generateText(GrowthSummaryDataService.Input input) {
         try {
-            String answer = llm.complete(prompts.systemPrompt(),
-                    prompts.userPrompt(input.current(), input.history(), input.recent()), SCHEMA, 3000, timeout);
-            var root = jsonMapper.readTree(answer);
-            var summary = root == null ? null : root.get("summary");
-            if (summary == null || !summary.isString() || summary.asString().isBlank()
-                    || summary.asString().length() > 6000) {
+            String summary = aiClient.generate(prompts.systemPrompt(),
+                    prompts.userPrompt(input.current(), input.history(), input.recent()));
+            if (summary == null || summary.isBlank() || summary.length() > 6000) {
                 throw new IllegalArgumentException("성장 요약 응답 형식이 올바르지 않습니다.");
             }
-            return summary.asString().strip();
-        } catch (LlmException | IllegalArgumentException | JacksonException e) {
-            log.warn("성장 요약 생성에 실패했습니다. cause={}", e.getClass().getSimpleName());
+            return summary.strip();
+        } catch (LlmException | IllegalArgumentException e) {
+            log.warn("OpenAI 성장 요약 생성에 실패했습니다.", e);
             throw new BusinessException(ErrorCode.GROWTH_SUMMARY_FAILED);
         }
     }

@@ -9,8 +9,11 @@ import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import com.slop.orot.global.jwt.JwtProvider;
 import com.slop.orot.infra.ai.LlmClient;
+import com.slop.orot.infra.ai_external.GrowthSummaryAiClient;
 import com.slop.orot.infra.ai.LlmException;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.ArgumentCaptor;
@@ -47,7 +50,8 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
     @Autowired private GrowthSummaryService service;
     @Autowired private CompetencyRefreshService refreshService;
     @Autowired private JwtProvider jwt;
-    @Autowired private LlmClient llm;
+    @Autowired private LlmClient localLlm;
+    @MockitoBean private GrowthSummaryAiClient openAi;
     @MockitoSpyBean private StatisticsQueryService statistics;
     @Autowired private StringRedisTemplate redis;
 
@@ -59,8 +63,8 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
         fixtures = new StatisticsPostgresFixtures(dataSource);
         fixtures.reset();
         user = fixtures.user();
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class)))
-                .thenReturn("{\"summary\":\"## 강점\\n꾸준한 문제 풀이가 강점이에요.\"}");
+        when(openAi.generate(anyString(), anyString()))
+                .thenReturn("## 강점\n꾸준한 문제 풀이가 강점이에요.");
     }
 
     @Test
@@ -71,7 +75,7 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
                 .andExpect(jsonPath("$.canGenerate").value(false));
         mockMvc.perform(post(URL).header("Authorization", bearer(user)))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GROWTH_SUMMARY_NOT_READY"));
-        verifyNoInteractions(llm);
+        verifyNoInteractions(openAi, localLlm);
     }
 
     @Test
@@ -86,7 +90,7 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
                 .andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.code").value("GROWTH_SUMMARY_DAILY_LIMIT"));
         assertThat(jdbc.queryForObject("select count(*) from tbl_growth_summary where user_id=?", Integer.class, user.userId()))
                 .isEqualTo(1);
-        verify(llm, times(1)).complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class));
+        verify(openAi, times(1)).generate(anyString(), anyString());
     }
 
     @Test
@@ -95,15 +99,14 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
         LocalDateTime old = LocalDateTime.now(ZONE).minusDays(1).truncatedTo(ChronoUnit.MICROS);
         jdbc.update("insert into tbl_growth_summary(user_id,summary,evaluated_count,created_at) values (?,'기존 요약',3,?)",
                 user.userId(), old);
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class))).thenThrow(new LlmException("검증 실패"));
+        when(openAi.generate(anyString(), anyString())).thenThrow(new LlmException("검증 실패"));
         assertBusiness(() -> service.generate(user.memberId()), ErrorCode.GROWTH_SUMMARY_FAILED);
         var previous = service.get(user.memberId());
         assertThat(previous.summary()).isEqualTo("기존 요약");
         assertThat(previous.createdAt()).isEqualTo(old);
         assertThat(previous.evaluatedCount()).isEqualTo(3);
         assertThat(previous.canGenerate()).isTrue();
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class)))
-                .thenReturn("{\"summary\":\"새 요약\"}");
+        doReturn("새 요약").when(openAi).generate(anyString(), anyString());
         var saved = service.generate(user.memberId());
         assertThat(saved.summary()).isEqualTo("새 요약");
         assertThat(saved.evaluatedCount()).isEqualTo(8);
@@ -114,10 +117,10 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
     @Test
     void 잘못된_LLM_응답은_저장하지_않고_다시_요청할_수_있다() {
         completed(3);
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class))).thenReturn("not-json");
+        when(openAi.generate(anyString(), anyString())).thenThrow(new LlmException("OpenAI 응답을 해석하지 못했습니다."));
         assertBusiness(() -> service.generate(user.memberId()), ErrorCode.GROWTH_SUMMARY_FAILED);
         assertThat(jdbc.queryForObject("select count(*) from tbl_growth_summary", Integer.class)).isZero();
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class))).thenReturn("{\"summary\":\"   \"}");
+        doReturn("   ").when(openAi).generate(anyString(), anyString());
         assertBusiness(() -> service.generate(user.memberId()), ErrorCode.GROWTH_SUMMARY_FAILED);
         assertThat(service.get(user.memberId()).canGenerate()).isTrue();
     }
@@ -129,12 +132,12 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
         for (int i = 0; i < 3; i++) { fixtures.completedPractice(other); }
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class))).thenAnswer(call -> {
+        when(openAi.generate(anyString(), anyString())).thenAnswer(call -> {
             if (entered.getCount() > 0) {
                 entered.countDown();
                 if (!release.await(10, TimeUnit.SECONDS)) { throw new LlmException("검증 시간 초과"); }
             }
-            return "{\"summary\":\"동시성 검증 요약\"}";
+            return "동시성 검증 요약";
         });
         try (var workers = Executors.newFixedThreadPool(2)) {
             var first = workers.submit(() -> service.generate(user.memberId()));
@@ -151,7 +154,7 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
             }
             assertThat(first.get(5, TimeUnit.SECONDS).evaluatedCount()).isEqualTo(3);
         }
-        verify(llm, times(2)).complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class));
+        verify(openAi, times(2)).generate(anyString(), anyString());
     }
 
     @Test
@@ -166,7 +169,7 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
         jdbc.update("update tbl_practice_submission set summary='stranger-feedback' where user_id=?", stranger.userId());
         service.generate(user.memberId());
         var input = ArgumentCaptor.forClass(String.class);
-        verify(llm).complete(anyString(), input.capture(), anyMap(), anyInt(), any(Duration.class));
+        verify(openAi).generate(anyString(), input.capture());
         var root = new JsonMapper().readTree(input.getValue());
         assertThat(root.get("recentEvaluations").size()).isEqualTo(10);
         assertThat(input.getValue()).contains("public-company").doesNotContain("private-company", "raw-answer", "stranger-feedback", "@statistics.invalid", "userId", "test@example.invalid", "010-1234-5678");
@@ -197,7 +200,7 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
             assertThat(generation.get(5, TimeUnit.SECONDS).evaluatedCount()).isEqualTo(3);
         }
         var prompt = ArgumentCaptor.forClass(String.class);
-        verify(llm).complete(anyString(), prompt.capture(), anyMap(), anyInt(), any(Duration.class));
+        verify(openAi).generate(anyString(), prompt.capture());
         var input = new JsonMapper().readTree(prompt.getValue());
         assertThat(input.get("evaluatedCount").asInt()).isEqualTo(3);
         assertThat(input.get("recentEvaluations").size()).isEqualTo(3);
@@ -208,9 +211,9 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
     void 예약_소유권을_잃으면_결과를_저장하거나_다른_예약을_해제하지_않는다() {
         completed(3);
         String key = "statistics:growth:member:" + user.memberId();
-        when(llm.complete(anyString(), anyString(), anyMap(), anyInt(), any(Duration.class))).thenAnswer(call -> {
+        when(openAi.generate(anyString(), anyString())).thenAnswer(call -> {
             redis.opsForValue().set(key, "replacement-test-owner", Duration.ofSeconds(10));
-            return "{\"summary\":\"만료된 요청 결과\"}";
+            return "만료된 요청 결과";
         });
         try {
             assertBusiness(() -> service.generate(user.memberId()), ErrorCode.GROWTH_SUMMARY_IN_PROGRESS);
@@ -228,7 +231,12 @@ class GrowthSummaryPostgresTest extends StatisticsPostgresTestSupport {
             mockMvc.perform(request.header("Authorization", "Bearer " + jwt.createAccessToken(user.memberId(), Role.COMPANY)))
                     .andExpect(status().isForbidden());
         }
-        verifyNoInteractions(llm);
+        verifyNoInteractions(openAi, localLlm);
+    }
+
+    @AfterEach
+    void 로컬_채점_클라이언트는_호출하지_않는다() {
+        verifyNoInteractions(localLlm);
     }
 
     private void completed(int count) {

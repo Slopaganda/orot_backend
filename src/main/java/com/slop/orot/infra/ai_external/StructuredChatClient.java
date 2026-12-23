@@ -9,6 +9,8 @@ import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
+
 /**
  * Spring AI로 OpenAI를 불러 답변을 record로 받는다.
  * 기업 문제 AI 평가(EVAL)와 문제 분야·태그 추천(PROB)에서 쓴다.
@@ -35,12 +37,25 @@ public class StructuredChatClient {
      * @throws LlmException 호출이 실패했거나 답변을 type으로 바꾸지 못했을 때
      * */
     public <T> StructuredChatResult<T> call(String model, String systemPrompt, String userPrompt, Class<T> type) {
+        return call(model, systemPrompt, userPrompt, type,
+                OpenAiChatOptions.builder().model(model).temperature(0.0));
+    }
+
+    // 요청별 시간·출력 제한이다. SDK 재시도 횟수는 클라이언트를 생성할 때 설정한다.
+    public <T> StructuredChatResult<T> call(String model, String systemPrompt, String userPrompt, Class<T> type,
+                                           Duration timeout, int maxTokens) {
+        return call(model, systemPrompt, userPrompt, type, OpenAiChatOptions.builder()
+                .model(model).temperature(0.0).timeout(timeout).maxCompletionTokens(maxTokens));
+    }
+
+    private <T> StructuredChatResult<T> call(String model, String systemPrompt, String userPrompt, Class<T> type,
+                                            OpenAiChatOptions.Builder options) {
         ResponseEntity<ChatResponse, T> response;
         try {
             response = chatClient.prompt()
                     .system(systemPrompt)
                     .user(userPrompt)
-                    .options(OpenAiChatOptions.builder().model(model).temperature(0.0))
+                    .options(options)
                     .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT)
                     .call()
                     .responseEntity(type);
