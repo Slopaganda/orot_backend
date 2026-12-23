@@ -62,3 +62,9 @@ uploads/
 ### Local statistics notes ###
 /docs/statistics.md
 /docs/statistics-api.md
+### Terraform ###
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
