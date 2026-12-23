@@ -58,3 +58,7 @@ uploads/
 
 ### sql ###
 /infra/sql/samples/
+
+### Local statistics notes ###
+/docs/statistics.md
+/docs/statistics-api.md
