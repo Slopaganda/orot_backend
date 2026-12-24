@@ -3,6 +3,7 @@ package com.slop.orot.domain.practice.service;
 import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.practice.dto.PracticeConditionCheckResponse;
 import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
+import com.slop.orot.domain.practice.dto.PracticeModelAnswerItemResponse;
 import com.slop.orot.domain.practice.dto.PracticeProblemResponse;
 import com.slop.orot.domain.practice.dto.PracticeRegradeResponse;
 import com.slop.orot.domain.practice.dto.PracticeScoreResponse;
@@ -22,6 +23,7 @@ import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
 import com.slop.orot.domain.practice.event.PracticeGradingRequestedEvent;
 import com.slop.orot.domain.practice.entity.Verdict;
+import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
@@ -79,6 +81,9 @@ class PracticeSubmissionServiceTest {
 
     @Mock
     private PracticeScoreRepository practiceScoreRepository;
+
+    @Mock
+    private PracticeCriteriaRepository practiceCriteriaRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -270,12 +275,12 @@ class PracticeSubmissionServiceTest {
         givenSubmission(USER_ID, PracticeSubmissionStatus.EVALUATING);
         assertThat(practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID)).isEqualTo(
                 new PracticeEvaluationResponse(PracticeSubmissionStatus.EVALUATING, null, null, null, null, null, null,
-                        null));
+                        null, null));
 
         givenSubmission(USER_ID, PracticeSubmissionStatus.FAILED);
         assertThat(practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID)).isEqualTo(
                 new PracticeEvaluationResponse(PracticeSubmissionStatus.FAILED, null, null, null, null, null, null,
-                        null));
+                        null, null));
 
         verify(practiceScoreRepository, never()).findWithCriteriaBySubmission(any());
     }
@@ -474,8 +479,46 @@ class PracticeSubmissionServiceTest {
     }
 
     @Test
-    @DisplayName("평가 결과 응답에는 찾기 항목의 정답 값과 출제 의도가 없다")
+    @DisplayName("통과하지 못한 문제는 채점이 끝나도 정답과 해설을 주지 않는다")
+    void getEvaluation_neverPassed_hidesModelAnswer() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenSubmission(USER_ID, PracticeSubmissionStatus.DONE);
+        ReflectionTestUtils.setField(submission, "passed", false);
+        given(practiceSubmissionRepository.existsByUserAndPracticeProblemAndPassedTrue(
+                submission.getUser(), submission.getPracticeProblem())).willReturn(false);
+
+        PracticeEvaluationResponse response = practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID);
+
+        assertThat(response.modelAnswer()).isNull();
+        verify(practiceCriteriaRepository, never()).findByPracticeProblemOrderByPracticeCriteriaIdAsc(any());
+    }
+
+    @Test
+    @DisplayName("통과한 적이 있는 문제는 예전에 미달한 풀이에도 정답과 해설을 준다")
+    void getEvaluation_passedBefore_showsModelAnswer() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenSubmission(USER_ID, PracticeSubmissionStatus.DONE);
+        PracticeProblem problem = submission.getPracticeProblem();
+        ReflectionTestUtils.setField(submission, "passed", false);
+        given(practiceSubmissionRepository.existsByUserAndPracticeProblemAndPassedTrue(
+                submission.getUser(), problem)).willReturn(true);
+        given(practiceCriteriaRepository.findByPracticeProblemOrderByPracticeCriteriaIdAsc(problem))
+                .willReturn(List.of(findCriteriaOf(problem), judgeCriteriaOf(problem)));
+
+        PracticeEvaluationResponse response = practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID);
+
+        assertThat(response.modelAnswer().explanation()).isEqualTo("- 가장 느린 쿼리는 3020ms다");
+        assertThat(response.modelAnswer().items()).extracting(PracticeModelAnswerItemResponse::expectedValue)
+                .containsExactly("3020", null);
+        assertThat(response.modelAnswer().items().get(0).conditions()).isNull();
+        assertThat(response.modelAnswer().items().get(1).conditions())
+                .containsExactly("인덱스가 없다는 점을 말한다", "인덱스 추가를 제안한다");
+    }
+
+    @Test
+    @DisplayName("항목별 결과에는 찾기 항목의 정답 값이, 평가 결과 바로 아래에는 출제 의도가 없다")
     void evaluationResponse_hasNoHiddenFields() {
+        // 정답과 해설은 통과한 참여자에게만 채우는 modelAnswer 안에만 있어야 한다
         assertThat(componentNames(PracticeScoreResponse.class))
                 .doesNotContain("expectedValue", "conditions", "intent", "formula");
         assertThat(componentNames(PracticeEvaluationResponse.class))
@@ -508,6 +551,7 @@ class PracticeSubmissionServiceTest {
                 .difficulty(Difficulty.BEGINNER)
                 .title("느린 주문 조회 API")
                 .passScore(60)
+                .intent("- 가장 느린 쿼리는 3020ms다")
                 .build();
         ReflectionTestUtils.setField(problem, "practiceProblemId", PROBLEM_ID);
 

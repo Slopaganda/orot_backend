@@ -2,6 +2,8 @@ package com.slop.orot.domain.practice.service;
 
 import com.slop.orot.domain.practice.dto.PracticeConditionCheckResponse;
 import com.slop.orot.domain.practice.dto.PracticeEvaluationResponse;
+import com.slop.orot.domain.practice.dto.PracticeModelAnswerItemResponse;
+import com.slop.orot.domain.practice.dto.PracticeModelAnswerResponse;
 import com.slop.orot.domain.practice.dto.PracticeRegradeResponse;
 import com.slop.orot.domain.practice.dto.PracticeScoreResponse;
 import com.slop.orot.domain.practice.dto.PracticeSubmissionCreateRequest;
@@ -16,6 +18,7 @@ import com.slop.orot.domain.practice.entity.PracticeScore;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
 import com.slop.orot.domain.practice.event.PracticeGradingRequestedEvent;
+import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
@@ -42,6 +45,7 @@ public class PracticeSubmissionService {
     private final PracticeSubmissionRepository practiceSubmissionRepository;
     private final PracticeProblemRepository practiceProblemRepository;
     private final PracticeScoreRepository practiceScoreRepository;
+    private final PracticeCriteriaRepository practiceCriteriaRepository;
     private final UserRepository userRepository;
     private final PracticeProblemService practiceProblemService;
     private final PointRewardService pointRewardService;
@@ -196,11 +200,12 @@ public class PracticeSubmissionService {
     /**
      * 연습 풀이 평가 결과 조회를 처리한다.
      * 채점이 끝난(DONE) 풀이만 점수와 항목별 결과를 돌려주고, 그 전에는 상태만 돌려준다.
-     * 채점이 끝난 뒤이므로 판단 항목의 채점 조건 문장도 함께 보여 준다. 찾기 항목의 정답 값은 담지 않는다.
+     * 채점이 끝난 뒤이므로 판단 항목의 채점 조건 문장도 함께 보여 준다.
+     * 찾기 항목의 정답 값과 해설은 이 문제를 통과한 적이 있는 참여자에게만 담는다.
      *
      * @param memberId 로그인한 회원 ID
      * @param practiceSubmissionId 조회할 풀이 ID
-     * @return 상태, 총점, 통과 여부, 항목별 결과, 받은 포인트가 담긴 응답
+     * @return 상태, 총점, 통과 여부, 항목별 결과, 받은 포인트, 정답과 해설이 담긴 응답
      * @throws BusinessException 참여자가 아니거나, 풀이가 없거나, 본인의 풀이가 아닐 때
      *
      */
@@ -228,7 +233,7 @@ public class PracticeSubmissionService {
     private PracticeEvaluationResponse toEvaluationResponse(PracticeSubmission practiceSubmission) {
         if (practiceSubmission.getStatus() != PracticeSubmissionStatus.DONE) {
             return new PracticeEvaluationResponse(practiceSubmission.getStatus(), null, null, null, null, null, null,
-                    null);
+                    null, null);
         }
 
         List<PracticeScoreResponse> items = practiceScoreRepository
@@ -244,7 +249,31 @@ public class PracticeSubmissionService {
                 practiceSubmission.getSummary(),
                 practiceSubmission.getEvaluatedAt(),
                 items,
-                pointRewardService.findReward(practiceSubmission));
+                pointRewardService.findReward(practiceSubmission),
+                findModelAnswer(practiceSubmission));
+    }
+
+    private PracticeModelAnswerResponse findModelAnswer(PracticeSubmission practiceSubmission) {
+        PracticeProblem practiceProblem = practiceSubmission.getPracticeProblem();
+
+        // 정답을 먼저 보고 다시 내서 포인트를 받지 못하게, 이 문제를 통과한 적이 없으면 정답을 주지 않는다.
+        // 포인트는 문제마다 처음 통과할 때 한 번만 주므로, 통과한 뒤에는 정답을 봐도 더 받을 포인트가 없다.
+        if (!practiceSubmissionRepository.existsByUserAndPracticeProblemAndPassedTrue(
+                practiceSubmission.getUser(), practiceProblem)) {
+            return null;
+        }
+
+        List<PracticeModelAnswerItemResponse> items = practiceCriteriaRepository
+                .findByPracticeProblemOrderByPracticeCriteriaIdAsc(practiceProblem).stream()
+                .map(practiceCriteria -> new PracticeModelAnswerItemResponse(
+                        practiceCriteria.getPracticeCriteriaId(),
+                        practiceCriteria.getItemType(),
+                        practiceCriteria.getItem(),
+                        practiceCriteria.getExpectedValue(),
+                        practiceCriteria.getConditions()))
+                .toList();
+
+        return new PracticeModelAnswerResponse(practiceProblem.getIntent(), items);
     }
 
     private PracticeScoreResponse toScoreResponse(PracticeScore practiceScore) {
