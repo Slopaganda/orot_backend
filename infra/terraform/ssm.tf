@@ -99,3 +99,18 @@ resource "aws_iam_role_policy" "frontend_deny_params" {
     }]
   })
 }
+
+## AI(OpenAI) key
+variable "llm_api_key" {
+  type = string
+  sensitive = true
+  ephemeral = true
+}
+
+resource "aws_ssm_parameter" "llm-api-key" {
+  name = "/orot/backend/LLM_API_KEY"
+  type = "SecureString"
+  # 키를 바꾸면 value_wo_version 숫자도 올려야 반영됨
+  value_wo = var.llm_api_key
+  value_wo_version = 1
+}
