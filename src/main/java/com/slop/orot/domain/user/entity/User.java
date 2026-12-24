@@ -31,6 +31,10 @@ public class User {
 
     private LocalDateTime agreedAt;
 
+    // [HEAD-001] 기업에게 포지션 제안 받기 설정. 켜야만 기업에 닉네임과 통과한 풀이가 보인다
+    @Column(name = "is_headhunt_open", nullable = false)
+    private boolean isHeadhuntOpen;
+
     @Builder
     private User(Member member, String nickname) {
         this.member = member;
@@ -71,5 +75,10 @@ public class User {
     public void revokeEmailProvision() {
         this.isAgreed = false;
         this.agreedAt = null;
+    }
+
+    // [HEAD-001] 포지션 제안 받기를 켜거나 끈다.
+    public void changeHeadhuntOpen(boolean isOpen) {
+        this.isHeadhuntOpen = isOpen;
     }
 }

@@ -103,6 +103,13 @@ public enum ErrorCode {
     VILLAGE_INVALID_DIRECTION(HttpStatus.BAD_REQUEST, "아이템의 방향이 올바르지 않습니다."),
     VILLAGE_VERSION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 마을이 바뀌었습니다. 새로 불러온 뒤 다시 시도해 주세요."),
 
+    // headhunt
+    HEADHUNT_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 포지션 제안을 이용할 수 있습니다."),
+    TALENT_NOT_FOUND(HttpStatus.NOT_FOUND, "인재를 찾을 수 없습니다."),
+    HEADHUNT_OFFER_NOT_FOUND(HttpStatus.NOT_FOUND, "제안을 찾을 수 없습니다."),
+    HEADHUNT_OFFER_EXPIRED(HttpStatus.CONFLICT, "답변 기한이 지난 제안입니다."),
+    HEADHUNT_OFFER_UNAVAILABLE(HttpStatus.CONFLICT, "제안한 기업이 활동하지 않아 수락할 수 없습니다."),
+
     // admin
     MEMBER_NOT_FOUND(HttpStatus.NOT_FOUND, "회원을 찾을 수 없습니다."),
     ALREADY_PROCESSED(HttpStatus.CONFLICT, "이미 처리된 요청입니다."),
