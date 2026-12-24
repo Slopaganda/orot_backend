@@ -16,6 +16,7 @@ import com.slop.orot.domain.practice.dto.PracticeSubmissionSummaryResponse;
 import com.slop.orot.domain.practice.entity.ConditionCheck;
 import com.slop.orot.domain.practice.entity.CriteriaType;
 import com.slop.orot.domain.practice.entity.Difficulty;
+import com.slop.orot.domain.practice.entity.PracticeCondition;
 import com.slop.orot.domain.practice.entity.PracticeCriteria;
 import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeScore;
@@ -263,8 +264,8 @@ class PracticeSubmissionServiceTest {
 
         assertThat(response.items().get(0).checks()).isNull();
         assertThat(response.items().get(1).checks()).containsExactly(
-                new PracticeConditionCheckResponse(1, "인덱스가 없다는 점을 말한다", true, List.of("인덱스가 없다")),
-                new PracticeConditionCheckResponse(2, "인덱스 추가를 제안한다", false, List.of()));
+                new PracticeConditionCheckResponse(1, "인덱스가 없다는 점을 말한다", null, true, List.of("인덱스가 없다")),
+                new PracticeConditionCheckResponse(2, "인덱스 추가를 제안한다", null, false, List.of()));
     }
 
     @Test
@@ -513,6 +514,30 @@ class PracticeSubmissionServiceTest {
         assertThat(response.modelAnswer().items().get(0).conditions()).isNull();
         assertThat(response.modelAnswer().items().get(1).conditions())
                 .containsExactly("인덱스가 없다는 점을 말한다", "인덱스 추가를 제안한다");
+    }
+
+    @Test
+    @DisplayName("조건에 확인하는 이유가 저장되어 있으면 조건별 결과에 함께 담는다")
+    void getEvaluation_done_showsConditionReason() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenSubmission(USER_ID, PracticeSubmissionStatus.DONE);
+        PracticeCriteria judge = judgeCriteriaOf(submission.getPracticeProblem());
+        ReflectionTestUtils.setField(judge, "conditions", List.of(
+                new PracticeCondition("인덱스가 없다는 점을 말한다", "원인을 알아야 고칠 곳을 정할 수 있어요."),
+                PracticeCondition.from("인덱스 추가를 제안한다")));
+        given(practiceScoreRepository.findWithCriteriaBySubmission(submission)).willReturn(List.of(
+                PracticeScore.builder().practiceSubmission(submission).practiceCriteria(judge)
+                        .verdict(Verdict.NONE).score(0).reason("근거")
+                        .checks(List.of(
+                                new ConditionCheck(1, false, List.of()),
+                                new ConditionCheck(2, false, List.of())))
+                        .build()));
+
+        PracticeEvaluationResponse response = practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID);
+
+        assertThat(response.items().get(0).checks())
+                .extracting(PracticeConditionCheckResponse::conditionReason)
+                .containsExactly("원인을 알아야 고칠 곳을 정할 수 있어요.", null);
     }
 
     @Test
