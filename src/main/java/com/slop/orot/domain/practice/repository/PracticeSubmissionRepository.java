@@ -4,6 +4,7 @@ import com.slop.orot.domain.practice.entity.Difficulty;
 import com.slop.orot.domain.practice.entity.PracticeProblem;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.entity.PracticeSubmissionStatus;
+import com.slop.orot.domain.user.entity.User;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -128,4 +129,13 @@ public interface PracticeSubmissionRepository extends JpaRepository<PracticeSubm
      * @return 상태와 관계없이 풀이가 하나라도 있으면 true
      * */
     boolean existsByPracticeProblem(PracticeProblem practiceProblem);
+
+    /**
+     * 참여자가 문제를 통과한 적이 있는지 확인
+     *
+     * @param user 확인할 참여자
+     * @param practiceProblem 확인할 연습 문제
+     * @return 통과한 풀이가 하나라도 있으면 true
+     * */
+    boolean existsByUserAndPracticeProblemAndPassedTrue(User user, PracticeProblem practiceProblem);
 }
