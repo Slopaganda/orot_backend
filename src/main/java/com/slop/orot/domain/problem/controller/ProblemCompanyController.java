@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -62,6 +63,21 @@ public class ProblemCompanyController {
                                                                @PathVariable Long problemId,
                                                                @Valid @RequestBody ProblemUpdateRequest request) {
         return ResponseEntity.ok(problemService.updateProblem(memberId, problemId, request));
+    }
+
+    /**
+     * 문제 삭제 API
+     * 본인 기업의 임시 저장 문제만 삭제할 수 있다. 상태를 CANCELED로 바꾼다.
+     *
+     * @param memberId  로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param problemId 삭제할 문제 ID
+     * @return 본문 없는 204
+     * */
+    @DeleteMapping("/{problemId}")
+    public ResponseEntity<Void> deleteProblem(@AuthenticationPrincipal Long memberId,
+                                              @PathVariable Long problemId) {
+        problemService.deleteProblem(memberId, problemId);
+        return ResponseEntity.noContent().build();
     }
 
     /**

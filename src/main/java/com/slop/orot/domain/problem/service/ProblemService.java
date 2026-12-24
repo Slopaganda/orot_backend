@@ -146,6 +146,32 @@ public class ProblemService {
     }
 
     /**
+     * 임시 저장 문제를 삭제한다. 행은 지우지 않고 CANCELED로 바꾼다.
+     * 이미 삭제한 문제를 다시 삭제하면 아무것도 하지 않는다.
+     *
+     * @param memberId  로그인한 회원 ID
+     * @param problemId 삭제할 문제 ID
+     * @throws BusinessException 기업 정보나 문제가 없을 때(남의 문제 포함), 게시된 적이 있는 문제일 때
+     */
+    @Transactional
+    public void deleteProblem(Long memberId, Long problemId) {
+        Company company = companyRepository.findByMember_MemberId(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COMPANY_NOT_FOUND));
+
+        // 게시와 겹치지 않게 잠그고 조회한다. 남의 문제는 있는지 알려 주지 않으려고 없는 문제와 같이 404로 답한다.
+        Problem problem = problemRepository.findByIdForUpdate(problemId, company.getCompanyId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.PROBLEM_NOT_FOUND));
+
+        if (problem.getStatus() == ProblemStatus.CANCELED) {
+            return;
+        }
+        if (problem.getStatus() != ProblemStatus.DRAFT) {
+            throw new BusinessException(ErrorCode.PROBLEM_NOT_EDITABLE);
+        }
+        problem.cancel();
+    }
+
+    /**
      * 화면에 입력된 최신 값을 수정(임시 저장)으로 먼저 반영한 뒤, 문제를 게시한다.
      * 게시하면 모집 중(OPEN)이 된다. 중간에 하나라도 실패하면 수정 내용도 함께 취소된다.
      *
