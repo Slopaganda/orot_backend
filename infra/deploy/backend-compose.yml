@@ -36,6 +36,8 @@ services:
       SPRING_JPA_SHOWSQL: "false"
       # AI 키가 없으면 앱이 안 켜질 수 있어 임시 값을 넣음 (AI 기능은 동작하지 않음)
       LLM_API_KEY: ${LLM_API_KEY:-not-set}
+      # 로컬 LLM 주소 (Tailscale IP). .env에 없으면 기본값이라 연습 AI 기능은 동작하지 않음
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://localhost:1234/v1}
       # 서버 메모리(2GB)의 일부만 Java가 쓰도록 제한
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
     volumes:
