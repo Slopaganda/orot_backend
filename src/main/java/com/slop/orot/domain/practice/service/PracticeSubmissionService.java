@@ -286,6 +286,7 @@ public class PracticeSubmissionService {
                         .map(check -> new PracticeConditionCheckResponse(
                                 check.no(),
                                 practiceCriteria.getConditions().get(check.no() - 1),
+                                practiceCriteria.getConditionReason(check.no()),
                                 check.met(),
                                 check.evidence()))
                         .toList();
