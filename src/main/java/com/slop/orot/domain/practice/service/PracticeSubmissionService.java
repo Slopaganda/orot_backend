@@ -22,6 +22,7 @@ import com.slop.orot.domain.practice.repository.PracticeCriteriaRepository;
 import com.slop.orot.domain.practice.repository.PracticeProblemRepository;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
+import com.slop.orot.domain.practice.support.PracticeFeedbackFilter;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.domain.village.service.PointRewardService;
@@ -202,6 +203,7 @@ public class PracticeSubmissionService {
      * 채점이 끝난(DONE) 풀이만 점수와 항목별 결과를 돌려주고, 그 전에는 상태만 돌려준다.
      * 채점이 끝난 뒤이므로 판단 항목의 채점 조건 문장도 함께 보여 준다.
      * 찾기 항목의 정답 값과 해설은 이 문제를 통과한 적이 있는 참여자에게만 담는다.
+     * 만점인데 모자라다고 쓴 총평과 판정 근거의 문장은 빼고 담는다.
      *
      * @param memberId 로그인한 회원 ID
      * @param practiceSubmissionId 조회할 풀이 ID
@@ -236,8 +238,8 @@ public class PracticeSubmissionService {
                     null, null);
         }
 
-        List<PracticeScoreResponse> items = practiceScoreRepository
-                .findWithCriteriaBySubmission(practiceSubmission).stream()
+        List<PracticeScore> practiceScores = practiceScoreRepository.findWithCriteriaBySubmission(practiceSubmission);
+        List<PracticeScoreResponse> items = practiceScores.stream()
                 .map(this::toScoreResponse)
                 .toList();
 
@@ -246,7 +248,7 @@ public class PracticeSubmissionService {
                 practiceSubmission.getTotalScore(),
                 practiceSubmission.getPracticeProblem().getPassScore(),
                 practiceSubmission.getPassed(),
-                practiceSubmission.getSummary(),
+                PracticeFeedbackFilter.filterSummary(practiceSubmission.getSummary(), practiceScores),
                 practiceSubmission.getEvaluatedAt(),
                 items,
                 pointRewardService.findReward(practiceSubmission),
@@ -298,7 +300,7 @@ public class PracticeSubmissionService {
                 practiceCriteria.getMaxScore(),
                 practiceScore.getScore(),
                 practiceScore.getVerdict(),
-                practiceScore.getReason(),
+                PracticeFeedbackFilter.filterReason(practiceScore),
                 checks);
     }
 }
