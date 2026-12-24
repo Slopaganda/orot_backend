@@ -36,6 +36,7 @@ public class AuthService {
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
     private final EmailVerificationRepository emailVerificationRepository;
+    private final BusinessVerificationService businessVerificationService;
 
     /**
      * 가입 전에 이미 사용 중인 값인지 확인한다.
@@ -118,9 +119,11 @@ public class AuthService {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
 
-        if (companyRepository.existsByBusinessNumber(companySignupRequest.businessNumber())) {
-            throw new BusinessException(ErrorCode.DUPLICATE_BUSINESS_NUMBER);
-        }
+        // 확인 버튼을 건너뛰거나 확인 후 정보를 바꾼 요청도 다시 검증한다.
+        businessVerificationService.verify(new BusinessVerificationRequest(
+                companySignupRequest.email(), companySignupRequest.emailToken(),
+                companySignupRequest.companyName(), companySignupRequest.businessNumber(),
+                companySignupRequest.representativeName(), companySignupRequest.openingDate()));
 
         Member member = Member.builder()
                 .email(companySignupRequest.email())

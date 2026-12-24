@@ -2,6 +2,7 @@ package com.slop.orot.domain.auth.controller;
 
 import com.slop.orot.domain.auth.dto.*;
 import com.slop.orot.domain.auth.service.AuthService;
+import com.slop.orot.domain.auth.service.BusinessVerificationService;
 import com.slop.orot.domain.auth.service.EmailVerificationService;
 import com.slop.orot.domain.auth.service.PasswordResetService;
 import com.slop.orot.domain.auth.support.RefreshTokenCookieFactory;
@@ -23,6 +24,13 @@ public class AuthController {
     private final RefreshTokenCookieFactory refreshTokenCookieFactory;
     private final EmailVerificationService emailVerificationService;
     private final PasswordResetService passwordResetService;
+    private final BusinessVerificationService businessVerificationService;
+
+    @PostMapping("/business/verify")
+    public ResponseEntity<Void> verifyBusiness(@Valid @RequestBody BusinessVerificationRequest request) {
+        businessVerificationService.verify(request);
+        return ResponseEntity.noContent().build();
+    }
 
     /**
      * 중복 확인 API
