@@ -28,7 +28,17 @@ class ContactMaskerTest {
             "user﹫example。com",
             "user&#64;example.com",
             "user&commat;example&period;com",
-            "user\u200B@exam\u200Bple.com"
+            "user\u200B@exam\u200Bple.com",
+            "user @example.com",
+            "user(@)example.com",
+            "user[@]example[.]com",
+            "user at example dot com",
+            "user123@gmail",
+            "user123@네이버",
+            "user123 골뱅이 네이버",
+            "USER@EXAMPLE.INFO",
+            "git@example.com",
+            "git@digit.example.com"
     })
     void maskEmail(String email) {
         assertThat(masker.mask("연락은 " + email + " 으로 주세요.")).isEqualTo("연락은 [가림] 으로 주세요.");
@@ -53,7 +63,9 @@ class ContactMaskerTest {
             "010ㅡ1234ㅡ5678",
             "010&nbsp;1234&nbsp;5678",
             "+82 (0)10-1234-5678",
-            "0082-10-1234-5678"
+            "0082-10-1234-5678",
+            "010,1234,5678",
+            "010:1234:5678"
     })
     void maskPhone(String phone) {
         assertThat(masker.mask("번호는 " + phone + " 입니다.")).isEqualTo("번호는 [가림] 입니다.");
@@ -99,7 +111,13 @@ class ContactMaskerTest {
             "https://x.com/dev_user",
             "x.com/dev_user?s=20",
             "https://x.com/dev_user/status/123456",
-            "https://www.linkedin.com/in/dev-user-123/"
+            "https://www.linkedin.com/in/dev-user-123/",
+            "https://kr.linkedin.com/in/dev-user",
+            "https://www.linkedin.com/in/홍길동-123",
+            "https://fb.me/dev.user",
+            "https://linktr.ee/dev_user",
+            "https://litt.ly/dev_user",
+            "https://www.youtube.com/@dev_user"
     })
     void maskLink(String link) {
         assertThat(masker.mask("연락은 " + link + " 으로 주세요.")).isEqualTo("연락은 [가림] 으로 주세요.");
@@ -114,10 +132,35 @@ class ContactMaskerTest {
             "카톡 아이디는 user123",
             "인스타 @dev_user",
             "인스타그램 계정 @dev.user",
-            "텔레그램: @dev_user"
+            "텔레그램: @dev_user",
+            "카톡: user123",
+            "카톡 : user123",
+            "카톡 user123",
+            "카톡: dev_user",
+            "카톡 아이디 dev_user",
+            "카톡ID: dev.user",
+            "카카오 아이디 user123",
+            "kakao id: user123",
+            "KakaoTalk ID user123",
+            "라인 아이디 user123",
+            "인스타: dev_user",
+            "디스코드: user#1234",
+            "Discord ID user123",
+            "telegram @dev_user",
+            "Instagram: @dev_user",
+            "텔레그램 아이디 dev_user",
+            "인스타그램 아이디: dev_user",
+            "라인 아이디는 dev_user"
     })
     void maskMessengerId(String id) {
         assertThat(masker.mask("연락은 " + id + " 으로 주세요.")).isEqualTo("연락은 [가림] 으로 주세요.");
+    }
+
+    @Test
+    @DisplayName("강조 표시나 괄호로 감싼 아이디도 가린다")
+    void maskMessengerIdInMark() {
+        assertThat(masker.mask("**카톡**: user123")).isEqualTo("**[가림]");
+        assertThat(masker.mask("카톡(user123)으로 주세요.")).isEqualTo("[가림])으로 주세요.");
     }
 
     @ParameterizedTest
@@ -176,6 +219,51 @@ class ContactMaskerTest {
         assertThat(masker.mask(text)).isEqualTo(text);
     }
 
+    @ParameterizedTest
+    @DisplayName("@가 들어간 코드와 예시 주소를 이메일로 잘못 가리지 않는다")
+    @ValueSource(strings = {
+            "<button @click.prevent=\"save\">저장</button>",
+            "<form @submit.prevent=\"onSubmit\"><input @keyup.enter=\"search\">",
+            "FastAPI @app.get(\"/users\"), @app.post(\"/items\")",
+            "예외 처리는 Flask `@app.errorhandler(404)`로 합니다.",
+            "Celery @celery.app.task, Flask @bp.app_template_filter",
+            "scores = q @ k.transpose(-2, -1)",
+            "out = X @ self.net(x), z = Q@K.transpose(0, 1)",
+            "Spring @Transactional. REQUIRES_NEW를 씁니다.",
+            "this@MainActivity.startActivity(intent), this@MainActivity.binding.root",
+            "git clone git@github.com:org/repo.git",
+            "git@git.example.com:org/repo.git, git@code.example.com:org/repo.git",
+            "npm install axios@1.0.0-beta.rc @socket.io/redis-adapter",
+            "<img src=\"logo@2x.png\">, url(bg@3x.webp)",
+            "systemctl restart app@worker.service",
+            "보낸 주소가 user@partner.example입니다. USER@PARTNER.EXAMPLE",
+            "Telegram @app.post(\"/webhook\")",
+            "비율은 0.0166666667, 오차는 0.0191234567",
+            "0.0152  0.0164  0.0160  0.0196, 0.01645-0.01702"
+    })
+    void keepCode(String text) {
+        assertThat(masker.mask(text)).isEqualTo(text);
+    }
+
+    @ParameterizedTest
+    @DisplayName("메신저 이름이 나와도 아이디가 아닌 개발 글은 그대로 둔다")
+    @ValueSource(strings = {
+            "카카오톡: OAuth2, 카카오 OAuth2 로그인",
+            "카카오톡: webhook, 카카오톡 ID: string",
+            "카카오톡 아이디(kakao_id) 컬럼, kakaoId: user123, kakao_id: int64",
+            "카카오톡 100ms 이내 발송, 카카오톡 http2 연결",
+            "카카오톡(kakaotalk) 알림과 디스코드 webhook",
+            "카카오 계정 1000개로 부하 테스트",
+            "디스코드: 25MB, 텔레그램: 4096자",
+            "인스타그램: graph API v19.0",
+            "온라인 아이디 user1234, 파이프라인 ID: build1234",
+            "텔레그램 아이디 chat_id 컬럼, 라인 아이디 token 검증, 카톡 user2_id 필드",
+            "알림 채널: 이메일, 카톡, 문자"
+    })
+    void keepMessengerWord(String text) {
+        assertThat(masker.mask(text)).isEqualTo(text);
+    }
+
     @Test
     @DisplayName("한 글에 여러 개가 있으면 모두 가린다")
     void maskAll() {
@@ -198,5 +286,7 @@ class ContactMaskerTest {
         masker.mask("instagram" + " ".repeat(100_000));
         masker.mask("02-".repeat(30_000));
         masker.mask("카톡 아이디 " + "a".repeat(100_000));
+        masker.mask("카톡: ".repeat(25_000));
+        masker.mask("a 골뱅이 a 점 ".repeat(10_000));
     }
 }
