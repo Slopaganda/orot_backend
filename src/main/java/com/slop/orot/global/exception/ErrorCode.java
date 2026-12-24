@@ -102,6 +102,9 @@ public enum ErrorCode {
     VILLAGE_ITEM_MISMATCH(HttpStatus.BAD_REQUEST, "보낸 아이템이 내 마을의 아이템과 다릅니다."),
     VILLAGE_INVALID_DIRECTION(HttpStatus.BAD_REQUEST, "아이템의 방향이 올바르지 않습니다."),
     VILLAGE_VERSION_CONFLICT(HttpStatus.CONFLICT, "다른 곳에서 마을이 바뀌었습니다. 새로 불러온 뒤 다시 시도해 주세요."),
+    VILLAGE_OWNER_NOT_FOUND(HttpStatus.NOT_FOUND, "그 닉네임을 쓰는 회원이 없습니다."),
+    VILLAGE_NOT_FOUND(HttpStatus.NOT_FOUND, "구경할 마을이 없습니다."),
+    VILLAGE_PRIVATE(HttpStatus.FORBIDDEN, "비공개 마을입니다."),
 
     // headhunt
     HEADHUNT_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 포지션 제안을 이용할 수 있습니다."),
