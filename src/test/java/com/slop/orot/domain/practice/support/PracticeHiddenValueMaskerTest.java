@@ -10,7 +10,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
-import static com.slop.orot.domain.practice.support.PracticeHiddenValueMasker.MASK;
+import static com.slop.orot.domain.practice.support.PracticeHiddenValueMasker.EMPTY_REASON;
+import static com.slop.orot.domain.practice.support.PracticeHiddenValueMasker.EMPTY_SUMMARY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PracticeHiddenValueMaskerTest {
@@ -18,20 +19,55 @@ class PracticeHiddenValueMaskerTest {
     private final PracticeHiddenValueMasker masker = new PracticeHiddenValueMasker();
 
     @Test
-    @DisplayName("답안에 없는 정답 값은 판정 근거, 조건별 인용, 총평에서 가린다")
+    @DisplayName("답안에 없는 정답 값이 든 문장은 판정 근거와 총평에서 뺀다")
     void masksValueMissingFromAnswer() {
         List<PracticeCriteria> criteria = List.of(find(1L, "3020"), judge(2L));
         String content = "인덱스가 없어서 느리다.";
 
         List<PracticeJudgment> masked = masker.maskJudgments(List.of(
-                new PracticeJudgment(1L, false, null, "3020이라는 수치를 답안이 언급하지 않았어요."),
-                new PracticeJudgment(2L, false, List.of(new ConditionCheck(1, false, List.of("3020ms"))), "근거 없음")),
+                new PracticeJudgment(1L, false, null, "원인은 잘 찾았어요. 3020이라는 수치를 언급하지 않았어요."),
+                new PracticeJudgment(2L, false, List.of(new ConditionCheck(1, false, List.of())), "3020ms가 근거예요.")),
                 criteria, content);
 
-        assertThat(masked.get(0).reason()).isEqualTo(MASK + "이라는 수치를 답안이 언급하지 않았어요.");
-        assertThat(masked.get(1).checks().get(0).evidence()).containsExactly(MASK + "ms");
-        assertThat(masked.get(1).reason()).isEqualTo("근거 없음");
-        assertThat(masker.maskSummary("정답은 3,020이에요.", criteria, content)).isEqualTo("정답은 " + MASK + "이에요.");
+        assertThat(masked.get(0).reason()).isEqualTo("원인은 잘 찾았어요.");
+        assertThat(masked.get(1).reason()).isEqualTo(EMPTY_REASON);
+        assertThat(masker.maskSummary("정답은 3,020이에요.", criteria, content)).isEqualTo(EMPTY_SUMMARY);
+    }
+
+    @Test
+    @DisplayName("찾기 항목의 이유를 모두 빼면 값을 확인하지 못했다고 알려 준다")
+    void emptyFindReason() {
+        List<PracticeJudgment> masked = masker.maskJudgments(
+                List.of(new PracticeJudgment(1L, false, null, "정답은 3020이에요.")), List.of(find(1L, "3020")), "느리다.");
+
+        assertThat(masked.get(0).reason()).isEqualTo(PracticeHiddenValueMasker.EMPTY_FIND_REASON);
+    }
+
+    @Test
+    @DisplayName("문장을 빼면 바로 뒤 문장의 이어 주는 말도 뺀다")
+    void removesConnectiveAfterRemovedSentence() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "3020"));
+
+        assertThat(masker.maskSummary("정답은 3020이에요. 따라서 설명이 부족해요. 다만 방향은 좋아요.", criteria, "느리다."))
+                .isEqualTo("설명이 부족해요. 다만 방향은 좋아요.");
+        assertThat(masker.maskSummary("방향은 좋아요. 다만 설명이 부족해요. 정답은 3020이에요.", criteria, "느리다."))
+                .isEqualTo("방향은 좋아요. 다만 설명이 부족해요.");
+    }
+
+    @Test
+    @DisplayName("다른 표기로 쓴 정답 값도 뺀다")
+    void masksValueInOtherNotation() {
+        List<PracticeCriteria> criteria = List.of(find(1L, "40,000"));
+
+        assertThat(masker.maskSummary("방향은 좋아요. 정답은 4만 원이에요.", criteria, "비용이 늘었다."))
+                .isEqualTo("방향은 좋아요.");
+    }
+
+    @Test
+    @DisplayName("참여자가 다른 표기로 적은 값은 빼지 않는다")
+    void keepsValueWrittenInOtherNotation() {
+        assertThat(masker.maskSummary("40,000원을 찾았어요.", List.of(find(1L, "40,000")), "차이는 4만 원이다."))
+                .isEqualTo("40,000원을 찾았어요.");
     }
 
     @Test
@@ -50,7 +86,7 @@ class PracticeHiddenValueMaskerTest {
         List<PracticeCriteria> criteria = List.of(find(1L, "3020"));
 
         assertThat(masker.maskSummary("정답은 3020이다", criteria, "13020ms가 걸린다"))
-                .isEqualTo("정답은 " + MASK + "이다");
+                .isEqualTo(EMPTY_SUMMARY);
     }
 
     @Test
@@ -58,8 +94,8 @@ class PracticeHiddenValueMaskerTest {
     void doesNotMaskPartOfLongerNumber() {
         List<PracticeCriteria> criteria = List.of(find(1L, "20"));
 
-        assertThat(masker.maskSummary("2026년 기준 120ms, 정답은 20", criteria, "답안"))
-                .isEqualTo("2026년 기준 120ms, 정답은 " + MASK);
+        assertThat(masker.maskSummary("2026년 기준 120ms예요. 정답은 20이에요.", criteria, "답안"))
+                .isEqualTo("2026년 기준 120ms예요.");
     }
 
     @Test
@@ -67,8 +103,9 @@ class PracticeHiddenValueMaskerTest {
     void masksUnitVariants() {
         List<PracticeCriteria> criteria = List.of(find(1L, "3200ms"));
 
-        assertThat(masker.maskSummary("3200 MS, 3200ms, 3,200", criteria, "답안"))
-                .isEqualTo(MASK + ", " + MASK + ", " + MASK);
+        for (String value : List.of("3200 MS", "3200ms", "3,200")) {
+            assertThat(masker.maskSummary("정답은 " + value + "예요.", criteria, "답안")).isEqualTo(EMPTY_SUMMARY);
+        }
     }
 
     @Test
@@ -102,9 +139,9 @@ class PracticeHiddenValueMaskerTest {
             List<PracticeCriteria> criteria = List.of(find(1L, expectedValue));
 
             assertThat(masker.maskSummary("정답은 1180이라고 볼 수 있어요.", criteria, content))
-                    .isEqualTo("정답은 " + MASK + "이라고 볼 수 있어요.");
+                    .isEqualTo(EMPTY_SUMMARY);
             assertThat(masker.maskSummary("정답은 1,180이라고 볼 수 있어요.", criteria, content))
-                    .isEqualTo("정답은 " + MASK + "이라고 볼 수 있어요.");
+                    .isEqualTo(EMPTY_SUMMARY);
             assertThat(masker.maskSummary("11180건과 1,1800건은 다른 값이에요.", criteria, content))
                     .isEqualTo("11180건과 1,1800건은 다른 값이에요.");
         }

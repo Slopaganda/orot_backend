@@ -15,6 +15,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 
 /**
  * LLM이 내야 하는 채점 답변의 모양을 정하고, 그 답변을 판정으로 바꾼다.
@@ -37,10 +39,29 @@ public class PracticeGradingResponseFormat {
     private static final String REASON = "reason";
     private static final String SUMMARY = "summary";
 
-    // 참여자에게 보이는 글(판정 이유, 총평)이 "..." 같은 빈 글로 오지 않도록
-    // 글자나 숫자로 시작하는 10자 이상의 한 줄만 받는다.
+    // 참여자에게 보이는 글(판정 이유, 총평)은 한글, 영문, 숫자, 자주 쓰는 기호로 된 한 줄이고 "요."나 "다."로 끝나야 한다.
+    // 한자나 일본어가 섞이거나, 줄임표로 때우거나, 문장 중간에 끊긴 글을 받지 않는다.
+    // 한자를 막으면 "사실을-policy"처럼 한글에 영어를 붙여 쓰기도 해서, 한글에 바로 붙은 영어 낱말과 붙임표도 막는다.
     // 큰따옴표와 역슬래시는 JSON 문자열을 깨뜨릴 수 있어 막는다.
-    private static final String TEXT_PATTERN = "^[가-힣A-Za-z0-9'(\\[][^\\n\\r\"\\\\]{9,}$";
+    private static final String WORD = "[A-Za-z0-9_-]*";
+    private static final String TEXT_PATTERN = "^(?:[A-Za-z0-9]" + WORD + ")?"
+            + "(?:(?:[가-힣ㄱ-ㅎ]*(?:[ ,:;!?'`()\\[\\]{}<>=+*/%~#@&|$^·×÷→≥≤]|[.][A-Za-z0-9 )'])" + WORD + "|[가-힣ㄱ-ㅎ]+[A-Z0-9]+))+"
+            + "[가-힣]*[요다][.]$";
+    private static final int TEXT_MIN_LENGTH = 10;
+
+    // 따져 보는 글이 끝없이 길어져 답변이 잘리는 것을 막는다
+    private static final int ANALYSIS_MAX_LENGTH = 1000;
+
+    // 답안을 문장으로 나누는 곳: 줄이 바뀌거나, 마침표 같은 문장 끝 기호 뒤에 공백이 올 때
+    private static final Pattern SENTENCE_BOUNDARY = Pattern.compile("\\R+|(?<=[.!?])\\s+");
+    // 마침표 없이 길게 쓴 글은 200자 안에서 띄어쓰기로 나눈다. 통째로 옮겨 적으면 답변이 최대 길이에서 잘린다
+    private static final Pattern SENTENCE_PIECE = Pattern.compile("\\S.{0,198}\\S(?!\\S)|\\S{1,200}");
+    private static final int MAX_EVIDENCE_COUNT = 3;
+
+    // 줄임표로 때운 글, 채점 답변의 이름이나 생각이 섞인 글, 지시문을 그대로 옮긴 글
+    private static final Pattern BROKEN_TEXT = Pattern.compile(
+            "\\.\\.\\.|…|\\b(?:met|evidence|check_\\d+|item_\\d+)\\b\\s*(?::|=|[을를은는이가])"
+                    + "|\\b(?:FIND|JUDGE)\\b|\\bHmm\\b|~해?요?체|3문장 이내|잘한 점과 놓친 점을 함께 담");
 
     private final JsonMapper jsonMapper;
 
@@ -49,15 +70,19 @@ public class PracticeGradingResponseFormat {
      * FIND 항목은 met과 reason을, JUDGE 항목은 조건마다 check_번호(met, evidence)와 reason을 갖는다.
      * 맨 앞의 analysis는 LLM이 판정하기 전에 따져 보는 칸이고 저장하지 않는다.
      *
+     * 답안에 정답 값이 없는 FIND 항목은 met과 reason을 정해진 값으로만 낼 수 있다.
+     * JUDGE 항목의 evidence는 답안에 있는 문장 중에서만 고를 수 있다.
+     *
      * @param practiceCriteriaList 문제의 평가 항목
+     * @param answer 참여자의 답안
      * @return LLM 서버에 넘길 JSON 스키마
      * */
-    public Map<String, Object> schema(List<PracticeCriteria> practiceCriteriaList) {
+    public Map<String, Object> schema(List<PracticeCriteria> practiceCriteriaList, String answer) {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put(ANALYSIS, Map.of("type", "string"));
+        properties.put(ANALYSIS, Map.of("type", "string", "maxLength", ANALYSIS_MAX_LENGTH));
 
         for (PracticeCriteria practiceCriteria : practiceCriteriaList) {
-            properties.put(ITEM_PREFIX + practiceCriteria.getPracticeCriteriaId(), itemSchema(practiceCriteria));
+            properties.put(ITEM_PREFIX + practiceCriteria.getPracticeCriteriaId(), itemSchema(practiceCriteria, answer));
         }
 
         properties.put(SUMMARY, textSchema());
@@ -70,7 +95,7 @@ public class PracticeGradingResponseFormat {
      *
      * @param content LLM이 쓴 답변 글
      * @return 항목별 판정과 총평
-     * @throws IllegalArgumentException 답변이 JSON이 아니거나, 항목별 판정이나 충족 여부가 없거나, 항목 ID나 조건 번호를 읽을 수 없을 때
+     * @throws IllegalArgumentException 답변이 JSON이 아니거나, 항목별 판정이나 충족 여부가 없거나, 항목 ID나 조건 번호를 읽을 수 없거나, 참여자에게 보일 글이 깨졌을 때
      * */
     public PracticeGradingResult parse(String content) {
         JsonNode root = read(content);
@@ -86,17 +111,26 @@ public class PracticeGradingResponseFormat {
             throw new IllegalArgumentException("채점 답변에 항목별 판정이 없습니다.");
         }
 
-        return new PracticeGradingResult(practiceJudgments, text(root.get(SUMMARY)));
+        return new PracticeGradingResult(practiceJudgments, displayText(root.get(SUMMARY)));
     }
 
-    private Map<String, Object> itemSchema(PracticeCriteria practiceCriteria) {
+    private Map<String, Object> itemSchema(PracticeCriteria practiceCriteria, String answer) {
         Map<String, Object> properties = new LinkedHashMap<>();
 
         if (practiceCriteria.getItemType() == CriteriaType.FIND) {
+            // 답안에 없는 값을 LLM이 비슷한 값(40만과 40,000)과 헷갈려 찾았다고 쓰지 못하게 한다
+            if (!PracticeAnswerValueMatcher.contains(practiceCriteria.getExpectedValue(), answer)) {
+                properties.put(MET, Map.of("type", "boolean", "enum", List.of(false)));
+                properties.put(REASON, Map.of("type", "string", "enum", List.of(PracticeScoreCalculator.VALUE_NOT_FOUND_REASON)));
+
+                return objectSchema(properties);
+            }
+
             properties.put(MET, Map.of("type", "boolean"));
         } else {
+            List<String> sentences = sentencesOf(answer);
             for (int no = 1; no <= practiceCriteria.getConditions().size(); no++) {
-                properties.put(CHECK_PREFIX + no, checkSchema());
+                properties.put(CHECK_PREFIX + no, checkSchema(sentences));
             }
         }
 
@@ -105,16 +139,26 @@ public class PracticeGradingResponseFormat {
         return objectSchema(properties);
     }
 
-    private Map<String, Object> checkSchema() {
+    // LLM이 답안의 문장을 바꿔 적으면 인용이 답안에 없다고 보아, 맞는 답도 점수를 잃는다. 그래서 답안의 문장을 골라 쓰게 한다.
+    private Map<String, Object> checkSchema(List<String> sentences) {
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(MET, Map.of("type", "boolean"));
-        properties.put(EVIDENCE, Map.of("type", "array", "items", Map.of("type", "string")));
+        properties.put(EVIDENCE, Map.of("type", "array", "maxItems", MAX_EVIDENCE_COUNT,
+                "items", Map.of("type", "string", "enum", sentences)));
 
         return objectSchema(properties);
     }
 
+    private List<String> sentencesOf(String answer) {
+        return SENTENCE_BOUNDARY.splitAsStream(answer)
+                .flatMap(sentence -> SENTENCE_PIECE.matcher(sentence).results())
+                .map(MatchResult::group)
+                .distinct()
+                .toList();
+    }
+
     private Map<String, Object> textSchema() {
-        return Map.of("type", "string", "pattern", TEXT_PATTERN);
+        return Map.of("type", "string", "pattern", TEXT_PATTERN, "minLength", TEXT_MIN_LENGTH);
     }
 
     // 적힌 순서대로 모든 값을 반드시 내고, 적히지 않은 값은 내지 못하게 한다.
@@ -159,7 +203,7 @@ public class PracticeGradingResponseFormat {
 
         // 조건별 결과가 없으면 FIND 항목이다. JUDGE 항목의 충족 여부는 조건별 결과로만 본다.
         return new PracticeJudgment(practiceCriteriaId, checks.isEmpty() ? booleanIn(item) : isTrue(item.get(MET)),
-                checks.isEmpty() ? null : checks, text(item.get(REASON)));
+                checks.isEmpty() ? null : checks, displayText(item.get(REASON)));
     }
 
     private long numberIn(String name, String prefix, String message) {
@@ -182,6 +226,16 @@ public class PracticeGradingResponseFormat {
 
     private boolean isTrue(JsonNode node) {
         return node != null && node.isBoolean() && node.booleanValue();
+    }
+
+    // 깨진 글은 판정도 제대로 하지 않았을 가능성이 높아, 고쳐 쓰지 않고 답변을 다시 받게 한다.
+    private String displayText(JsonNode node) {
+        String text = text(node);
+        if (text != null && BROKEN_TEXT.matcher(text).find()) {
+            throw new IllegalArgumentException("채점 답변에 참여자에게 보여 줄 수 없는 글이 있습니다.");
+        }
+
+        return text;
     }
 
     private String text(JsonNode node) {

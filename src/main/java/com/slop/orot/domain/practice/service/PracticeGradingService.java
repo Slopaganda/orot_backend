@@ -30,6 +30,10 @@ import java.util.concurrent.ConcurrentHashMap;
 public class PracticeGradingService {
 
     private static final int MAX_LOGGED_ANSWER_LENGTH = 2000;
+    // 같은 답안은 같은 점수를 받도록 첫 시도는 무작위 없이 채점한다.
+    // 다시 받을 때도 무작위가 없으면 똑같은 답이 또 오므로 조금 다르게 고르게 한다.
+    private static final double FIRST_TEMPERATURE = 0.0;
+    private static final double RETRY_TEMPERATURE = 0.2;
 
     private final PracticeSubmissionRepository practiceSubmissionRepository;
     private final PracticeCriteriaRepository practiceCriteriaRepository;
@@ -115,7 +119,7 @@ public class PracticeGradingService {
             judgeAndScore(practiceSubmissionId,
                     practiceGradingPromptBuilder.systemPrompt(),
                     practiceGradingPromptBuilder.userPrompt(practiceSubmission, practiceCriteriaList),
-                    practiceGradingResponseFormat.schema(practiceCriteriaList));
+                    practiceGradingResponseFormat.schema(practiceCriteriaList, practiceSubmission.getContent()));
 
             // 3. 통과했으면 마을 포인트 지급
             rewardPoint(practiceSubmissionId);
@@ -172,7 +176,8 @@ public class PracticeGradingService {
         for (int attempt = 1; attempt <= maxAttempts; attempt++) {
             String content = null;
             try {
-                content = llmClient.complete(systemPrompt, userPrompt, responseSchema);
+                content = llmClient.complete(systemPrompt, userPrompt, responseSchema,
+                        attempt == 1 ? FIRST_TEMPERATURE : RETRY_TEMPERATURE);
                 PracticeGradingResult practiceGradingResult = practiceGradingResponseFormat.parse(content);
 
                 practiceScoringService.score(practiceSubmissionId,

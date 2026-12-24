@@ -11,11 +11,13 @@ import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
 
 @Component
 public class PracticeScoreCalculator {
+
+    // LLM은 찾았다고 했지만 답안에 정답 값이 없을 때 LLM의 이유 대신 보여 주는 글
+    static final String VALUE_NOT_FOUND_REASON =
+            "답안에서 정답 값을 확인하지 못했어요. 자료에 적힌 값을 그대로 적었는지 확인해 주세요.";
 
     /**
      * 평가 항목 하나의 채점 결과 계산
@@ -33,8 +35,7 @@ public class PracticeScoreCalculator {
     }
 
     /**
-     * 평가 항목 하나의 채점 결과 계산. 점수는 LLM이 낸 판정 그대로 계산하고, 저장할 근거와 인용은 따로 받은 것을 쓴다.
-     * 정답 값을 가린 인용으로 계산하면 답안에 있던 인용이 답안과 달라져 충족이 불충족이 되므로 둘을 나눈다.
+     * 평가 항목 하나의 채점 결과 계산. 점수는 LLM이 낸 판정 그대로 계산하고, 저장할 근거는 따로 받은 것을 쓴다.
      *
      * @param practiceSubmission 채점할 풀이
      * @param practiceCriteria 채점할 평가 항목
@@ -72,16 +73,16 @@ public class PracticeScoreCalculator {
                 .practiceCriteria(practiceCriteria)
                 .verdict(found ? Verdict.MET : Verdict.NONE)
                 .score(found ? practiceCriteria.getMaxScore() : 0)
-                .reason(displayedJudgment.reason())
+                // 0점인데 찾았다고 적힌 이유가 나가지 않게 한다.
+                .reason(practiceJudgment.met() && !found ? VALUE_NOT_FOUND_REASON : displayedJudgment.reason())
                 .build();
     }
 
     private PracticeScore calculateJudge(PracticeSubmission practiceSubmission, PracticeCriteria practiceCriteria,
                                          PracticeJudgment practiceJudgment, PracticeJudgment displayedJudgment) {
         int conditionCount = practiceCriteria.getConditions().size();
-        List<ConditionCheck> checks = withEvidenceOf(
-                verifyChecks(conditionCount, practiceJudgment.checks(), practiceSubmission.getContent()),
-                displayedJudgment.checks());
+        List<ConditionCheck> checks =
+                verifyChecks(conditionCount, practiceJudgment.checks(), practiceSubmission.getContent());
 
         int metCount = (int) checks.stream()
                 .filter(ConditionCheck::met)
@@ -127,23 +128,18 @@ public class PracticeScoreCalculator {
                 .map(check -> new ConditionCheck(
                         check.no(),
                         check.met() && isAllQuoted(check.evidence(), content),
-                        check.evidence() == null ? List.of() : check.evidence()))
+                        quotedOnly(check.evidence(), content)))
                 .toList();
     }
 
-    // 확인한 충족 여부는 그대로 두고, 저장할 인용만 같은 번호의 가린 인용으로 바꾼다.
-    private List<ConditionCheck> withEvidenceOf(List<ConditionCheck> verifiedChecks, List<ConditionCheck> displayedChecks) {
-        if (displayedChecks == null) {
-            return verifiedChecks;
+    // 답안에 없는 인용은 LLM이 지어낸 문장이라 보여 주지 않는다.
+    private List<String> quotedOnly(List<String> evidence, String content) {
+        if (evidence == null) {
+            return List.of();
         }
 
-        Map<Integer, List<String>> evidenceByNo = displayedChecks.stream()
-                .collect(Collectors.toMap(ConditionCheck::no,
-                        check -> check.evidence() == null ? List.of() : check.evidence(), (a, b) -> a));
-
-        return verifiedChecks.stream()
-                .map(check -> new ConditionCheck(check.no(), check.met(),
-                        evidenceByNo.getOrDefault(check.no(), check.evidence())))
+        return evidence.stream()
+                .filter(quote -> isQuoted(quote, content))
                 .toList();
     }
 
@@ -161,6 +157,6 @@ public class PracticeScoreCalculator {
     }
 
     private boolean containsValue(String expectedValue, String content) {
-        return PracticeTextMatcher.containsValue(expectedValue, content);
+        return PracticeAnswerValueMatcher.contains(expectedValue, content);
     }
 }

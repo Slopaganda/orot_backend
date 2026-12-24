@@ -37,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -105,7 +106,7 @@ class PracticeGradingServiceTest {
     @DisplayName("LLM 판정을 받아 풀이 ID, 항목별 판정, 총평을 점수 계산에 넘긴다")
     void grade_passesJudgmentsToScoring() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
 
         practiceGradingService.grade(SUBMISSION_ID);
 
@@ -122,7 +123,7 @@ class PracticeGradingServiceTest {
     @DisplayName("채점 결과를 저장한 뒤 포인트 지급을 맡기고, 지급에 실패해도 채점 실패로 기록하지 않는다")
     void grade_rewardFails_keepsGrading() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
         willThrow(new IllegalStateException("DB 오류")).given(pointRewardService).reward(SUBMISSION_ID);
 
         practiceGradingService.grade(SUBMISSION_ID);
@@ -138,14 +139,14 @@ class PracticeGradingServiceTest {
     @SuppressWarnings("unchecked")
     void grade_sendsPromptWithAnswer() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
 
         practiceGradingService.grade(SUBMISSION_ID);
 
         ArgumentCaptor<String> systemPrompt = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<String> userPrompt = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, Object>> responseSchema = ArgumentCaptor.forClass(Map.class);
-        verify(llmClient).complete(systemPrompt.capture(), userPrompt.capture(), responseSchema.capture());
+        verify(llmClient).complete(systemPrompt.capture(), userPrompt.capture(), responseSchema.capture(), eq(0.0));
         assertThat(systemPrompt.getValue()).contains("채점자");
         assertThat(userPrompt.getValue()).contains("느린 주문 조회 API", "정답 값: 3020", "조건 2. 해결 방법을 제안한다", CONTENT);
         assertThat((List<String>) responseSchema.getValue().get("required"))
@@ -163,7 +164,7 @@ class PracticeGradingServiceTest {
             practiceGradingService.grade(SUBMISSION_ID);
         }
 
-        verify(llmClient, never()).complete(any(), any(), any());
+        verify(llmClient, never()).complete(any(), any(), any(), anyDouble());
         verify(practiceScoringService, never()).score(any(), any(), any());
         verify(practiceScoringService, never()).fail(any());
     }
@@ -172,11 +173,14 @@ class PracticeGradingServiceTest {
     @DisplayName("LLM 답변을 읽을 수 없으면 다시 받아서 채점한다")
     void grade_unreadableThenValid_scoresOnRetry() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn("이 답안은 채점할 수 없습니다.", LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn("이 답안은 채점할 수 없습니다.", LLM_ANSWER);
 
         practiceGradingService.grade(SUBMISSION_ID);
 
-        verify(llmClient, times(2)).complete(anyString(), anyString(), anyMap());
+        // 첫 시도는 무작위 없이, 다시 받을 때는 다른 답이 오도록 부른다
+        InOrder order = inOrder(llmClient);
+        order.verify(llmClient).complete(anyString(), anyString(), anyMap(), eq(0.0));
+        order.verify(llmClient).complete(anyString(), anyString(), anyMap(), eq(0.2));
         verify(practiceScoringService).score(any(), any(), any());
         verify(practiceScoringService, never()).fail(any());
     }
@@ -185,14 +189,14 @@ class PracticeGradingServiceTest {
     @DisplayName("판정이 평가 항목과 맞지 않아 점수 계산이 거절되면 다시 받아서 채점한다")
     void grade_scoringRejectsThenAccepts_scoresOnRetry() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
         willThrow(new IllegalArgumentException("조건별 결과의 개수가 채점 조건과 다릅니다."))
                 .willDoNothing()
                 .given(practiceScoringService).score(any(), any(), any());
 
         practiceGradingService.grade(SUBMISSION_ID);
 
-        verify(llmClient, times(2)).complete(anyString(), anyString(), anyMap());
+        verify(llmClient, times(2)).complete(anyString(), anyString(), anyMap(), anyDouble());
         verify(practiceScoringService, times(2)).score(any(), any(), any());
         verify(practiceScoringService, never()).fail(any());
     }
@@ -201,25 +205,25 @@ class PracticeGradingServiceTest {
     @DisplayName("그사이 채점이 끝난 풀이라서 저장이 거절되면 다시 받지 않는다")
     void grade_alreadyDoneWhileGrading_doesNotRetry() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
         willThrow(new IllegalStateException("이미 채점이 끝난 풀이입니다."))
                 .given(practiceScoringService).score(any(), any(), any());
 
         practiceGradingService.grade(SUBMISSION_ID);
 
-        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap());
+        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap(), anyDouble());
     }
 
     @Test
     @DisplayName("LLM이 시간 안에 답하지 않으면 다시 받지 않고 바로 실패로 기록한다")
     void grade_llmTimeout_failsWithoutRetry() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap()))
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble()))
                 .willThrow(new LlmTimeoutException("LLM이 정해진 시간 안에 답하지 않았습니다.", null));
 
         practiceGradingService.grade(SUBMISSION_ID);
 
-        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap());
+        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap(), anyDouble());
         verify(practiceScoringService).fail(SUBMISSION_ID);
     }
 
@@ -227,11 +231,11 @@ class PracticeGradingServiceTest {
     @DisplayName("LLM 호출이 정해진 횟수만큼 실패하면 풀이를 실패로 기록한다")
     void grade_llmFails_recordsFailure() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willThrow(new LlmException("LLM 호출에 실패했습니다."));
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willThrow(new LlmException("LLM 호출에 실패했습니다."));
 
         practiceGradingService.grade(SUBMISSION_ID);
 
-        verify(llmClient, times(MAX_ATTEMPTS)).complete(anyString(), anyString(), anyMap());
+        verify(llmClient, times(MAX_ATTEMPTS)).complete(anyString(), anyString(), anyMap(), anyDouble());
         verify(practiceScoringService).fail(SUBMISSION_ID);
         verify(practiceScoringService, never()).score(any(), any(), any());
     }
@@ -240,7 +244,7 @@ class PracticeGradingServiceTest {
     @DisplayName("LLM 답변을 끝까지 읽을 수 없으면 풀이를 실패로 기록한다")
     void grade_unreadableAnswer_recordsFailure() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn("이 답안은 채점할 수 없습니다.");
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn("이 답안은 채점할 수 없습니다.");
 
         practiceGradingService.grade(SUBMISSION_ID);
 
@@ -252,7 +256,7 @@ class PracticeGradingServiceTest {
     @DisplayName("점수 계산이 끝까지 거절되면 풀이를 실패로 기록한다")
     void grade_scoringRejects_recordsFailure() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
         willThrow(new IllegalArgumentException("판정이 평가 항목과 맞지 않습니다."))
                 .given(practiceScoringService).score(any(), any(), any());
 
@@ -271,7 +275,7 @@ class PracticeGradingServiceTest {
 
         assertThatCode(() -> practiceGradingService.grade(SUBMISSION_ID)).doesNotThrowAnyException();
 
-        verify(llmClient, never()).complete(any(), any(), any());
+        verify(llmClient, never()).complete(any(), any(), any(), anyDouble());
     }
 
     @Test
@@ -281,7 +285,7 @@ class PracticeGradingServiceTest {
                 .willReturn(List.of(SUBMISSION_ID, 32L));
         givenSubmissionAndCriteria();
         given(practiceSubmissionRepository.findWithProblemById(32L)).willReturn(Optional.of(submission));
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
 
         practiceGradingService.resumeUnfinished();
 
@@ -297,7 +301,7 @@ class PracticeGradingServiceTest {
                 .willReturn(List.of(30L, SUBMISSION_ID));
         given(practiceSubmissionRepository.findWithProblemById(30L)).willReturn(Optional.empty());
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
 
         practiceGradingService.resumeUnfinished();
 
@@ -313,7 +317,7 @@ class PracticeGradingServiceTest {
         practiceGradingService.resumeUnfinished();
 
         verify(practiceSubmissionRepository, never()).findWithProblemById(any());
-        verify(llmClient, never()).complete(any(), any(), any());
+        verify(llmClient, never()).complete(any(), any(), any(), anyDouble());
     }
 
     @Test
@@ -324,7 +328,7 @@ class PracticeGradingServiceTest {
                 PracticeSubmissionStatus.EVALUATING, submittedBefore)).willReturn(List.of(30L, SUBMISSION_ID));
         given(practiceSubmissionRepository.findWithProblemById(30L)).willReturn(Optional.empty());
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willReturn(LLM_ANSWER);
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willReturn(LLM_ANSWER);
 
         practiceGradingService.recoverStuck(submittedBefore);
 
@@ -341,7 +345,7 @@ class PracticeGradingServiceTest {
         givenSubmissionAndCriteria();
         CountDownLatch llmCalled = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willAnswer(invocation -> {
             llmCalled.countDown();
             release.await(5, TimeUnit.SECONDS);
             return LLM_ANSWER;
@@ -363,7 +367,7 @@ class PracticeGradingServiceTest {
     @DisplayName("채점이 예상 못 한 오류(Error)로 끝나도 그 풀이를 다시 채점할 수 있다")
     void grade_error_canGradeAgain() {
         givenSubmissionAndCriteria();
-        given(llmClient.complete(anyString(), anyString(), anyMap()))
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble()))
                 .willThrow(new StackOverflowError()).willReturn(LLM_ANSWER);
 
         assertThatThrownBy(() -> practiceGradingService.grade(SUBMISSION_ID)).isInstanceOf(StackOverflowError.class);
@@ -405,7 +409,7 @@ class PracticeGradingServiceTest {
         }).given(practiceScoringService).score(eq(SUBMISSION_ID), anyList(), anyString());
         CountDownLatch llmCalled = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willAnswer(invocation -> {
             llmCalled.countDown();
             release.await(5, TimeUnit.SECONDS);
             return LLM_ANSWER;
@@ -419,7 +423,7 @@ class PracticeGradingServiceTest {
         release.countDown();
         first.join(5000);
 
-        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap());
+        verify(llmClient, times(1)).complete(anyString(), anyString(), anyMap(), anyDouble());
         verify(practiceScoringService, times(1)).score(eq(SUBMISSION_ID), anyList(), anyString());
     }
 
@@ -430,7 +434,7 @@ class PracticeGradingServiceTest {
         givenSubmissionAndCriteria();
         CountDownLatch llmCalled = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        given(llmClient.complete(anyString(), anyString(), anyMap())).willAnswer(invocation -> {
+        given(llmClient.complete(anyString(), anyString(), anyMap(), anyDouble())).willAnswer(invocation -> {
             llmCalled.countDown();
             release.await(5, TimeUnit.SECONDS);
             throw new LlmException("LLM 서버 오류");

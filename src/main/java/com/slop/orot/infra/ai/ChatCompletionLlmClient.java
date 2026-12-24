@@ -65,12 +65,22 @@ public class ChatCompletionLlmClient implements LlmClient {
 
     @Override
     public String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema) {
-        return complete(systemPrompt, userPrompt, responseSchema, maxTokens, timeout);
+        return complete(systemPrompt, userPrompt, responseSchema, temperature);
+    }
+
+    @Override
+    public String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema, double temperature) {
+        return complete(systemPrompt, userPrompt, responseSchema, temperature, maxTokens, timeout);
     }
 
     @Override
     public String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema,
                            int maxTokens, Duration timeout) {
+        return complete(systemPrompt, userPrompt, responseSchema, temperature, maxTokens, timeout);
+    }
+
+    private String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema,
+                            double temperature, int maxTokens, Duration timeout) {
         ChatCompletionRequest request = new ChatCompletionRequest(model, temperature, maxTokens, false,
                 List.of(new RequestMessage("system", systemPrompt), new RequestMessage("user", userPrompt)),
                 new ResponseFormat(RESPONSE_FORMAT_TYPE, new JsonSchemaFormat(RESPONSE_SCHEMA_NAME, true, responseSchema)));
