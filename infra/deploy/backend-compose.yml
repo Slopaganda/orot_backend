@@ -32,6 +32,9 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       CORS_ALLOWEDORIGINS: https://www.blindorot.xyz
       PASSWORDRESET_LINKBASEURL: https://www.blindorot.xyz/reset-password
+      # 소셜 로그인. 키(GOOGLE_CLIENT_ID 등)는 .env에서 읽음
+      SOCIALLOGIN_BACKENDBASEURL: https://www.blindorot.xyz
+      SOCIALLOGIN_FRONTENDBASEURL: https://www.blindorot.xyz
       # 운영에서는 SQL 로그를 끔
       SPRING_JPA_SHOWSQL: "false"
       # AI 키가 없으면 앱이 안 켜질 수 있어 임시 값을 넣음 (AI 기능은 동작하지 않음)

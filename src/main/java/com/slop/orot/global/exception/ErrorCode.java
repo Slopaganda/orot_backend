@@ -29,6 +29,13 @@ public enum ErrorCode {
     PASSWORD_CONFIRM_MISMATCH(HttpStatus.BAD_REQUEST, "새 비밀번호와 확인 값이 일치하지 않습니다."),
     INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "재설정 링크가 만료되었거나 올바르지 않습니다. 다시 요청해 주세요."),
 
+    PASSWORD_NOT_SET(HttpStatus.CONFLICT, "비밀번호가 없는 계정입니다. 비밀번호 재설정으로 먼저 만들어 주세요."),
+
+    // 소셜 로그인 에러
+    SOCIAL_SIGNUP_EXPIRED(HttpStatus.BAD_REQUEST, "소셜 로그인 정보가 만료되었습니다. 다시 로그인해 주세요."),
+    SOCIAL_LINK_ROLE_MISMATCH(HttpStatus.CONFLICT, "개인 회원이 아닌 계정의 이메일입니다. 다른 이메일을 사용해 주세요."),
+    SOCIAL_ALREADY_LINKED(HttpStatus.CONFLICT, "이미 연결된 소셜 계정이 있습니다."),
+
     // 인증, 권한 에러
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "인증이 필요합니다."),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),

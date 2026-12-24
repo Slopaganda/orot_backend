@@ -181,6 +181,9 @@ com.slop.orot
 | 409 | `DUPLICATE_EMAIL` / `DUPLICATE_NICKNAME` / `DUPLICATE_BUSINESS_NUMBER` | 가입 중복 |
 | 400 | `EMAIL_CODE_EXPIRED` / `EMAIL_CODE_MISMATCH` / `EMAIL_CODE_ATTEMPTS_EXCEEDED` | 인증번호 만료 / 틀림 / 5번 틀림 |
 | 400 | `EMAIL_NOT_VERIFIED` | 이메일 인증을 하지 않고 가입 |
+| 400 | `SOCIAL_SIGNUP_EXPIRED` | 소셜 가입 정보가 없거나 30분이 지남 |
+| 409 | `SOCIAL_LINK_ROLE_MISMATCH` / `SOCIAL_ALREADY_LINKED` | 개인 회원이 아닌 이메일 / 이미 연결된 소셜 계정이 있음 |
+| 409 | `PASSWORD_NOT_SET` | 비밀번호가 없는 회원이 비밀번호 변경을 요청 |
 | 429 | `EMAIL_SEND_LIMITED` | 인증번호를 너무 자주 요청 |
 | 502 | `EMAIL_SEND_FAILED` | 인증 메일 발송 실패 |
 
@@ -255,6 +258,22 @@ com.slop.orot
 - 메일의 경로는 DB의 회원 유형으로 결정한다. 개인은 설정된 `password-reset.link-base-url`, 기업은 같은 출처의 `/corp/reset-password?token=...`을 사용한다. 기존 로컬·배포 URL 설정을 유지하면 된다.
 - `POST /api/auth/password/reset` 요청은 `{ token, newPassword, newPasswordConfirm }`으로 동일하다. 토큰은 15분 동안 1회 사용할 수 있으며 변경 성공 시 Refresh Token을 폐기한다.
 - 프론트 메일 요청 경로는 개인 `/forgot-password`, 기업 `/corp/forgot-password`다. 각 변경 화면에서 개인 `/login`, 기업 `/corp/login`으로 복귀한다.
+
+**소셜 로그인 (AUTH-008, 개인 회원만)**
+- 시작: 브라우저를 `/api/auth/oauth2/authorize/{provider}`로 이동시킨다. (`google`, `kakao`, `naver`, `github`) axios로 부르지 않는다.
+- 콜백: `{백엔드 주소}/api/auth/oauth2/callback/{provider}`. 각 서비스 개발자 콘솔에 로컬과 배포 주소를 모두 등록한다.
+- 끝나면 프론트로 돌려보낸다. 연결된 회원은 `refresh_token` 쿠키와 함께 `/`로, 처음이면 `social_signup` 쿠키와 함께 `/signup/social`로, 실패하면 `/login?socialError={코드}`로 보낸다. (`SOCIAL_LOGIN_FAILED`, `INACTIVE_MEMBER`)
+- `GET /api/auth/social/signup` → 200 + `{ provider, email, nextStep }`. `nextStep`은 `VERIFY_EMAIL`(인증번호 확인), `SIGNUP`(닉네임 입력), `LINK`(기존 회원에 연결)이다. `email`은 null일 수 있다.
+- `POST /api/auth/social/email/verification-codes` (`{ email }`) → 200 + `{ expiresInSeconds }`. 이미 가입한 이메일에도 보낸다.
+- `POST /api/auth/social/email/verify` (`{ email, code }`) → 200 + `{ provider, email, nextStep }`. 기업 회원의 이메일이면 409 `SOCIAL_LINK_ROLE_MISMATCH`
+- `POST /api/auth/social/signup` (`{ nickname }`) → 201 + `{ accessToken, role }` + `refresh_token` 쿠키
+- `POST /api/auth/social/link` (본문 없음) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키
+- 가입용 쿠키가 없거나 30분이 지나면 400 `SOCIAL_SIGNUP_EXPIRED`. 소셜 로그인부터 다시 한다.
+- 같은 이메일의 기존 회원에는 소셜 서비스가 확인한 이메일이어도 **메일 인증번호를 확인한 뒤에만** 연결한다. 네이버 이메일은 확인되지 않은 값으로 보고, 카카오 이메일은 받지 않는다.
+- 소셜로만 가입한 회원은 `tbl_member.password`가 NULL이고 프로필의 `hasPassword`가 false다. 비밀번호 재설정 메일로 비밀번호를 만들 수 있다.
+- 비밀번호가 없는 회원의 탈퇴: `POST /api/members/me/withdraw-codes`로 인증번호를 받고 `DELETE /api/members/me`에 `{ code, reason }`을 보낸다.
+- 키 이름: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`처럼 서비스마다 2개. 로컬은 `application-secret.properties`, 배포는 SSM `/orot/backend/`에 두고 서버에서 `infra/deploy/backend-env.sh`를 다시 실행한다. 키가 없으면 그 서비스 로그인만 실패한다.
+- 기존 DB에는 배포 전에 `infra/sql/15_social_account_schema.sql`을 실행한다.
 
 **Refresh Token 규칙**
 - 로그인할 때 발급해서 Redis에 `RT:{memberId}`로 저장한다. TTL은 토큰 만료 시간과 같다. 회원당 1개라서 다시 로그인하면 이전 토큰은 덮어쓰인다.

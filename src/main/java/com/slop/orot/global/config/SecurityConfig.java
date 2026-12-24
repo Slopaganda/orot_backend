@@ -1,5 +1,7 @@
 package com.slop.orot.global.config;
 
+import com.slop.orot.domain.auth.support.SocialLoginHandler;
+import com.slop.orot.domain.auth.support.SocialUserService;
 import com.slop.orot.global.exception.SecurityExceptionHandler;
 import com.slop.orot.global.jwt.JwtAuthenticationFilter;
 import jakarta.servlet.DispatcherType;
@@ -14,6 +16,7 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -50,13 +53,17 @@ public class SecurityConfig {
      * - 세션: 로그인 상태를 서버 세션에 저장하지 않음(STATELESS)
      * - 예외: 인증 실패(401)와 권한 부족(403) 응답은 SecurityExceptionHandler가 처리
      * - 권한: 로그아웃을 제외한 /api/auth/**는 누구나, 나머지는 로그인한 회원만 접근
+     * - 소셜 로그인: 시작과 콜백 주소만 Spring Security가 처리하고, 결과는 SocialLoginHandler가 토큰으로 바꿈
      * - JWT 필터: 요청의 Access Token을 확인해 인증 정보를 등록
      *
      * @param http 보안 규칙을 조립하는 객체
+     * @param socialUserService 소셜 서비스에서 사용자 정보를 가져오는 서비스
+     * @param socialLoginHandler 소셜 로그인 성공·실패를 처리하는 핸들러
      * @return 완성된 보안 필터 체인
      * */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, SocialUserService socialUserService,
+                                                   SocialLoginHandler socialLoginHandler) throws Exception {
         http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -86,6 +93,15 @@ public class SecurityConfig {
                         .requestMatchers("/api/companies/**").hasRole("COMPANY")
                         .requestMatchers("/api/answer-reviews/**").hasRole("COMPANY")
                         .anyRequest().authenticated())
+                // 배포 서버는 /api/로 시작하는 주소만 백엔드로 보내므로 기본 주소 대신 /api 아래를 쓴다
+                .oauth2Login(oauth2 -> oauth2
+                        .authorizationEndpoint(endpoint -> endpoint.baseUri("/api/auth/oauth2/authorize"))
+                        .redirectionEndpoint(endpoint -> endpoint.baseUri("/api/auth/oauth2/callback/*"))
+                        .userInfoEndpoint(endpoint -> endpoint.userService(socialUserService))
+                        // 소셜 Access Token은 로그인 뒤에 쓰지 않는다. 세션에만 두고 세션과 함께 버린다
+                        .authorizedClientRepository(new HttpSessionOAuth2AuthorizedClientRepository())
+                        .successHandler(socialLoginHandler)
+                        .failureHandler(socialLoginHandler))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

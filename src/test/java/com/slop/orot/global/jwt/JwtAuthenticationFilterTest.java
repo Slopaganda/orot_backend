@@ -1,5 +1,7 @@
 package com.slop.orot.global.jwt;
 
+import com.slop.orot.domain.auth.support.SocialLoginHandler;
+import com.slop.orot.domain.auth.support.SocialUserService;
 import com.slop.orot.domain.member.entity.Role;
 import com.slop.orot.global.config.SecurityConfig;
 import com.slop.orot.global.exception.SecurityExceptionHandler;
@@ -13,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,6 +42,12 @@ public class JwtAuthenticationFilterTest {
 
     @Autowired
     private JwtProvider jwtProvider;
+
+    @MockitoBean
+    private SocialUserService socialUserService;
+
+    @MockitoBean
+    private SocialLoginHandler socialLoginHandler;
 
     @Test
     @DisplayName("토큰이 없으면 401")
