@@ -96,6 +96,9 @@ class ContactMaskerTest {
             "https://discord.com/invite/abcd",
             "https://m.facebook.com/dev.user",
             "https://twitter.com/dev_user",
+            "https://x.com/dev_user",
+            "x.com/dev_user?s=20",
+            "https://x.com/dev_user/status/123456",
             "https://www.linkedin.com/in/dev-user-123/"
     })
     void maskLink(String link) {
@@ -132,6 +135,8 @@ class ContactMaskerTest {
             "https://www.facebook.com/sharer/sharer.php?u=https://example.com",
             "https://developers.facebook.com/docs/graph-api",
             "https://twitter.com/intent/tweet?text=hi",
+            "https://x.com/i/oauth2/authorize, https://x.com/api/orders/1, https://x.com/images/a.png",
+            "https://netflix.com/title, https://dropbox.com/home",
             "https://api.telegram.org/bot123/sendMessage",
             "https://discord.com/developers/docs/intro",
             "https://discord.com/api/webhooks/123/abc",

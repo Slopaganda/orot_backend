@@ -58,7 +58,10 @@ public class ContactMasker {
                     + "|(?:instagram|facebook|fb|twitter|threads)" + LINK_DOT + "(?:com|net)/"
                     + "(?!(?:oauth2?|v\\d[\\d.]*|dialog|login|sharer?|share|intent|i|tr|plugins|docs|help|developers?"
                     + "|business|explore|accounts|api|graphql|search|hashtag|legal|privacy|policies)(?![A-Za-z0-9_.-]))"
-                    + ")[A-Za-z0-9_.~%/?&=#@:+-]*[A-Za-z0-9_/]");
+                    + ")[A-Za-z0-9_.~%/?&=#@:+-]*[A-Za-z0-9_/]"
+                    // x.com은 예시 주소로도 많이 써서, 'x.com/아이디' 모양과 그 사람의 글 주소만 찾는다
+                    + "|(?i)(?<![A-Za-z0-9._-])(?:https?://)?(?:(?:www|m)\\.)?x\\.com/(?!(?:i|api|docs|home|search|intent|login)\\b)"
+                    + "[A-Za-z0-9_]{2,15}+(?:/status/\\d++)?(?:\\?[A-Za-z0-9_=&%-]*+)?/?(?![A-Za-z0-9_/-]|\\.[A-Za-z0-9])");
 
     // '카톡 아이디 abc123', '인스타 @abc'. 'ID token' 같은 말을 가리지 않도록 숫자가 있거나 @로 시작하는 아이디만 찾는다
     private static final Pattern MESSENGER_ID = Pattern.compile(
