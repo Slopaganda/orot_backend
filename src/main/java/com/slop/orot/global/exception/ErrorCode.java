@@ -15,6 +15,10 @@ public enum ErrorCode {
     DUPLICATE_EMAIL(HttpStatus.CONFLICT, "이미 사용 중인 이메일입니다."),
     DUPLICATE_NICKNAME(HttpStatus.CONFLICT, "이미 사용 중인 닉네임입니다."),
     DUPLICATE_BUSINESS_NUMBER(HttpStatus.CONFLICT, "이미 등록된 사업자등록번호입니다."),
+    BUSINESS_NUMBER_INVALID(HttpStatus.BAD_REQUEST, "사업자등록번호가 올바르지 않습니다."),
+    BUSINESS_INFORMATION_MISMATCH(HttpStatus.BAD_REQUEST, "사업자 정보가 국세청 정보와 일치하지 않습니다."),
+    BUSINESS_NOT_ACTIVE(HttpStatus.BAD_REQUEST, "휴업 또는 폐업한 사업자는 가입할 수 없습니다."),
+    BUSINESS_VERIFICATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "사업자 확인 서비스를 이용할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 
     // 로그인 에러
     INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),

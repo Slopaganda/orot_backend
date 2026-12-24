@@ -3,9 +3,13 @@ package com.slop.orot.domain.auth.dto;
 import com.slop.orot.global.validation.MaxBytes;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PastOrPresent;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.hibernate.validator.constraints.CodePointLength;
+
+import java.time.LocalDate;
 
 public record CompanySignupRequest (
         @NotBlank(message = "이메일은 필수입니다.")
@@ -35,5 +39,13 @@ public record CompanySignupRequest (
         String introduction,
 
         @NotBlank(message = "이메일 인증이 필요합니다.")
-        String emailToken
+        String emailToken,
+
+        @NotBlank(message = "대표자명은 필수입니다.")
+        @Size(max = 100, message = "대표자명은 100자 이하여야 합니다.")
+        String representativeName,
+
+        @NotNull(message = "개업일자는 필수입니다.")
+        @PastOrPresent(message = "개업일자는 오늘 이후일 수 없습니다.")
+        LocalDate openingDate
         ) { }
