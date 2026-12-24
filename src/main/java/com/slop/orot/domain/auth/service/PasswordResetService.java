@@ -66,7 +66,7 @@ public class PasswordResetService {
         // 예외 메시지에 이메일 주소가 들어 있을 수 있어 종류만 남긴다.
         try {
             passwordResetRepository.saveToken(memberId, token);
-            passwordResetMailSender.send(member.get().getEmail(), token);
+            passwordResetMailSender.send(member.get().getEmail(), token, member.get().getRole());
         } catch (MailException e) {
             log.error("비밀번호 재설정 메일 발송 실패: {}", e.getClass().getSimpleName());
             deleteTokenQuietly(memberId, token);
