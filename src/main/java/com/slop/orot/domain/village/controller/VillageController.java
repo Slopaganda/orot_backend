@@ -4,6 +4,7 @@ import com.slop.orot.domain.village.dto.PointHistoryRequest;
 import com.slop.orot.domain.village.dto.PointHistoryResponse;
 import com.slop.orot.domain.village.dto.VillageItemBuyRequest;
 import com.slop.orot.domain.village.dto.VillageLayoutRequest;
+import com.slop.orot.domain.village.dto.VillagePrivacyRequest;
 import com.slop.orot.domain.village.dto.VillageResponse;
 import com.slop.orot.domain.village.service.VillageService;
 import jakarta.validation.Valid;
@@ -12,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -65,6 +67,21 @@ public class VillageController {
             @AuthenticationPrincipal Long memberId,
             @Valid @RequestBody VillageLayoutRequest request) {
         return ResponseEntity.ok(villageService.saveLayout(memberId, request));
+    }
+
+    /**
+     * 내 마을 비공개 설정 API
+     * (예: PATCH /api/users/me/village/privacy {"isPrivate": true} 비공개, {"isPrivate": false} 공개)
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param request 비공개 여부
+     * @return 설정이 바뀐 마을
+     * */
+    @PatchMapping("/privacy")
+    public ResponseEntity<VillageResponse> changePrivacy(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @RequestBody VillagePrivacyRequest request) {
+        return ResponseEntity.ok(villageService.changePrivate(memberId, request.isPrivate()));
     }
 
     /**

@@ -139,6 +139,22 @@ public class VillageService {
     }
 
     /**
+     * 내 마을을 비공개로 하거나 다시 공개한다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param isPrivate 비공개 여부
+     * @return 설정이 바뀐 마을
+     * @throws BusinessException 참여자가 아니거나 활성 상태가 아닐 때
+     */
+    @Transactional
+    public VillageResponse changePrivate(Long memberId, boolean isPrivate) {
+        Village village = lockVillage(memberId);
+        village.changePrivate(isPrivate);
+
+        return toResponse(village, villageItemRepository.findAllWithItem(village));
+    }
+
+    /**
      * [GAME-005] 받은 포인트와 쓴 포인트를 최신순으로 한 페이지 조회한다.
      *
      * @param memberId 로그인한 회원 ID
@@ -259,6 +275,7 @@ public class VillageService {
                 nextLevel == null ? null : nextLevel.getRequiredPoint() - village.getTotalPoint(),
                 village.getBalance(),
                 level.getLandSize(),
+                village.isPrivate(),
                 toFieldResponses(earnedFields),
                 villageItems.stream().map(VillageItemResponse::from).toList());
     }

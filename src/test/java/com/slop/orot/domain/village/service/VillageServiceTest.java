@@ -151,6 +151,18 @@ class VillageServiceTest {
     }
 
     @Test
+    @DisplayName("비공개로 바꿔도 마을 버전은 그대로고, 다시 공개할 수 있다")
+    void changePrivate() {
+        assertThat(villageService.getVillage(MEMBER_ID).isPrivate()).isFalse();
+
+        VillageResponse response = villageService.changePrivate(MEMBER_ID, true);
+
+        assertThat(response.isPrivate()).isTrue();
+        assertThat(response.version()).isEqualTo(VERSION);
+        assertThat(villageService.changePrivate(MEMBER_ID, false).isPrivate()).isFalse();
+    }
+
+    @Test
     @DisplayName("아이템을 사면 포인트가 줄고 고른 칸에 놓이며 버전이 오른다")
     void buyItem() {
         village.earn(100);

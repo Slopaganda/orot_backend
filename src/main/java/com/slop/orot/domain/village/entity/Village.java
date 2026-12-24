@@ -36,6 +36,10 @@ public class Village {
     @Column(nullable = false)
     private int version;
 
+    // 비공개 여부. true면 다른 회원이 구경할 수 없다
+    @Column(name = "is_private", nullable = false)
+    private boolean isPrivate;
+
     @Column(nullable = false, updatable = false, insertable = false)
     private LocalDateTime createdAt;
 
@@ -58,5 +62,10 @@ public class Village {
     // 마을 모습이 바뀌었음을 표시한다
     public void increaseVersion() {
         this.version++;
+    }
+
+    // 비공개로 하거나 공개한다. 마을 모습은 그대로라 버전을 올리지 않는다
+    public void changePrivate(boolean isPrivate) {
+        this.isPrivate = isPrivate;
     }
 }
