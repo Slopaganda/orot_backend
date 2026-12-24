@@ -83,6 +83,18 @@ class ChatCompletionLlmClientTest {
     }
 
     @Test
+    @DisplayName("무작위 정도를 따로 정하면 설정값 대신 그 값을 보낸다")
+    void complete_withTemperature_sendsGivenTemperature() {
+        responseBody = """
+                {"choices":[{"message":{"role":"assistant","content":"{}"},"finish_reason":"stop"}]}
+                """;
+
+        clientWithTimeout(5).complete("지시문", "입력", SCHEMA, 0.0);
+
+        assertThat(jsonMapper.readValue(receivedBody, Map.class).get("temperature")).isEqualTo(0.0);
+    }
+
+    @Test
     @DisplayName("최종 답변이 비어 있고 생각 칸에 답이 있으면 그 글을 돌려준다")
     void complete_emptyContentWithReasoning_returnsReasoning() {
         responseBody = """

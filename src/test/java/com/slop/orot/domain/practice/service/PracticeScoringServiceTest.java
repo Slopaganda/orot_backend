@@ -99,21 +99,21 @@ class PracticeScoringServiceTest {
     }
 
     @Test
-    @DisplayName("답안에 없는 정답 값은 판정 근거와 총평에 가려서 저장한다")
+    @DisplayName("답안에 없는 정답 값이 든 문장은 판정 근거와 총평에서 빼고 저장한다")
     void score_masksHiddenValue() {
         submission = PracticeSubmission.builder().practiceProblem(problem).content("user_id에 인덱스를 추가한다.").build();
         givenSubmissionAndCriteria();
 
         practiceScoringService.score(SUBMISSION_ID, List.of(
-                new PracticeJudgment(FIND_ID, false, null, "3200ms를 찾지 못했다"),
+                new PracticeJudgment(FIND_ID, false, null, "원인만 적었다. 3200ms를 찾지 못했다."),
                 new PracticeJudgment(JUDGE_ID, false, List.of(
                         new ConditionCheck(1, true, List.of("user_id에 인덱스를 추가한다")),
-                        new ConditionCheck(2, false, List.of())), "해결 방법만 적었다")), "평균 3200 ms를 놓쳤다");
+                        new ConditionCheck(2, false, List.of())), "해결 방법만 적었다")), "해결 방법은 좋다. 평균 3200 ms를 놓쳤다.");
 
-        assertThat(submission.getSummary()).isEqualTo("평균 [비공개 값]를 놓쳤다");
+        assertThat(submission.getSummary()).isEqualTo("해결 방법은 좋다.");
         verify(practiceScoreRepository).saveAll(scoresCaptor.capture());
         assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getReason)
-                .containsExactly("[비공개 값]를 찾지 못했다", "해결 방법만 적었다");
+                .containsExactly("원인만 적었다.", "해결 방법만 적었다");
         assertThat(scoresCaptor.getValue()).extracting(PracticeScore::getScore).containsExactly(0, 30);
     }
 
@@ -257,7 +257,7 @@ class PracticeScoringServiceTest {
     }
 
     @Test
-    @DisplayName("정답 값을 가려도 점수는 원래 인용으로 계산하고, 저장하는 인용만 가린다")
+    @DisplayName("답안에 있는 인용은 정답 값과 겹쳐도 점수와 인용을 그대로 둔다")
     void score_maskingDoesNotChangeScore() {
         submission = PracticeSubmission.builder().practiceProblem(problem).content("응답 시간은 13200ms다.").build();
         givenSubmissionAndCriteria();
@@ -272,7 +272,7 @@ class PracticeScoringServiceTest {
         PracticeScore judgeScore = scoresCaptor.getValue().get(1);
         assertThat(judgeScore.getScore()).isEqualTo(30);
         assertThat(judgeScore.getChecks().get(0).met()).isTrue();
-        assertThat(judgeScore.getChecks().get(0).evidence()).containsExactly("[비공개 값]");
+        assertThat(judgeScore.getChecks().get(0).evidence()).containsExactly("3200ms");
     }
 
 

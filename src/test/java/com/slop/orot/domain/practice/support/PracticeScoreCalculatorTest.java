@@ -165,6 +165,31 @@ class PracticeScoreCalculatorTest {
     }
 
     @Test
+    @DisplayName("FIND 항목은 표기만 다른 정답 값도 MET이다")
+    void find_sameValueInOtherNotation_isMet() {
+        assertThat(findVerdict("40,000", "차이는 4만 원이다.")).isEqualTo(Verdict.MET);
+        assertThat(findVerdict("40,000", "차이는 4천 원이다.")).isEqualTo(Verdict.NONE);
+    }
+
+    @Test
+    @DisplayName("FIND 항목은 LLM이 찾았다고 해도 답안에 값이 없으면 찾았다는 이유를 저장하지 않는다")
+    void find_notInContent_replacesReason() {
+        PracticeScore score = practiceScoreCalculator.calculate(submission, findCriteria(20, "850ms"),
+                new PracticeJudgment(1L, true, null, "정답 값과 일치해요."));
+
+        assertThat(score.getReason()).isEqualTo(PracticeScoreCalculator.VALUE_NOT_FOUND_REASON);
+    }
+
+    @Test
+    @DisplayName("답안에 없는 인용은 저장하지 않는다")
+    void judge_evidenceNotInContent_isNotSaved() {
+        PracticeScore score = practiceScoreCalculator.calculate(submission, judgeCriteria(10, 1), judgment(
+                new ConditionCheck(1, false, List.of("인덱스를 추가", "캐시를 도입한다"))));
+
+        assertThat(score.getChecks().get(0).evidence()).containsExactly("인덱스를 추가");
+    }
+
+    @Test
     @DisplayName("FIND 항목은 답안에 값이 있어도 LLM이 못 찾았다고 하면 NONE이다")
     void find_notFoundByLlm_isNone() {
         PracticeScore score = practiceScoreCalculator.calculate(submission, findCriteria(20, "3200ms"),

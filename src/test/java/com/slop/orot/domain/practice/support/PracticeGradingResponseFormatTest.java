@@ -27,7 +27,7 @@ class PracticeGradingResponseFormatTest {
     @DisplayName("스키마는 따져 보는 칸, 평가 항목, 총평을 이 순서로 모두 내게 하고 다른 값은 막는다")
     @SuppressWarnings("unchecked")
     void schema_requiresAnalysisItemsAndSummaryInOrder() {
-        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()));
+        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.");
 
         assertThat(schema.get("type")).isEqualTo("object");
         assertThat(schema.get("additionalProperties")).isEqualTo(false);
@@ -41,7 +41,7 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_itemsFollowCriteriaType() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria(), judgeCriteria())).get("properties");
+                .schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.").get("properties");
 
         Map<String, Object> find = (Map<String, Object>) properties.get("item_1");
         assertThat((List<String>) find.get("required")).containsExactly("met", "reason");
@@ -53,7 +53,33 @@ class PracticeGradingResponseFormatTest {
         Map<String, Object> check = (Map<String, Object>) ((Map<String, Object>) judge.get("properties")).get("check_1");
         assertThat((List<String>) check.get("required")).containsExactly("met", "evidence");
         assertThat(((Map<String, Object>) check.get("properties")).get("evidence"))
-                .isEqualTo(Map.of("type", "array", "items", Map.of("type", "string")));
+                .isEqualTo(Map.of("type", "array", "maxItems", 3,
+                        "items", Map.of("type", "string", "enum", List.of("3020ms다."))));
+    }
+
+    @Test
+    @DisplayName("근거는 답안의 문장 중에서만 고르고, 마침표 없이 긴 글은 200자 안에서 나눈다")
+    void schema_evidenceChoosesFromAnswerSentences() {
+        assertThat(evidenceChoices("원인은 17.5초예요. 고쳐요!\n\n고쳐요!\n  a.b를 바꿔요"))
+                .containsExactly("원인은 17.5초예요.", "고쳐요!", "a.b를 바꿔요");
+
+        String longText = "가나다 ".repeat(150).strip() + "라".repeat(450);
+        List<String> pieces = evidenceChoices(longText);
+        assertThat(pieces).allSatisfy(piece -> {
+            assertThat(piece.length()).isLessThanOrEqualTo(200);
+            assertThat(PracticeTextMatcher.containsQuote(piece, longText)).isTrue();
+        });
+        assertThat(pieces).contains("라".repeat(200));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> evidenceChoices(String answer) {
+        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(judgeCriteria()), answer);
+        for (String name : List.of("properties", "item_2", "properties", "check_1", "properties", "evidence", "items")) {
+            schema = (Map<String, Object>) schema.get(name);
+        }
+
+        return (List<String>) schema.get("enum");
     }
 
     @Test
@@ -61,7 +87,7 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_textPatternRejectsPlaceholders() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria())).get("properties");
+                .schema(List.of(findCriteria()), "3020ms다.").get("properties");
         Map<String, Object> summary = (Map<String, Object>) properties.get("summary");
         Map<String, Object> reason = (Map<String, Object>)
                 ((Map<String, Object>) ((Map<String, Object>) properties.get("item_1")).get("properties")).get("reason");
@@ -75,15 +101,52 @@ class PracticeGradingResponseFormatTest {
         assertThat(pattern.matcher("좋아요.").matches()).isFalse();
         assertThat(pattern.matcher("답안에 \"3020\"이라고 적었어요.").matches()).isFalse();
         assertThat(pattern.matcher("첫 줄이에요.\n둘째 줄이에요.").matches()).isFalse();
+        assertThat(pattern.matcher("답안이 원인을 다指는다고 적었어요.").matches()).isFalse();
+        assertThat(pattern.matcher("답안에는 결과만 있고").matches()).isFalse();
+        assertThat(pattern.matcher("답안에는 ... 만 적혀 있어요.").matches()).isFalse();
+        assertThat(pattern.matcher("발송된 사실을-policy 위반으로 짚었어요.").matches()).isFalse();
+        assertThat(pattern.matcher("발송 시각과 영향Received 건수를 적었어요.").matches()).isFalse();
+        assertThat(pattern.matcher("발송 시각을pecific히 적지 않았어요.").matches()).isFalse();
+        assertThat(pattern.matcher("timezone을 Asia/Seoul로 바꾸고, 2026-06-15에 (B-22871) 확인했어요. 값은 17.5예요.").matches()).isTrue();
+        assertThat(pattern.matcher("코드를 `orderAmount >= 40000`으로 바꿨어요. '이상'과 user-id를 설명했습니다.").matches()).isTrue();
+        assertThat(pattern.matcher("약9시간 차이를 application.yml에서 찾았어요.").matches()).isTrue();
+    }
+
+    @Test
+    @DisplayName("판정 이유나 총평이 줄임표로 끊기거나 채점 용어가 섞였으면 읽지 않는다")
+    void parse_brokenText_throws() {
+        for (String text : List.of("답안에는 ... 만 있어요.", "met: true? Hmm. The rule: 맞아요.",
+                "check_1은 충족이에요.", "잘한 점과 놓친 점을 함께 담고, 과장하지 않습니다.", "답안 전체에 대한 총평을 ~체로 3문장 이내로 써요.")) {
+            assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                    "{\"item_1\":{\"met\":true,\"reason\":\"" + text + "\"},\"summary\":\"총평\"}"))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> practiceGradingResponseFormat.parse(
+                    "{\"item_1\":{\"met\":true,\"reason\":\"근거\"},\"summary\":\"" + text + "\"}"))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("답안에 정답 값이 없는 FIND 항목은 met을 false로, reason을 정해진 문장으로만 내게 한다")
+    @SuppressWarnings("unchecked")
+    void schema_valueNotInAnswer_isFixed() {
+        Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
+                .schema(List.of(findCriteria()), "302ms다.").get("properties");
+        Map<String, Object> find = (Map<String, Object>) ((Map<String, Object>) properties.get("item_1")).get("properties");
+
+        assertThat(find.get("met")).isEqualTo(Map.of("type", "boolean", "enum", List.of(false)));
+        assertThat(find.get("reason")).isEqualTo(
+                Map.of("type", "string", "enum", List.of(PracticeScoreCalculator.VALUE_NOT_FOUND_REASON)));
     }
 
     @Test
     @DisplayName("스키마는 JSON으로 바꿔 보낼 수 있다")
     void schema_serializesToJson() {
         String json = jsonMapper.writeValueAsString(
-                practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria())));
+                practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다."));
 
-        assertThat(json).startsWith("{\"type\":\"object\",\"properties\":{\"analysis\":{\"type\":\"string\"},\"item_1\":");
+        assertThat(json).startsWith("{\"type\":\"object\",\"properties\":{\"analysis\":{");
+        assertThat(json).contains("\"maxLength\":1000", "\"item_1\":");
     }
 
     @Test

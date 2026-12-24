@@ -19,6 +19,15 @@ public interface LlmClient {
     String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema);
 
     /**
+     * 답을 고르는 무작위 정도를 따로 정해서 LLM을 부른다.
+     * 채점처럼 같은 입력에 같은 답을 받아야 할 때 쓴다.
+     *
+     * @param temperature 0이면 같은 입력에 같은 답을 고르고, 클수록 답이 달라진다
+     * @see #complete(String, String, Map)
+     * */
+    String complete(String systemPrompt, String userPrompt, Map<String, Object> responseSchema, double temperature);
+
+    /**
      * 답변 길이 한도와 기다릴 시간을 따로 정해서 LLM을 부른다.
      * 문제 생성처럼 채점보다 길고 오래 걸리는 답을 받아야 할 때 쓴다.
      *
