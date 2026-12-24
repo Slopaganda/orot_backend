@@ -107,6 +107,12 @@ public class Problem {
         this.publishedAt = LocalDateTime.now();
     }
 
+    // 임시 저장 문제를 삭제한다. 행은 지우지 않고 취소(CANCELED) 상태로 바꾼다. 비어 있는 값은 그대로 둔다.
+    public void cancel() {
+        this.status = ProblemStatus.CANCELED;
+        this.updatedAt = LocalDateTime.now();
+    }
+
     // 모집 중(OPEN)인 문제를 마감(CLOSED)으로 바꾼다.
     public void close() {
         if (this.status == ProblemStatus.OPEN) {

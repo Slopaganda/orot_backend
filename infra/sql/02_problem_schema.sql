@@ -16,7 +16,7 @@ CREATE TABLE tbl_problem (
   deadline_at         TIMESTAMP,
   published_at        TIMESTAMP,
   updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CHECK (status = 'DRAFT'
+  CHECK (status IN ('DRAFT', 'CANCELED')
          OR (situation IS NOT NULL AND requirement IS NOT NULL
              AND criteria IS NOT NULL AND deadline_at IS NOT NULL))
 );
