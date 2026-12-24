@@ -1,0 +1,48 @@
+## 배포 서버(백엔드 EC2)에서 실행하는 구성
+# 비밀 값과 주소는 같은 폴더의 .env에서 읽음 (git에 올리지 않음)
+name: orot
+
+services:
+  ## Redis (Refresh Token, 로그인 제한, 이메일 인증)
+  redis:
+    image: redis:7
+    # 서버가 다시 켜지면 컨테이너도 다시 실행
+    restart: unless-stopped
+    # AOF: 변경 내용을 파일에 기록해 재시작해도 데이터 유지
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${SPRING_DATA_REDIS_PASSWORD}"]
+    volumes:
+      - redis-data:/data
+
+  ## 백엔드 (Spring Boot)
+  backend:
+    # ECR에 올린 이미지
+    image: ${BACKEND_IMAGE}
+    restart: unless-stopped
+    # Redis를 먼저 실행
+    depends_on:
+      - redis
+    ports:
+      - "8080:8080"
+    # 비밀 값 전달
+    env_file:
+      - .env
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${DB_HOST}:5432/orot_db
+      # 같은 compose의 서비스 이름이 곧 주소
+      SPRING_DATA_REDIS_HOST: redis
+      CORS_ALLOWEDORIGINS: https://www.blindorot.xyz
+      PASSWORDRESET_LINKBASEURL: https://www.blindorot.xyz/reset-password
+      # 운영에서는 SQL 로그를 끔
+      SPRING_JPA_SHOWSQL: "false"
+      # AI 키가 없으면 앱이 안 켜질 수 있어 임시 값을 넣음 (AI 기능은 동작하지 않음)
+      LLM_API_KEY: ${LLM_API_KEY:-not-set}
+      # 서버 메모리(2GB)의 일부만 Java가 쓰도록 제한
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
+    volumes:
+      # 첨부 파일 보관
+      - uploads:/app/uploads
+
+## 컨테이너를 지워도 남는 저장 공간
+volumes:
+  redis-data:
+  uploads:
