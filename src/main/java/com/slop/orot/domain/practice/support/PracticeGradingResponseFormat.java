@@ -48,12 +48,18 @@ public class PracticeGradingResponseFormat {
             + "(?:(?:[가-힣ㄱ-ㅎ]*(?:[ ,:;!?'`()\\[\\]{}<>=+*/%~#@&|$^·×÷→≥≤]|[.][A-Za-z0-9 )'])" + WORD + "|[가-힣ㄱ-ㅎ]+[A-Z0-9]+))+"
             + "[가-힣]*[요다][.]$";
     private static final int TEXT_MIN_LENGTH = 10;
+    // 길이를 정하지 않으면 판정 이유에 생각을 끝없이 적다가 답변이 잘린다. 시험 채점에서 가장 긴 글이 220자쯤이었다
+    private static final int TEXT_MAX_LENGTH = 300;
 
     // 따져 보는 글이 끝없이 길어져 답변이 잘리는 것을 막는다
     private static final int ANALYSIS_MAX_LENGTH = 1000;
+    // 따져 보는 칸을 "..."로 비우면 못 한 생각을 판정 이유에 적는다. 그래서 점으로 시작하지 못하게 한다
+    private static final String ANALYSIS_PATTERN = "^[^.…][\\s\\S]*$";
 
     // 답안을 문장으로 나누는 곳: 줄이 바뀌거나, 마침표 같은 문장 끝 기호 뒤에 공백이 올 때
-    private static final Pattern SENTENCE_BOUNDARY = Pattern.compile("\\R+|(?<=[.!?])\\s+");
+    // 줄 맨 앞의 "1." 같은 번호 뒤에서는 나누지 않는다. 번호만 떼어 내면 LLM이 문장 대신 번호를 근거로 고른다
+    private static final Pattern SENTENCE_BOUNDARY =
+            Pattern.compile("\\R+|(?<=[.!?])(?<!^[ \\t]{0,10}\\d{1,2}[.])\\s+", Pattern.MULTILINE);
     // 마침표 없이 길게 쓴 글은 200자 안에서 띄어쓰기로 나눈다. 통째로 옮겨 적으면 답변이 최대 길이에서 잘린다
     private static final Pattern SENTENCE_PIECE = Pattern.compile("\\S.{0,198}\\S(?!\\S)|\\S{1,200}");
     private static final int MAX_EVIDENCE_COUNT = 3;
@@ -79,7 +85,7 @@ public class PracticeGradingResponseFormat {
      * */
     public Map<String, Object> schema(List<PracticeCriteria> practiceCriteriaList, String answer) {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put(ANALYSIS, Map.of("type", "string", "maxLength", ANALYSIS_MAX_LENGTH));
+        properties.put(ANALYSIS, Map.of("type", "string", "pattern", ANALYSIS_PATTERN, "maxLength", ANALYSIS_MAX_LENGTH));
 
         for (PracticeCriteria practiceCriteria : practiceCriteriaList) {
             properties.put(ITEM_PREFIX + practiceCriteria.getPracticeCriteriaId(), itemSchema(practiceCriteria, answer));
@@ -140,10 +146,15 @@ public class PracticeGradingResponseFormat {
     }
 
     // LLM이 답안의 문장을 바꿔 적으면 인용이 답안에 없다고 보아, 맞는 답도 점수를 잃는다. 그래서 답안의 문장을 골라 쓰게 한다.
+    // 충족이라고 하면서 근거를 비워 두면 미충족으로 바뀌므로, 충족이면 문장을 하나 이상 고르게 한다.
     private Map<String, Object> checkSchema(List<String> sentences) {
+        return Map.of("anyOf", List.of(checkSchema(true, 1, sentences), checkSchema(false, 0, sentences)));
+    }
+
+    private Map<String, Object> checkSchema(boolean met, int minEvidenceCount, List<String> sentences) {
         Map<String, Object> properties = new LinkedHashMap<>();
-        properties.put(MET, Map.of("type", "boolean"));
-        properties.put(EVIDENCE, Map.of("type", "array", "maxItems", MAX_EVIDENCE_COUNT,
+        properties.put(MET, Map.of("type", "boolean", "enum", List.of(met)));
+        properties.put(EVIDENCE, Map.of("type", "array", "minItems", minEvidenceCount, "maxItems", MAX_EVIDENCE_COUNT,
                 "items", Map.of("type", "string", "enum", sentences)));
 
         return objectSchema(properties);
@@ -158,7 +169,8 @@ public class PracticeGradingResponseFormat {
     }
 
     private Map<String, Object> textSchema() {
-        return Map.of("type", "string", "pattern", TEXT_PATTERN, "minLength", TEXT_MIN_LENGTH);
+        return Map.of("type", "string", "pattern", TEXT_PATTERN,
+                "minLength", TEXT_MIN_LENGTH, "maxLength", TEXT_MAX_LENGTH);
     }
 
     // 적힌 순서대로 모든 값을 반드시 내고, 적히지 않은 값은 내지 못하게 한다.

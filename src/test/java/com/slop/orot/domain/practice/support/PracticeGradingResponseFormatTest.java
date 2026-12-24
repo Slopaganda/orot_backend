@@ -51,10 +51,24 @@ class PracticeGradingResponseFormatTest {
         assertThat((List<String>) judge.get("required")).containsExactly("check_1", "check_2", "reason");
 
         Map<String, Object> check = (Map<String, Object>) ((Map<String, Object>) judge.get("properties")).get("check_1");
-        assertThat((List<String>) check.get("required")).containsExactly("met", "evidence");
-        assertThat(((Map<String, Object>) check.get("properties")).get("evidence"))
-                .isEqualTo(Map.of("type", "array", "maxItems", 3,
-                        "items", Map.of("type", "string", "enum", List.of("3020ms다."))));
+        for (Map<String, Object> choice : (List<Map<String, Object>>) check.get("anyOf")) {
+            assertThat((List<String>) choice.get("required")).containsExactly("met", "evidence");
+            assertThat(choice.get("additionalProperties")).isEqualTo(false);
+        }
+    }
+
+    @Test
+    @DisplayName("충족이면 근거를 하나 이상 고르게 하고, 충족이 아니면 근거를 비울 수 있다")
+    void schema_metCheckNeedsEvidence() {
+        List<Map<String, Object>> choices = checkChoices("3020ms다.");
+
+        assertThat(choices).hasSize(2);
+        assertThat(choices.get(0).get("met")).isEqualTo(Map.of("type", "boolean", "enum", List.of(true)));
+        assertThat(choices.get(0).get("evidence")).isEqualTo(Map.of("type", "array", "minItems", 1, "maxItems", 3,
+                "items", Map.of("type", "string", "enum", List.of("3020ms다."))));
+        assertThat(choices.get(1).get("met")).isEqualTo(Map.of("type", "boolean", "enum", List.of(false)));
+        assertThat(choices.get(1).get("evidence")).isEqualTo(Map.of("type", "array", "minItems", 0, "maxItems", 3,
+                "items", Map.of("type", "string", "enum", List.of("3020ms다."))));
     }
 
     @Test
@@ -72,14 +86,49 @@ class PracticeGradingResponseFormatTest {
         assertThat(pieces).contains("라".repeat(200));
     }
 
+    @Test
+    @DisplayName("줄 맨 앞의 번호는 떼어 내지 않고 뒤 문장과 함께 고르게 한다")
+    void schema_evidenceKeepsListNumberWithSentence() {
+        assertThat(evidenceChoices("1. 규모\n한도를 넘은 환불은 14건입니다. 두 번 환불은 9건입니다.\n 12. 서버가 검사합니다. 넘으면 거절합니다."))
+                .containsExactly("1. 규모", "한도를 넘은 환불은 14건입니다.", "두 번 환불은 9건입니다.",
+                        "12. 서버가 검사합니다.", "넘으면 거절합니다.");
+        assertThat(evidenceChoices("답은 5. 그래서 고쳐요.")).containsExactly("답은 5.", "그래서 고쳐요.");
+    }
+
     @SuppressWarnings("unchecked")
     private List<String> evidenceChoices(String answer) {
+        Map<String, Object> evidence = (Map<String, Object>) checkChoices(answer).get(0).get("evidence");
+
+        return (List<String>) ((Map<String, Object>) evidence.get("items")).get("enum");
+    }
+
+    // 조건 하나의 결과로 낼 수 있는 모양(충족, 충족 아님)의 속성을 차례로 꺼낸다
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> checkChoices(String answer) {
         Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(judgeCriteria()), answer);
-        for (String name : List.of("properties", "item_2", "properties", "check_1", "properties", "evidence", "items")) {
+        for (String name : List.of("properties", "item_2", "properties", "check_1")) {
             schema = (Map<String, Object>) schema.get(name);
         }
 
-        return (List<String>) schema.get("enum");
+        return ((List<Map<String, Object>>) schema.get("anyOf")).stream()
+                .map(choice -> (Map<String, Object>) choice.get("properties"))
+                .toList();
+    }
+
+    @Test
+    @DisplayName("따져 보는 칸은 줄임표로 비우지 못하고, 모든 글에는 길이 한도가 있다")
+    @SuppressWarnings("unchecked")
+    void schema_analysisIsNotPlaceholderAndTextsAreLimited() {
+        Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
+                .schema(List.of(findCriteria()), "3020ms다.").get("properties");
+        Map<String, Object> analysis = (Map<String, Object>) properties.get("analysis");
+        Pattern pattern = Pattern.compile((String) analysis.get("pattern"));
+
+        assertThat(analysis.get("maxLength")).isEqualTo(1000);
+        assertThat(((Map<String, Object>) properties.get("summary")).get("maxLength")).isEqualTo(300);
+        assertThat(pattern.matcher("...").matches()).isFalse();
+        assertThat(pattern.matcher("…").matches()).isFalse();
+        assertThat(pattern.matcher("조건 1: 3020ms를 적음.\n조건 2: 없음").matches()).isTrue();
     }
 
     @Test
