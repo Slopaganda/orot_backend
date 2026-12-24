@@ -250,6 +250,12 @@ com.slop.orot
 - `POST /api/auth/logout` (`Authorization: Bearer {accessToken}`) → 204 + 쿠키 삭제. 로그인한 회원만 호출할 수 있다
 - 비밀번호: 영문+숫자 8자 이상, UTF-8 72바이트 이하, BCrypt로 저장
 
+**비밀번호 재설정**
+- `POST /api/auth/password/reset-requests`는 `{ email }`을 받으며 가입 여부·계정 상태·발송 결과와 관계없이 202로 응답한다. 발송 횟수 제한에 걸리면 기존대로 429다.
+- 메일의 경로는 DB의 회원 유형으로 결정한다. 개인은 설정된 `password-reset.link-base-url`, 기업은 같은 출처의 `/corp/reset-password?token=...`을 사용한다. 기존 로컬·배포 URL 설정을 유지하면 된다.
+- `POST /api/auth/password/reset` 요청은 `{ token, newPassword, newPasswordConfirm }`으로 동일하다. 토큰은 15분 동안 1회 사용할 수 있으며 변경 성공 시 Refresh Token을 폐기한다.
+- 프론트 메일 요청 경로는 개인 `/forgot-password`, 기업 `/corp/forgot-password`다. 각 변경 화면에서 개인 `/login`, 기업 `/corp/login`으로 복귀한다.
+
 **Refresh Token 규칙**
 - 로그인할 때 발급해서 Redis에 `RT:{memberId}`로 저장한다. TTL은 토큰 만료 시간과 같다. 회원당 1개라서 다시 로그인하면 이전 토큰은 덮어쓰인다.
 - 재발급할 때 서명·종류(`type=refresh`)를 검증하고, Redis에 저장된 값과 같을 때만 새 토큰 쌍을 발급한다. 새 Refresh Token으로 **교체(rotation)**되어 이전 토큰은 쓸 수 없다.

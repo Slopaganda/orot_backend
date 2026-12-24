@@ -1,5 +1,6 @@
 package com.slop.orot.infra.mail;
 
+import com.slop.orot.domain.member.entity.Role;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -12,6 +13,7 @@ public class PasswordResetMailSender {
     private final JavaMailSender mailSender;
     private final String from;
     private final String linkBaseUrl;
+    private final String companyLinkBaseUrl;
     private final long tokenTtlMinutes;
 
     public PasswordResetMailSender(JavaMailSender mailSender,
@@ -21,6 +23,12 @@ public class PasswordResetMailSender {
         this.mailSender = mailSender;
         this.from = from;
         this.linkBaseUrl = linkBaseUrl;
+        // 개인 링크와 같은 출처를 사용하므로 기존 로컬·배포 URL 설정을 그대로 쓸 수 있다.
+        this.companyLinkBaseUrl = UriComponentsBuilder.fromUriString(linkBaseUrl)
+                .replacePath("/corp/reset-password")
+                .replaceQuery(null)
+                .fragment(null)
+                .build().toUriString();
         this.tokenTtlMinutes = tokenTtlMinutes;
     }
 
@@ -29,10 +37,11 @@ public class PasswordResetMailSender {
      *
      * @param to    받는 사람 이메일
      * @param token 링크에 담을 재설정 토큰
+     * @param role  DB에서 조회한 실제 회원 유형
      * @throws org.springframework.mail.MailException 메일 발송에 실패했을 때
      * */
-    public void send(String to, String token) {
-        String link = UriComponentsBuilder.fromUriString(linkBaseUrl)
+    public void send(String to, String token, Role role) {
+        String link = UriComponentsBuilder.fromUriString(role == Role.COMPANY ? companyLinkBaseUrl : linkBaseUrl)
                 .queryParam("token", token)
                 .build()
                 .toUriString();
