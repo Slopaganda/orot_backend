@@ -245,6 +245,23 @@ class PracticeSubmissionServiceTest {
     }
 
     @Test
+    @DisplayName("만점 풀이의 총평과 근거에서는 모자라다고 쓴 문장을 빼고 돌려준다")
+    void getEvaluation_fullScore_hidesShortcomings() {
+        givenUser(USER_ID);
+        PracticeSubmission submission = givenSubmission(USER_ID, PracticeSubmissionStatus.DONE);
+        ReflectionTestUtils.setField(submission, "summary", "원인을 잘 짚었어요. 다만 근거는 조금 부족해요.");
+        given(practiceScoreRepository.findWithCriteriaBySubmission(submission)).willReturn(List.of(
+                PracticeScore.builder().practiceSubmission(submission)
+                        .practiceCriteria(findCriteriaOf(submission.getPracticeProblem()))
+                        .verdict(Verdict.MET).score(40).reason("값을 찾았어요. 다만 단위는 적지 않았어요.").build()));
+
+        PracticeEvaluationResponse response = practiceSubmissionService.getEvaluation(MEMBER_ID, SUBMISSION_ID);
+
+        assertThat(response.summary()).isEqualTo("원인을 잘 짚었어요.");
+        assertThat(response.items().getFirst().reason()).isEqualTo("값을 찾았어요.");
+    }
+
+    @Test
     @DisplayName("판단 항목은 조건 문장과 충족 여부를 함께 보여 주고, 찾기 항목은 조건별 결과가 없다")
     void getEvaluation_done_showsConditionSentences() {
         givenUser(USER_ID);

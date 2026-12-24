@@ -17,9 +17,11 @@ import com.slop.orot.domain.headhunt.repository.SolutionRow;
 import com.slop.orot.domain.headhunt.repository.TalentRow;
 import com.slop.orot.domain.headhunt.support.ContactMasker;
 import com.slop.orot.domain.practice.entity.PracticeProblem;
+import com.slop.orot.domain.practice.entity.PracticeScore;
 import com.slop.orot.domain.practice.entity.PracticeSubmission;
 import com.slop.orot.domain.practice.repository.PracticeScoreRepository;
 import com.slop.orot.domain.practice.repository.PracticeSubmissionRepository;
+import com.slop.orot.domain.practice.support.PracticeFeedbackFilter;
 import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.submission.entity.Submission;
 import com.slop.orot.domain.submission.repository.SubmissionRepository;
@@ -180,19 +182,20 @@ public class TalentService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRACTICE_SUBMISSION_NOT_FOUND));
         PracticeProblem problem = submission.getPracticeProblem();
 
-        // 총평과 이유에는 답안의 문장이 그대로 들어 있을 수 있어 함께 가린다
-        List<TalentSolutionResponse.Item> items = practiceScoreRepository.findWithCriteriaBySubmission(submission).stream()
+        // 총평과 이유에는 답안의 문장이 그대로 들어 있을 수 있어 함께 가린다. 글은 구직자가 보는 결과와 똑같이 거른다
+        List<PracticeScore> scores = practiceScoreRepository.findWithCriteriaBySubmission(submission);
+        List<TalentSolutionResponse.Item> items = scores.stream()
                 .map(score -> new TalentSolutionResponse.Item(
                         score.getPracticeCriteria().getItem(),
                         score.getPracticeCriteria().getMaxScore(),
                         score.getScore(),
                         score.getVerdict(),
-                        contactMasker.mask(score.getReason())))
+                        contactMasker.mask(PracticeFeedbackFilter.filterReason(score))))
                 .toList();
 
         return toResponse(solution, problem.getSituation(), problem.getRequirement(), submission.getContent(),
                 new TalentSolutionResponse.Evaluation(submission.getTotalScore(), problem.getPassScore(),
-                        contactMasker.mask(submission.getSummary()), items));
+                        contactMasker.mask(PracticeFeedbackFilter.filterSummary(submission.getSummary(), scores)), items));
     }
 
     // 실무 풀이의 평가 결과는 문제를 낸 기업의 것이라 넣지 않는다.
