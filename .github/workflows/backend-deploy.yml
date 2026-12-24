@@ -1,0 +1,92 @@
+name: backend-deploy
+
+# GitHub의 Run workflow 버튼으로만 실행
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # AWS에 신분 증명(orot)
+  contents: read    # 코드 읽기
+
+# 배포는 한 번에 하나만
+concurrency:
+  group: backend-deploy
+
+env:
+  AWS_REGION: ap-northeast-2
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: 이미지 빌드, push
+        run: |
+          TAG=${GITHUB_SHA::7}
+          IMAGE="${{ steps.ecr.outputs.registry }}/orot-backend:$TAG"
+          docker build --provenance=false -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: 서버 교체
+        run: |
+          {
+            echo "TAG=$TAG"
+            echo "COMPOSE=$(gzip -9 -n -c infra/deploy/backend-compose.yml | base64 -w0)"
+          cat <<'EOF'
+          set -e
+          export HOME=/root
+          cd /opt/orot
+          cp -p .env .env.prev
+          cp backend-compose.yml backend-compose.yml.prev
+                    rollback() {
+            echo "배포 실패: 이전 버전으로 되돌림"
+            docker compose -f backend-compose.yml logs --tail 30 backend | grep -iE 'error|exception' || true
+            cp -p .env.prev .env
+            cp backend-compose.yml.prev backend-compose.yml
+            docker compose -f backend-compose.yml up -d
+          }
+          trap rollback ERR
+          echo "$COMPOSE" | base64 -d | gunzip > backend-compose.yml
+          sed -i "s#^\(BACKEND_IMAGE=.*:\).*#\1$TAG#" .env
+          REGISTRY=$(grep '^BACKEND_IMAGE=' .env | cut -d= -f2 | cut -d/ -f1)
+          aws ecr get-login-password --region ap-northeast-2 | docker login --username AWS --password-stdin "$REGISTRY"
+          docker compose -f backend-compose.yml up -d
+          for i in $(seq 1 30); do
+            if curl -fs localhost:8080/actuator/health | grep -q '"status":"UP"'; then
+              echo "배포 성공: $TAG"
+              exit 0
+            fi
+            sleep 5
+          done
+          false
+          EOF
+          } > remote.sh
+
+          ID=$(aws ec2 describe-instances --filters Name=tag:Name,Values=orot-backend Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          CMD=$(aws ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript \
+            --parameters "commands=[\"echo $(base64 -w0 remote.sh) | base64 -d | bash\"]" \
+            --query 'Command.CommandId' --output text)
+
+          STATUS=InProgress
+          for i in $(seq 1 60); do
+            sleep 10
+            if ! STATUS=$(aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" --query Status --output text 2>&1); then
+              case "$STATUS" in *InvocationDoesNotExist*) continue ;; esac
+              echo "$STATUS"; exit 1
+            fi
+            case "$STATUS" in Pending|InProgress|Delayed) ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$CMD" --instance-id "$ID" --query StandardOutputContent --output text
+          test "$STATUS" = Success
