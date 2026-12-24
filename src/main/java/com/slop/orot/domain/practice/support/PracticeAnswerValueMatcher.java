@@ -8,6 +8,8 @@ public final class PracticeAnswerValueMatcher {
 
     private static final Pattern DIGIT_GROUPING_COMMA = Pattern.compile("(?<=\\d),(?=\\d{3}(?!\\d))");
 
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
     // 정답 값의 종류
     private static final Pattern TIME_VALUE = Pattern.compile("(\\d{1,2}):(\\d{2})(?::(\\d{2}))?");
     private static final Pattern DATE_VALUE = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})");
@@ -54,6 +56,8 @@ public final class PracticeAnswerValueMatcher {
         }
 
         String value = removeDigitGrouping(expectedValue.strip());
+        // 공백이 여러 칸이거나 줄이 바뀌어도 한 칸처럼 읽는다
+        answer = WHITESPACE.matcher(answer).replaceAll(" ");
 
         // 시각과 날짜는 글자가 아니라 뜻으로만 비교한다. "오후 06:00"은 06:00이 아니다
         Matcher time = TIME_VALUE.matcher(value);
@@ -105,7 +109,7 @@ public final class PracticeAnswerValueMatcher {
         }
 
         // 2. 숫자로 쓴 수 비교
-        if (PracticeTextMatcher.containsValue(value, rest.toString())) {
+        if (PracticeTextMatcher.containsValue(expected.stripTrailingZeros().toPlainString(), rest.toString())) {
             return true;
         }
 
@@ -134,9 +138,10 @@ public final class PracticeAnswerValueMatcher {
             boolean smaller = lastSmallUnit == null || number.compareTo(lastSmallUnit) < 0;
             boolean fits = lastLargeUnit == null
                     || (largeUnit.compareTo(lastLargeUnit) < 0 && number.multiply(largeUnit).compareTo(lastLargeUnit) < 0);
-            // "4만 5개"처럼 띄어 쓴 짧은 숫자는 이어진 수가 아니다. "4만 5000"만 잇는다
+            // "4만 5개"처럼 띄어 쓴 짧은 숫자는 이어진 수가 아니다. "4만 5000"과 "2백 30원"만 잇는다
             boolean separate = terms > 0 && term.group(2) == null && term.group(3) == null
-                    && source.charAt(term.start() - 1) == ' ' && term.group(1).length() < 3;
+                    && source.charAt(term.start() - 1) == ' ' && term.group(1).length() < 3
+                    && !source.startsWith("원", term.end()) && !source.startsWith(" 원", term.end());
             if (!smaller || !fits || separate) {
                 break;
             }
