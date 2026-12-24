@@ -5,6 +5,7 @@ import com.slop.orot.domain.statistics.dto.HistoryPeriod;
 import com.slop.orot.domain.statistics.dto.StatisticsHistoryResponse;
 import com.slop.orot.domain.statistics.dto.StatisticsResponse;
 import com.slop.orot.domain.statistics.service.StatisticsQueryService;
+import com.slop.orot.domain.statistics.service.GrowthSummaryService;
 import com.slop.orot.global.config.SecurityConfig;
 import com.slop.orot.global.exception.GlobalExceptionHandler;
 import com.slop.orot.global.exception.SecurityExceptionHandler;
@@ -44,6 +45,7 @@ class StatisticsControllerTest {
 
     @Autowired private MockMvc mockMvc;
     @MockitoBean private StatisticsQueryService queryService;
+    @MockitoBean private GrowthSummaryService growthSummaryService;
     @MockitoBean private JwtProvider jwtProvider;
 
     @ParameterizedTest
