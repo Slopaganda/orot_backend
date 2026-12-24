@@ -17,6 +17,28 @@ public interface VillageRepository extends JpaRepository<Village, Long> {
     @Query("select v from Village v where v.user.userId = :userId")
     Optional<Village> findByUserIdForUpdate(@Param("userId") Long userId);
 
+    Optional<Village> findByUser_UserId(Long userId);
+
+    // 구경할 마을을 무작위로 하나 고른다. 지금 보는 마을(current)은 다른 곳이 없을 때만 고른다.
+    @Query(value = """
+            select v.*
+            from tbl_village v
+            join tbl_user u on u.user_id = v.user_id
+            join tbl_member m on m.member_id = u.member_id
+            where v.user_id <> :userId
+              and v.is_private = false
+              and m.status = 'ACTIVE'
+              and exists (
+                  select 1
+                  from tbl_village_item vi
+                  where vi.village_id = v.village_id
+                    and vi.x is not null
+              )
+            order by (u.nickname = :current), random()
+            limit 1
+            """, nativeQuery = true)
+    Optional<Village> findRandomToVisit(@Param("userId") Long userId, @Param("current") String current);
+
     // 빈 마을을 만든다. 동시에 두 번 요청돼도 오류 없이 한 번만 만들어진다.
     @Modifying
     @Query(value = """
