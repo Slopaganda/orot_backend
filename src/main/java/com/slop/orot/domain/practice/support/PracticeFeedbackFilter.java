@@ -6,11 +6,14 @@ import com.slop.orot.domain.practice.entity.Verdict;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
- * 만점을 받은 답안의 총평과 판정 근거에서, 점수와 어긋나게 모자라다고 쓴 문장을 뺀다.
+ * 총평과 판정 근거를 보여 주기 전에 다듬는다. LLM이 "적었해요"처럼 잘못 쓴 말끝은 "적었어요"로 고친다.
+ * 만점을 받은 답안에서는 점수와 어긋나게 모자라다고 쓴 문장을 뺀다.
  * LLM은 잘한 점과 놓친 점을 함께 쓰라는 지시를 받아서, 놓친 것이 없어도 "다만 이 부분은 조금 부족해요"를 덧붙이곤 한다.
- * 저장된 글은 그대로 두고 보여 줄 때만 빼므로 전에 채점한 풀이에도 똑같이 적용된다. 점수와 판정은 바꾸지 않는다.
+ * 저장된 글은 그대로 두고 보여 줄 때만 다듬으므로 전에 채점한 풀이에도 똑같이 적용된다. 점수와 판정은 바꾸지 않는다.
  * */
 public final class PracticeFeedbackFilter {
 
@@ -19,6 +22,14 @@ public final class PracticeFeedbackFilter {
     static final String FULL_REASON = "평가 기준을 충족했어요.";
 
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[.!?])\\s+");
+
+    // "적었해요", "골랐해요"처럼 받침이 ㅆ인 글자 뒤에 "어요" 대신 "해요"를 붙인 말끝.
+    // 한글은 받침만 바뀌는 글자가 28개씩 이어지므로, 받침이 ㅆ인 글자는 "갔"부터 28자마다 하나씩 있다.
+    private static final Pattern WRONG_ENDING = Pattern.compile("(?<=["
+            + IntStream.iterate('갔', letter -> letter <= '힣', letter -> letter + 28)
+                    .mapToObj(Character::toString)
+                    .collect(Collectors.joining())
+            + "])해요");
 
     // 앞 문장과 반대되는 말을 꺼내는 문장
     private static final Pattern CONTRAST = Pattern.compile("^(?:다만|하지만|그러나|아쉽게도),?\\s+");
@@ -40,29 +51,34 @@ public final class PracticeFeedbackFilter {
     }
 
     /**
-     * 보여 줄 총평을 만든다. 모든 항목이 충족일 때만 모자라다고 쓴 문장을 뺀다.
+     * 보여 줄 총평을 만든다. 잘못 쓴 말끝을 고치고, 모든 항목이 충족일 때만 모자라다고 쓴 문장을 뺀다.
      *
      * @param summary 저장된 총평
      * @param practiceScores 풀이의 항목별 채점 결과
-     * @return 점수와 어긋나는 문장을 뺀 총평. 뺄 문장이 없으면 받은 그대로
+     * @return 다듬은 총평. 고치거나 뺄 것이 없으면 받은 그대로
      * */
     public static String filterSummary(String summary, List<PracticeScore> practiceScores) {
         boolean isFullScore = practiceScores.stream()
                 .allMatch(practiceScore -> practiceScore.getVerdict() == Verdict.MET);
+        String fixedSummary = fixEnding(summary);
 
-        return isFullScore ? filter(summary, FULL_SUMMARY) : summary;
+        return isFullScore ? filter(fixedSummary, FULL_SUMMARY) : fixedSummary;
     }
 
     /**
-     * 보여 줄 판정 근거를 만든다. 충족한 항목에서만 모자라다고 쓴 문장을 뺀다.
+     * 보여 줄 판정 근거를 만든다. 잘못 쓴 말끝을 고치고, 충족한 항목에서만 모자라다고 쓴 문장을 뺀다.
      *
      * @param practiceScore 항목별 채점 결과
-     * @return 판정과 어긋나는 문장을 뺀 근거. 뺄 문장이 없으면 받은 그대로
+     * @return 다듬은 근거. 고치거나 뺄 것이 없으면 받은 그대로
      * */
     public static String filterReason(PracticeScore practiceScore) {
-        return practiceScore.getVerdict() == Verdict.MET
-                ? filter(practiceScore.getReason(), FULL_REASON)
-                : practiceScore.getReason();
+        String fixedReason = fixEnding(practiceScore.getReason());
+
+        return practiceScore.getVerdict() == Verdict.MET ? filter(fixedReason, FULL_REASON) : fixedReason;
+    }
+
+    private static String fixEnding(String text) {
+        return WRONG_ENDING.matcher(text).replaceAll("어요");
     }
 
     private static String filter(String text, String emptyText) {
