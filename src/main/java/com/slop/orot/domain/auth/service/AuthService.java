@@ -162,7 +162,8 @@ public class AuthService {
         Member member = memberRepository.findByEmail(loginRequest.email())
                 .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_CREDENTIALS));
 
-        if (!passwordEncoder.matches(loginRequest.password(), member.getPassword())) {
+        // 소셜로만 가입한 회원은 비밀번호가 없다. 가입 방법이 드러나지 않게 같은 에러로 응답한다
+        if (!member.hasPassword() || !passwordEncoder.matches(loginRequest.password(), member.getPassword())) {
             throw new BusinessException(ErrorCode.INVALID_CREDENTIALS);
         }
 
@@ -176,6 +177,16 @@ public class AuthService {
             throw new BusinessException(ErrorCode.LOGIN_ROLE_MISMATCH);
         }
 
+        return issueTokens(member);
+    }
+
+    /**
+     * 본인 확인을 마친 회원에게 토큰을 발급한다. 이메일 로그인과 소셜 로그인이 함께 쓴다.
+     *
+     * @param member 로그인시킬 회원
+     * @return 발급된 Access Token과 Refresh Token, 회원 역할
+     */
+    TokenResult issueTokens(Member member) {
         String accessToken = jwtProvider.createAccessToken(member.getMemberId(), member.getRole());
         String refreshToken = jwtProvider.createRefreshToken(member.getMemberId());
 

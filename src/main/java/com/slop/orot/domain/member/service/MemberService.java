@@ -1,6 +1,8 @@
 package com.slop.orot.domain.member.service;
 
+import com.slop.orot.domain.auth.dto.EmailCodeResponse;
 import com.slop.orot.domain.auth.repository.RefreshTokenRepository;
+import com.slop.orot.domain.auth.service.EmailVerificationService;
 import com.slop.orot.domain.member.dto.PasswordChangeRequest;
 import com.slop.orot.domain.member.dto.WithdrawRequest;
 import com.slop.orot.domain.member.entity.Member;
@@ -27,18 +29,20 @@ public class MemberService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenRepository refreshTokenRepository;
     private final JwtProvider jwtProvider;
+    private final EmailVerificationService emailVerificationService;
 
     /**
      * 회원 탈퇴를 처리한다.
-     * 비밀번호를 다시 확인한 뒤 계정 상태를 INACTIVE로 바꾸고 Refresh Token을 지운다.
+     * 비밀번호(없으면 메일 인증번호)로 본인을 확인한 뒤 계정 상태를 INACTIVE로 바꾸고 Refresh Token을 지운다.
      * 작성한 풀이와 평가 기록은 지우지 않는다.
      *
      * @param memberId 탈퇴하는 회원 ID (Access Token에서 꺼냄)
-     * @param request  현재 비밀번호와 탈퇴 사유
+     * @param request  현재 비밀번호 또는 인증번호, 탈퇴 사유
      * @throws BusinessException MEMBER_NOT_FOUND: 회원이 없을 때,
      *                           ACCESS_DENIED: 관리자 계정일 때,
      *                           INACTIVE_MEMBER: 이미 탈퇴했거나 비활성화된 계정일 때,
-     *                           PASSWORD_MISMATCH: 비밀번호가 다를 때
+     *                           PASSWORD_MISMATCH: 비밀번호가 다를 때,
+     *                           EMAIL_NOT_VERIFIED: 비밀번호가 없는 회원이 인증번호를 보내지 않았을 때
      */
     @Transactional
     public void withdraw(Long memberId, WithdrawRequest request) {
@@ -52,14 +56,31 @@ public class MemberService {
         if (member.getStatus() != MemberStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
         }
-        if (!passwordEncoder.matches(request.password(), member.getPassword())) {
-            throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
-        }
+        verifyIdentity(member, request);
 
         member.withdraw();
 
         // DB 변경이 확정된 뒤에 지운다. 삭제에 실패해도 재발급 상태 검사로 막힌다
         deleteRefreshTokenAfterCommit(memberId);
+    }
+
+    /**
+     * 비밀번호가 없는 회원이 탈퇴할 때 본인 확인에 쓸 인증번호를 가입한 이메일로 보낸다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @return 인증번호 유효 시간(초)
+     * @throws BusinessException MEMBER_NOT_FOUND: 회원이 없을 때,
+     *                           INACTIVE_MEMBER: 탈퇴했거나 비활성화된 계정일 때
+     */
+    public EmailCodeResponse sendWithdrawCode(Long memberId) {
+        Member member = memberRepository.findById(memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
+
+        if (member.getStatus() != MemberStatus.ACTIVE) {
+            throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
+        }
+
+        return emailVerificationService.sendCodeToAnyone(member.getEmail());
     }
 
     /**
@@ -72,6 +93,7 @@ public class MemberService {
      * @return 새로 발급한 Refresh Token (컨트롤러가 쿠키로 내려준다)
      * @throws BusinessException MEMBER_NOT_FOUND: 회원이 없을 때,
      *                           INACTIVE_MEMBER: 탈퇴했거나 비활성화된 계정일 때,
+     *                           PASSWORD_NOT_SET: 소셜로만 가입해 비밀번호가 없을 때,
      *                           PASSWORD_MISMATCH: 현재 비밀번호가 다를 때,
      *                           PASSWORD_UNCHANGED: 새 비밀번호가 현재와 같을 때
      */
@@ -83,6 +105,10 @@ public class MemberService {
 
         if (member.getStatus() != MemberStatus.ACTIVE) {
             throw new BusinessException(ErrorCode.INACTIVE_MEMBER);
+        }
+
+        if (!member.hasPassword()) {
+            throw new BusinessException(ErrorCode.PASSWORD_NOT_SET);
         }
 
         if (!passwordEncoder.matches(request.currentPassword(), member.getPassword())) {
@@ -100,6 +126,20 @@ public class MemberService {
         refreshTokenRepository.save(memberId, newRefreshToken);
 
         return newRefreshToken;
+    }
+
+    private void verifyIdentity(Member member, WithdrawRequest request) {
+        if (member.hasPassword()) {
+            if (request.password() == null || !passwordEncoder.matches(request.password(), member.getPassword())) {
+                throw new BusinessException(ErrorCode.PASSWORD_MISMATCH);
+            }
+            return;
+        }
+
+        if (request.code() == null) {
+            throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
+        }
+        emailVerificationService.confirmCode(member.getEmail(), request.code());
     }
 
     private void deleteRefreshTokenAfterCommit(Long memberId) {

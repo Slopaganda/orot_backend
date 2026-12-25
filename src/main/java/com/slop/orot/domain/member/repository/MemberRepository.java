@@ -19,7 +19,21 @@ public interface MemberRepository extends JpaRepository<Member, Long> {
     boolean existsByEmail(String email);
 
     Optional<Member> findByEmail(String email);
-    
+
+    /**
+     * 대소문자를 구분하지 않고 이메일로 회원을 찾는다. 여러 명이면 글자가 똑같은 회원, 먼저 가입한 회원 순으로 고른다.
+     *
+     * @param email 찾을 이메일
+     * @return 회원, 없으면 빈 Optional
+     */
+    @Query("""
+            select m from Member m
+            where lower(m.email) = lower(:email)
+            order by case when m.email = :email then 0 else 1 end, m.memberId
+            limit 1
+            """)
+    Optional<Member> findByEmailIgnoringCase(@Param("email") String email);
+
     /**
      * 회원 행을 잠그고 조회한다. 같은 회원을 동시에 처리해도 한 번만 반영된다.
      *

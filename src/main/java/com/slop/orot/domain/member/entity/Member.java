@@ -27,7 +27,8 @@ public class Member {
     @Column(nullable = false, unique = true, length = 100)
     private String email;
 
-    @Column(nullable = false, length = 100)
+    // BCrypt 해시. 소셜로만 가입한 회원은 비밀번호가 없어 null이다
+    @Column(length = 100)
     private String password;
 
     @Enumerated(EnumType.STRING)
@@ -60,6 +61,10 @@ public class Member {
         this.password = password;
         this.role = role;
         this.status = MemberStatus.ACTIVE;
+    }
+
+    public boolean hasPassword() {
+        return password != null;
     }
 
     // 기업 정보처럼 회원 테이블 밖의 값을 저장해도 마지막 저장 시각이 남도록 수정 시각을 갱신한다.
