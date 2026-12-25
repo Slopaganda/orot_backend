@@ -35,7 +35,7 @@ COMMENT ON TABLE tbl_headhunt_offer IS '기업이 개인회원에게 보낸 포�
 COMMENT ON COLUMN tbl_headhunt_offer.employment_type IS 'FULL_TIME 정규직, CONTRACT 계약직, INTERN 인턴, FREELANCE 프리랜서';
 COMMENT ON COLUMN tbl_headhunt_offer.provided_email IS '수락할 때의 이메일. 제안한 기업에만 보여 준다. 수락하지 않았으면 NULL';
 COMMENT ON COLUMN tbl_headhunt_offer.status IS 'PENDING 답변 대기, ACCEPTED 수락, REJECTED 거절, CANCELED 기업이 취소, EXPIRED 7일 동안 답이 없어 만료';
-COMMENT ON COLUMN tbl_headhunt_offer.created_at IS '보낸 시각. 답변 기한은 이 시각에 7일을 더해 계산한다';
+COMMENT ON COLUMN tbl_headhunt_offer.created_at IS '보낸 시각. 답변 기한은 보낸 날에서 7일 뒤 밤 12시까지로 계산한다';
 COMMENT ON COLUMN tbl_headhunt_offer.responded_at IS '수락하거나 거절한 시각. 취소와 만료는 NULL';
 
 CREATE TABLE tbl_headhunt_hidden_solution (

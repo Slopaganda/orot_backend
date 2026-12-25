@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class HeadhuntOffer {
 
-    // 제안에 답할 수 있는 날 수
+    // 제안에 답할 수 있는 날 수. 마지막 날은 보낸 시각과 관계없이 밤 12시까지 답할 수 있다
     public static final int ANSWER_DAYS = 7;
 
     @Id
@@ -77,18 +77,19 @@ public class HeadhuntOffer {
         this.createdAt = now;
     }
 
-    // 이 시각까지 보낸 답변 대기 제안은 기한이 지났다. SQL로 만료를 가릴 때 쓴다
+    // 이 시각보다 먼저 보낸 답변 대기 제안은 기한이 지났다. SQL로 만료를 가릴 때도 쓴다
     public static LocalDateTime expireBefore(LocalDateTime now) {
-        return now.minusDays(ANSWER_DAYS);
+        return now.toLocalDate().minusDays(ANSWER_DAYS).atStartOfDay();
     }
 
+    // 답변 기한. 화면에 날짜만 보이므로("12.24까지") 다음 날 0시가 아니라 그날의 마지막 1초로 둔다
     public LocalDateTime getExpiresAt() {
-        return createdAt.plusDays(ANSWER_DAYS);
+        return createdAt.toLocalDate().plusDays(ANSWER_DAYS).atTime(23, 59, 59);
     }
 
     // 만료 처리는 1분마다 돌기 때문에, 아직 PENDING이어도 기한이 지났으면 만료로 본다.
     public OfferStatus statusAt(LocalDateTime now) {
-        if (status == OfferStatus.PENDING && !now.isBefore(getExpiresAt())) {
+        if (status == OfferStatus.PENDING && createdAt.isBefore(expireBefore(now))) {
             return OfferStatus.EXPIRED;
         }
         return status;

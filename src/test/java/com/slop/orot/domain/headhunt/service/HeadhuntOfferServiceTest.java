@@ -89,7 +89,7 @@ class HeadhuntOfferServiceTest {
     }
 
     @Test
-    @DisplayName("보낸 제안은 답변 대기 상태이고 답변 기한은 7일 뒤다")
+    @DisplayName("보낸 제안은 답변 대기 상태이고 답변 기한은 7일 뒤 밤 12시까지다")
     void send() {
         given(solutionRepository.findVisible(USER_ID)).willReturn(List.of(mock(SolutionRow.class)));
         given(userRepository.findById(USER_ID)).willReturn(Optional.of(user));
@@ -99,7 +99,7 @@ class HeadhuntOfferServiceTest {
         OfferSendResponse response = offerService.send(COMPANY_MEMBER_ID, sendRequest());
 
         assertThat(response.status()).isEqualTo(OfferStatus.PENDING);
-        assertThat(response.expiresAt()).isEqualTo(response.createdAt().plusDays(7));
+        assertThat(response.expiresAt()).isEqualTo(response.createdAt().toLocalDate().plusDays(7).atTime(23, 59, 59));
     }
 
     @Test
@@ -137,9 +137,18 @@ class HeadhuntOfferServiceTest {
     }
 
     @Test
-    @DisplayName("7일이 지나면 만료 처리가 돌기 전이어도 답하거나 취소할 수 없다")
+    @DisplayName("7일째 되는 날은 보낸 시각이 지나도 밤 12시까지 답할 수 있다")
+    void answerOnLastDay() {
+        HeadhuntOffer offer = givenOffer(LocalDateTime.of(2026, 12, 17, 9, 30));
+
+        assertThat(offer.statusAt(LocalDateTime.of(2026, 12, 24, 23, 59, 59))).isEqualTo(OfferStatus.PENDING);
+        assertThat(offer.statusAt(LocalDateTime.of(2026, 12, 25, 0, 0))).isEqualTo(OfferStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("기한이 지나면 만료 처리가 돌기 전이어도 답하거나 취소할 수 없다")
     void expired() {
-        HeadhuntOffer offer = givenOffer(LocalDateTime.now().minusDays(7));
+        HeadhuntOffer offer = givenOffer(LocalDateTime.now().minusDays(8));
 
         assertError(() -> offerService.answer(USER_MEMBER_ID, OFFER_ID, OfferStatus.ACCEPTED), ErrorCode.HEADHUNT_OFFER_EXPIRED);
         assertError(() -> offerService.cancel(COMPANY_MEMBER_ID, OFFER_ID, OfferStatus.CANCELED), ErrorCode.HEADHUNT_OFFER_EXPIRED);
