@@ -137,6 +137,19 @@ class VillageVisitServiceTest {
     }
 
     @Test
+    @DisplayName("닉네임에 섞인 NUL 문자는 빼고 찾는다")
+    void visit_nul() {
+        given(villageRepository.findRandomToVisit(VISITOR_ID, OWNER_NICKNAME)).willReturn(Optional.of(village));
+
+        assertThat(villageVisitService.visitByNickname(VISITOR_MEMBER_ID, "이\u0000웃").nickname())
+                .isEqualTo(OWNER_NICKNAME);
+        assertThat(villageVisitService.visitRandom(VISITOR_MEMBER_ID, "이웃\u0000").nickname())
+                .isEqualTo(OWNER_NICKNAME);
+        assertError(() -> villageVisitService.visitByNickname(VISITOR_MEMBER_ID, "\u0000"),
+                ErrorCode.VILLAGE_OWNER_NOT_FOUND);
+    }
+
+    @Test
     @DisplayName("활성 상태가 아닌 회원은 구경할 수 없다")
     void visit_inactive() {
         given(visitorMember.getStatus()).willReturn(MemberStatus.INACTIVE);

@@ -43,7 +43,7 @@ public class VillageVisitService {
     public VillageVisitResponse visitByNickname(Long memberId, String nickname) {
         User visitor = findActiveUser(memberId);
 
-        User owner = userRepository.findByNickname(nickname)
+        User owner = userRepository.findByNickname(removeNul(nickname))
                 .filter(user -> user.getMember().getStatus() == MemberStatus.ACTIVE)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VILLAGE_OWNER_NOT_FOUND));
         Village village = villageRepository.findByUser_UserId(owner.getUserId())
@@ -70,9 +70,14 @@ public class VillageVisitService {
     public VillageVisitResponse visitRandom(Long memberId, String current) {
         User visitor = findActiveUser(memberId);
 
-        return villageRepository.findRandomToVisit(visitor.getUserId(), current == null ? "" : current)
+        return villageRepository.findRandomToVisit(visitor.getUserId(), current == null ? "" : removeNul(current))
                 .map(this::toResponse)
                 .orElseThrow(() -> new BusinessException(ErrorCode.VILLAGE_NOT_FOUND));
+    }
+
+    // PostgreSQL은 NUL 문자가 든 값을 받지 않아 찾기 전에 뺀다.
+    private String removeNul(String nickname) {
+        return nickname.replace("\u0000", "");
     }
 
     // 탈퇴하거나 정지된 회원도 Access Token이 끝날 때까지는 요청을 보낼 수 있어 상태를 확인한다.
