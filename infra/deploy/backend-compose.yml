@@ -32,12 +32,20 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       CORS_ALLOWEDORIGINS: https://www.blindorot.xyz
       PASSWORDRESET_LINKBASEURL: https://www.blindorot.xyz/reset-password
+
       # 운영에서는 SQL 로그를 끔
       SPRING_JPA_SHOWSQL: "false"
+
       # AI 키가 없으면 앱이 안 켜질 수 있어 임시 값을 넣음 (AI 기능은 동작하지 않음)
       LLM_API_KEY: ${LLM_API_KEY:-not-set}
+
       # 로컬 LLM 주소 (Tailscale IP). .env에 없으면 기본값이라 연습 AI 기능은 동작하지 않음
       LLM_BASE_URL: ${LLM_BASE_URL:-http://localhost:1234/v1}
+
+      # 모니터링 수치를 Grafana Cloud로 전송 (인증값은 .env)
+      OTLP_ENABLED: "true"
+      OTLP_METRICS_URL: https://otlp-gateway-prod-ap-northeast-1.aws-ap-northeast-2-0.grafana.net/otlp/v1/metrics
+
       # 서버 메모리(2GB)의 일부만 Java가 쓰도록 제한
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50
     volumes:
