@@ -114,3 +114,18 @@ resource "aws_ssm_parameter" "llm-api-key" {
   value_wo = var.llm_api_key
   value_wo_version = 1
 }
+
+## Grafana Cloud 전송 인증값
+variable "otlp_authorization" {
+  type      = string
+  sensitive = true
+  ephemeral = true
+}
+
+resource "aws_ssm_parameter" "otlp_authorization" {
+  name = "/orot/backend/OTLP_AUTHORIZATION"
+  type = "SecureString"
+  # 값을 바꾸면 value_wo_version 숫자도 올려야 반영됨
+  value_wo         = var.otlp_authorization
+  value_wo_version = 1
+}

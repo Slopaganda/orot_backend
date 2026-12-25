@@ -50,7 +50,7 @@ jobs:
           cd /opt/orot
           cp -p .env .env.prev
           cp backend-compose.yml backend-compose.yml.prev
-                    rollback() {
+          rollback() {
             echo "배포 실패: 이전 버전으로 되돌림"
             docker compose -f backend-compose.yml logs --tail 30 backend | grep -iE 'error|exception' || true
             cp -p .env.prev .env
@@ -58,6 +58,9 @@ jobs:
             docker compose -f backend-compose.yml up -d
           }
           trap rollback ERR
+          OTLP=$(aws ssm get-parameter --region ap-northeast-2 --name /orot/backend/OTLP_AUTHORIZATION --with-decryption --query Parameter.Value --output text)
+          sed -i '/^OTLP_AUTHORIZATION=/d' .env
+          printf "OTLP_AUTHORIZATION='%s'\n" "$OTLP" >> .env
           echo "$COMPOSE" | base64 -d | gunzip > backend-compose.yml
           sed -i "s#^\(BACKEND_IMAGE=.*:\).*#\1$TAG#" .env
           REGISTRY=$(grep '^BACKEND_IMAGE=' .env | cut -d= -f2 | cut -d/ -f1)
