@@ -44,7 +44,8 @@ public interface HeadhuntOfferRepository extends JpaRepository<HeadhuntOffer, Lo
     // [HEAD-005] 기업이 보낸 제안을 최신순으로 한 페이지 읽는다. 상태가 null이면 전체.
     @Query(value = """
             select o from HeadhuntOffer o
-            join fetch o.user
+            join fetch o.user u
+            join fetch u.member
             join fetch o.field
             where o.company.companyId = :companyId
             """ + STATUS_CONDITION + " order by o.createdAt desc, o.offerId desc",
@@ -78,6 +79,18 @@ public interface HeadhuntOfferRepository extends JpaRepository<HeadhuntOffer, Lo
             """)
     List<OfferStatusCount> countByStatus(@Param("userId") Long userId,
                                          @Param("expireBefore") LocalDateTime expireBefore);
+
+    // [HEAD-005] 기업이 보낸 제안을 상태별로 센다. 하나도 없는 상태는 결과에 없다.
+    @Query(nativeQuery = true, value = """
+            select o.status as status, count(*) as count
+            from (select case when status = 'PENDING' and created_at < :expireBefore then 'EXPIRED'
+                              else status end as status
+                  from tbl_headhunt_offer
+                  where company_id = :companyId) o
+            group by o.status
+            """)
+    List<OfferStatusCount> countSentByStatus(@Param("companyId") Long companyId,
+                                             @Param("expireBefore") LocalDateTime expireBefore);
 
     // [HEAD-010] 답변 기한이 지난 제안을 한 번에 만료로 바꾼다.
     // 수락이나 취소로 잠긴 제안은 기다리지 않고 건너뛴다(SKIP LOCKED). 건너뛴 제안은 다음 실행(1분 뒤)에 만료된다.

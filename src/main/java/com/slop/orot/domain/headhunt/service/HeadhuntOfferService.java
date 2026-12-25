@@ -3,12 +3,13 @@ package com.slop.orot.domain.headhunt.service;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.field.repository.FieldRepository;
-import com.slop.orot.domain.headhunt.dto.HeadhuntPageResponse;
+import com.slop.orot.domain.headhunt.dto.OfferCounts;
 import com.slop.orot.domain.headhunt.dto.OfferListRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendResponse;
 import com.slop.orot.domain.headhunt.dto.ReceivedOfferListResponse;
 import com.slop.orot.domain.headhunt.dto.ReceivedOfferResponse;
+import com.slop.orot.domain.headhunt.dto.SentOfferListResponse;
 import com.slop.orot.domain.headhunt.dto.SentOfferResponse;
 import com.slop.orot.domain.headhunt.entity.HeadhuntOffer;
 import com.slop.orot.domain.headhunt.entity.OfferStatus;
@@ -29,7 +30,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.Map;
+import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
@@ -85,21 +86,26 @@ public class HeadhuntOfferService {
      *
      * @param memberId 로그인한 회원 ID
      * @param request 상태, 페이지 번호와 크기, 비어 있으면 전체 0쪽 10개
-     * @return 제안 목록, 이메일은 수락한 제안에만 있다
+     * @return 상태별 개수와 제안 목록. 이메일은 수락한 제안에만 있다
      * @throws BusinessException 승인된 기업이 아닐 때
      */
-    @Transactional(readOnly = true)
-    public HeadhuntPageResponse<SentOfferResponse> getSentOffers(Long memberId, OfferListRequest request) {
-        Company company = accessChecker.findApprovedCompany(memberId);
+    // 개수와 목록을 따로 읽으므로 같은 시점의 값을 읽는다.
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SentOfferListResponse getSentOffers(Long memberId, OfferListRequest request) {
+        Long companyId = accessChecker.findApprovedCompany(memberId).getCompanyId();
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expireBefore = HeadhuntOffer.expireBefore(now);
         PageRequest pageable = toPageable(request);
 
-        Page<HeadhuntOffer> offers = offerRepository.findSent(
-                company.getCompanyId(), request.status(), HeadhuntOffer.expireBefore(now), pageable);
+        Page<HeadhuntOffer> offers = offerRepository.findSent(companyId, request.status(), expireBefore, pageable);
 
-        return HeadhuntPageResponse.of(
+        return new SentOfferListResponse(
+                toCounts(offerRepository.countSentByStatus(companyId, expireBefore)),
                 offers.getContent().stream().map(offer -> toSentResponse(offer, now)).toList(),
-                pageable.getPageNumber(), pageable.getPageSize(), offers.getTotalElements());
+                pageable.getPageNumber(),
+                pageable.getPageSize(),
+                offers.getTotalElements(),
+                offers.getTotalPages());
     }
 
     /**
@@ -146,12 +152,10 @@ public class HeadhuntOfferService {
         LocalDateTime expireBefore = HeadhuntOffer.expireBefore(now);
         PageRequest pageable = toPageable(request);
 
-        Map<OfferStatus, Long> countByStatus = offerRepository.countByStatus(userId, expireBefore).stream()
-                .collect(Collectors.toMap(OfferStatusCount::getStatus, OfferStatusCount::getCount));
         Page<HeadhuntOffer> offers = offerRepository.findReceived(userId, request.status(), expireBefore, pageable);
 
         return new ReceivedOfferListResponse(
-                ReceivedOfferListResponse.Counts.from(countByStatus),
+                toCounts(offerRepository.countByStatus(userId, expireBefore)),
                 offers.getContent().stream().map(offer -> ReceivedOfferResponse.of(offer, now)).toList(),
                 pageable.getPageNumber(),
                 pageable.getPageSize(),
@@ -237,6 +241,11 @@ public class HeadhuntOfferService {
     // 닉네임에 연락처를 적어 둔 사람이 있을 수 있어 가려서 보여 준다.
     private SentOfferResponse toSentResponse(HeadhuntOffer offer, LocalDateTime now) {
         return SentOfferResponse.of(offer, contactMasker.mask(offer.getUser().getNickname()), now);
+    }
+
+    private OfferCounts toCounts(List<OfferStatusCount> counts) {
+        return OfferCounts.from(counts.stream()
+                .collect(Collectors.toMap(OfferStatusCount::getStatus, OfferStatusCount::getCount)));
     }
 
     private PageRequest toPageable(OfferListRequest request) {

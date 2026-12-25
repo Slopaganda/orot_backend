@@ -3,14 +3,18 @@ package com.slop.orot.domain.headhunt.service;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.field.repository.FieldRepository;
+import com.slop.orot.domain.headhunt.dto.OfferCounts;
+import com.slop.orot.domain.headhunt.dto.OfferListRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendResponse;
 import com.slop.orot.domain.headhunt.dto.ReceivedOfferResponse;
+import com.slop.orot.domain.headhunt.dto.SentOfferListResponse;
 import com.slop.orot.domain.headhunt.dto.SentOfferResponse;
 import com.slop.orot.domain.headhunt.entity.EmploymentType;
 import com.slop.orot.domain.headhunt.entity.HeadhuntOffer;
 import com.slop.orot.domain.headhunt.entity.OfferStatus;
 import com.slop.orot.domain.headhunt.repository.HeadhuntOfferRepository;
+import com.slop.orot.domain.headhunt.repository.HeadhuntOfferRepository.OfferStatusCount;
 import com.slop.orot.domain.headhunt.repository.HeadhuntSolutionRepository;
 import com.slop.orot.domain.headhunt.repository.SolutionRow;
 import com.slop.orot.domain.headhunt.support.ContactMasker;
@@ -30,6 +34,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -39,6 +45,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -218,6 +225,39 @@ class HeadhuntOfferServiceTest {
 
         assertThat(response.nickname()).isEqualTo("[가림]");
         assertThat(response.email()).isNull();
+    }
+
+    @Test
+    @DisplayName("보낸 제안 목록은 상태별 개수와 구직자가 활동 중인지를 함께 준다")
+    void sentOffers() {
+        HeadhuntOffer offer = givenOffer(LocalDateTime.now().minusDays(1));
+        ReflectionTestUtils.setField(user.getMember(), "status", MemberStatus.INACTIVE);
+        given(offerRepository.findSent(eq(COMPANY_ID), eq(OfferStatus.PENDING), any(), any()))
+                .willReturn(new PageImpl<>(List.of(offer), PageRequest.of(0, 10), 1));
+        given(offerRepository.countSentByStatus(eq(COMPANY_ID), any()))
+                .willReturn(List.of(count(OfferStatus.PENDING, 1), count(OfferStatus.ACCEPTED, 2)));
+
+        SentOfferListResponse response = offerService.getSentOffers(COMPANY_MEMBER_ID,
+                new OfferListRequest(OfferStatus.PENDING, null, null));
+
+        assertThat(response.counts()).isEqualTo(new OfferCounts(3, 1, 2, 0, 0, 0));
+        assertThat(response.totalElements()).isEqualTo(1);
+        assertThat(response.items()).singleElement()
+                .satisfies(item -> assertThat(item.isUserActive()).isFalse());
+    }
+
+    private OfferStatusCount count(OfferStatus status, long count) {
+        return new OfferStatusCount() {
+            @Override
+            public OfferStatus getStatus() {
+                return status;
+            }
+
+            @Override
+            public long getCount() {
+                return count;
+            }
+        };
     }
 
     private HeadhuntOffer givenOffer(LocalDateTime createdAt) {

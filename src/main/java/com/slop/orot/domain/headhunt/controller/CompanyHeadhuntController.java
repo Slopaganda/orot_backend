@@ -5,6 +5,7 @@ import com.slop.orot.domain.headhunt.dto.OfferListRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendRequest;
 import com.slop.orot.domain.headhunt.dto.OfferSendResponse;
 import com.slop.orot.domain.headhunt.dto.OfferStatusRequest;
+import com.slop.orot.domain.headhunt.dto.SentOfferListResponse;
 import com.slop.orot.domain.headhunt.dto.SentOfferResponse;
 import com.slop.orot.domain.headhunt.dto.TalentDetailResponse;
 import com.slop.orot.domain.headhunt.dto.TalentListRequest;
@@ -41,7 +42,7 @@ public class CompanyHeadhuntController {
      * [HEAD-002] 인재 목록 API
      *
      * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
-     * @param request 분야, 정렬, 페이지 번호와 크기
+     * @param request 분야, 닉네임, 정렬, 페이지 번호와 크기
      * @return 인재 한 페이지
      * */
     @GetMapping("/talents")
@@ -116,10 +117,10 @@ public class CompanyHeadhuntController {
      *
      * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
      * @param request 상태, 페이지 번호와 크기
-     * @return 제안 한 페이지
+     * @return 상태별 개수와 제안 한 페이지
      * */
     @GetMapping("/headhunt-offers")
-    public ResponseEntity<HeadhuntPageResponse<SentOfferResponse>> getSentOffers(
+    public ResponseEntity<SentOfferListResponse> getSentOffers(
             @AuthenticationPrincipal Long memberId,
             @Valid @ModelAttribute OfferListRequest request) {
         return ResponseEntity.ok(offerService.getSentOffers(memberId, request));
