@@ -34,6 +34,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -56,7 +58,7 @@ public class TalentService {
      * 분야를 고르면 그 분야의 풀이가 있는 인재만 나오고, 통과 수와 평균도 그 분야의 풀이로만 센다.
      *
      * @param memberId 로그인한 회원 ID
-     * @param request 분야, 정렬, 페이지 번호와 크기, 비어 있으면 전체 분야 최근 통과순 0쪽 10개
+     * @param request 분야, 닉네임, 정렬, 페이지 번호와 크기, 비어 있으면 전체 분야 최근 통과순 0쪽 10개
      * @return 인재 목록과 페이지 정보
      * @throws BusinessException 승인된 기업이 아니거나 없는 분야일 때
      */
@@ -71,12 +73,20 @@ public class TalentService {
         int page = request.page() == null ? 0 : request.page();
         int size = request.size() == null ? DEFAULT_PAGE_SIZE : request.size();
 
-        List<TalentRow> talents = solutionRepository.findTalents(companyId, request.fieldId(), sort,
+        List<Long> userIds = null;
+        if (request.nickname() != null && !request.nickname().isBlank()) {
+            userIds = findUserIdsByNickname(request.nickname().strip());
+            if (userIds.isEmpty()) {
+                return HeadhuntPageResponse.of(List.of(), page, size, 0);
+            }
+        }
+
+        List<TalentRow> talents = solutionRepository.findTalents(companyId, userIds, request.fieldId(), sort,
                 HeadhuntOffer.expireBefore(LocalDateTime.now()), (long) page * size, size);
 
         return HeadhuntPageResponse.of(
                 talents.stream().map(row -> TalentResponse.of(row, contactMasker.mask(row.nickname()))).toList(),
-                page, size, solutionRepository.countTalents(request.fieldId()));
+                page, size, solutionRepository.countTalents(userIds, request.fieldId()));
     }
 
     /**
@@ -221,6 +231,15 @@ public class TalentService {
                 contactMasker.mask(content),
                 solution.submittedAt(),
                 evaluation);
+    }
+
+    // 기업에 보이는 닉네임에서만 찾는다. 원래 닉네임에서 찾으면 가린 전화번호를 한 자리씩 맞혀 볼 수 있다
+    private List<Long> findUserIdsByNickname(String keyword) {
+        String lowerKeyword = keyword.toLowerCase(Locale.ROOT);
+        return solutionRepository.findOpenNicknames().entrySet().stream()
+                .filter(entry -> contactMasker.mask(entry.getValue()).toLowerCase(Locale.ROOT).contains(lowerKeyword))
+                .map(Map.Entry::getKey)
+                .toList();
     }
 
     private Field findField(Long fieldId) {

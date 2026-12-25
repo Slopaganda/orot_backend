@@ -13,7 +13,9 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 // 어떤 풀이를 기업에 보여 주는지는 이 파일의 SOLUTIONS_CTE에서만 정한다.
@@ -145,6 +147,8 @@ public class HeadhuntSolutionRepository {
             limit :limit offset :offset
             """;
 
+    private static final String IN_USERS = "t.user_id in (:userIds)";
+
     private static final String NEVER_OFFERED = """
             not exists (select 1 from tbl_headhunt_offer o
                         where o.company_id = :companyId and o.user_id = t.user_id)
@@ -193,10 +197,20 @@ public class HeadhuntSolutionRepository {
                 """, new MapSqlParameterSource("userId", userId), SOLUTION_MAPPER);
     }
 
+    // [HEAD-002] 기업이 볼 수 있는 구직자의 ID와 닉네임. 닉네임으로 찾을 때 쓴다.
+    public Map<Long, String> findOpenNicknames() {
+        Map<Long, String> nicknames = new HashMap<>();
+        jdbcTemplate.query("select user_id, nickname from tbl_user where user_id in (" + OPEN_USERS + ")",
+                new MapSqlParameterSource("userId", null),
+                rs -> { nicknames.put(rs.getLong("user_id"), rs.getString("nickname")); });
+        return nicknames;
+    }
+
     /**
      * [HEAD-002] 인재를 정렬해서 한 페이지 읽는다.
      *
      * @param companyId    보고 있는 기업 ID
+     * @param userIds      이 인재들 중에서만 읽는다. null이면 모두 읽고, 빈 목록은 넘기지 않는다
      * @param fieldId      분야 ID, null이면 전체
      * @param sort         정렬
      * @param expireBefore 이 시각까지 보낸 답변 대기 제안은 만료로 본다
@@ -204,15 +218,20 @@ public class HeadhuntSolutionRepository {
      * @param limit        가져올 행 수 (페이지 크기)
      * @return 보여 줄 풀이가 하나라도 있는 인재 한 페이지
      */
-    public List<TalentRow> findTalents(Long companyId, Long fieldId, TalentSort sort, LocalDateTime expireBefore,
-                                       long offset, int limit) {
-        return queryTalents("true", orderOf(sort),
-                talentParams(companyId, null, fieldId, expireBefore, offset, limit));
+    public List<TalentRow> findTalents(Long companyId, List<Long> userIds, Long fieldId, TalentSort sort,
+                                       LocalDateTime expireBefore, long offset, int limit) {
+        return queryTalents(userIds == null ? "true" : IN_USERS, orderOf(sort),
+                talentParams(companyId, null, fieldId, expireBefore, offset, limit).addValue("userIds", userIds));
     }
 
-    public long countTalents(Long fieldId) {
-        return jdbcTemplate.queryForObject(TALENTS_CTE + "select count(*) from talents",
-                new MapSqlParameterSource().addValue("userId", null).addValue("fieldId", fieldId), Long.class);
+    public long countTalents(List<Long> userIds, Long fieldId) {
+        return jdbcTemplate.queryForObject(
+                TALENTS_CTE + "select count(*) from talents t where " + (userIds == null ? "true" : IN_USERS),
+                new MapSqlParameterSource()
+                        .addValue("userId", null)
+                        .addValue("userIds", userIds)
+                        .addValue("fieldId", fieldId),
+                Long.class);
     }
 
     // [HEAD-003] 인재 한 명. 제안 받기를 껐거나 활동하지 않거나 보여 줄 풀이가 없으면 빈 값.
