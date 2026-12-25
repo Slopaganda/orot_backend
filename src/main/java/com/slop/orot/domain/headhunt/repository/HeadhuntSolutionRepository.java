@@ -132,7 +132,7 @@ public class HeadhuntSolutionRepository {
                          where exists (select 1 from visible_solutions v
                                        where v.user_id = t.user_id and f.field_id = any(v.field_ids))
                          order by f.field_id) as field_names,
-                   (select case when o.status = 'PENDING' and o.created_at <= :expireBefore then 'EXPIRED'
+                   (select case when o.status = 'PENDING' and o.created_at < :expireBefore then 'EXPIRED'
                                 else o.status end
                     from tbl_headhunt_offer o
                     where o.company_id = :companyId and o.user_id = t.user_id
@@ -199,7 +199,7 @@ public class HeadhuntSolutionRepository {
      * @param companyId    보고 있는 기업 ID
      * @param fieldId      분야 ID, null이면 전체
      * @param sort         정렬
-     * @param expireBefore 이 시각까지 보낸 답변 대기 제안은 만료로 본다
+     * @param expireBefore 이 시각보다 먼저 보낸 답변 대기 제안은 만료로 본다
      * @param offset       건너뛸 행 수 (페이지 번호 × 크기)
      * @param limit        가져올 행 수 (페이지 크기)
      * @return 보여 줄 풀이가 하나라도 있는 인재 한 페이지

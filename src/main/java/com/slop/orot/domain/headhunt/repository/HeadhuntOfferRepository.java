@@ -22,10 +22,10 @@ public interface HeadhuntOfferRepository extends JpaRepository<HeadhuntOffer, Lo
              and (:status is null
                   or (o.status = :status
                       and not (o.status = com.slop.orot.domain.headhunt.entity.OfferStatus.PENDING
-                               and o.createdAt <= :expireBefore))
+                               and o.createdAt < :expireBefore))
                   or (:status = com.slop.orot.domain.headhunt.entity.OfferStatus.EXPIRED
                       and o.status = com.slop.orot.domain.headhunt.entity.OfferStatus.PENDING
-                      and o.createdAt <= :expireBefore))
+                      and o.createdAt < :expireBefore))
             """;
 
     // [HEAD-005] 구직자가 받은 제안을 최신순으로 한 페이지 읽는다. 상태가 null이면 전체.
@@ -70,7 +70,7 @@ public interface HeadhuntOfferRepository extends JpaRepository<HeadhuntOffer, Lo
     // [HEAD-005] 구직자가 받은 제안을 상태별로 센다. 하나도 없는 상태는 결과에 없다.
     @Query(nativeQuery = true, value = """
             select o.status as status, count(*) as count
-            from (select case when status = 'PENDING' and created_at <= :expireBefore then 'EXPIRED'
+            from (select case when status = 'PENDING' and created_at < :expireBefore then 'EXPIRED'
                               else status end as status
                   from tbl_headhunt_offer
                   where user_id = :userId) o
@@ -88,7 +88,7 @@ public interface HeadhuntOfferRepository extends JpaRepository<HeadhuntOffer, Lo
             where status = 'PENDING'
               and offer_id in (
                     select offer_id from tbl_headhunt_offer
-                    where status = 'PENDING' and created_at <= :expireBefore
+                    where status = 'PENDING' and created_at < :expireBefore
                     for update skip locked)
             """)
     int expirePending(@Param("expireBefore") LocalDateTime expireBefore);
