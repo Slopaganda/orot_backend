@@ -59,6 +59,19 @@ class PracticeFeedbackFilterTest {
     }
 
     @Test
+    @DisplayName("지난 일을 말하면서 잘못 쓴 말끝은 충족이 아니어도 고친다")
+    void fixesWrongEnding() {
+        String reason = "480KB로 정확히 적었해요. 원인도 잘 골랐해요. 확인할 순서로 바꿨해요. 다만 설명은 부족해요.";
+        String fixed = "480KB로 정확히 적었어요. 원인도 잘 골랐어요. 확인할 순서로 바꿨어요. 다만 설명은 부족해요.";
+
+        assertThat(PracticeFeedbackFilter.filterReason(scoreOf(Verdict.PARTIAL, reason))).isEqualTo(fixed);
+        assertThat(PracticeFeedbackFilter.filterSummary(reason, List.of(scoreOf(Verdict.PARTIAL, "근거"))))
+                .isEqualTo(fixed);
+        // 말끝을 고친 뒤에 거르므로, 잘못 쓴 말끝의 모자라다는 문장도 빠진다
+        assertThat(filterFullScore("원인을 정했해요. 근거가 부족했해요.")).isEqualTo("원인을 정했어요.");
+    }
+
+    @Test
     @DisplayName("한 항목이라도 충족이 아니면 총평을 그대로 둔다")
     void keepsSummaryWhenNotFullScore() {
         String summary = "원인을 잘 짚었어요. 다만 해결 방법은 조금 부족해요.";
