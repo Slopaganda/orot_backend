@@ -2,15 +2,21 @@ package com.slop.orot.domain.user.service;
 
 import com.slop.orot.domain.user.dto.EmailConsentResponse;
 import com.slop.orot.domain.user.dto.EmailConsentUpdateRequest;
+import com.slop.orot.domain.user.dto.EmailTransferListRequest;
+import com.slop.orot.domain.user.dto.EmailTransferListResponse;
+import com.slop.orot.domain.user.dto.EmailTransferResponse;
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
 import com.slop.orot.domain.user.dto.UserProfileResponse;
 import com.slop.orot.domain.user.dto.UserProfileUpdateRequest;
 import com.slop.orot.domain.user.entity.User;
+import com.slop.orot.domain.user.repository.EmailTransferRow;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
 import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +25,8 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class UserService {
+
+    private static final int DEFAULT_TRANSFER_PAGE_SIZE = 10;
 
     private final UserRepository userRepository;
 
@@ -119,6 +127,39 @@ public class UserService {
         }
 
         return EmailConsentResponse.from(user);
+    }
+
+    /**
+     * 내 이메일이 기업에 전달된 내역을 최신순으로 조회한다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param request  종류 필터와 페이지
+     * @return 전달 내역 한 페이지
+     * @throws BusinessException 참여자 계정이 아닐 때
+     */
+    @Transactional(readOnly = true)
+    public EmailTransferListResponse getEmailTransfers(Long memberId, EmailTransferListRequest request) {
+        // 로그인한 회원의 참여자 정보를 찾는다
+        User user = findUser(memberId);
+
+        // 페이지 번호와 크기를 보내지 않으면 첫 페이지, 10개로 본다
+        int page = request.page() == null ? 0 : request.page();
+        int size = request.size() == null ? DEFAULT_TRANSFER_PAGE_SIZE : request.size();
+
+        // 종류를 보내지 않으면 빈 문자열로 넘겨 두 종류를 모두 읽는다
+        String type = request.type() == null ? "" : request.type().name();
+
+        // 수락한 포지션 제안과 이메일이 제공된 연락처 요청을 합쳐 최신순으로 읽는다
+        Page<EmailTransferRow> rows = userRepository.findEmailTransfers(
+                user.getUserId(), type, PageRequest.of(page, size));
+
+        // 전달 내역과 페이지 번호·크기, 전체 건수·전체 페이지 수를 응답으로 반환
+        return new EmailTransferListResponse(
+                rows.getContent().stream().map(EmailTransferResponse::from).toList(),
+                page,
+                size,
+                rows.getTotalElements(),
+                rows.getTotalPages());
     }
 
     private User findUser(Long memberId) {

@@ -2,6 +2,8 @@ package com.slop.orot.domain.user.controller;
 
 import com.slop.orot.domain.user.dto.EmailConsentResponse;
 import com.slop.orot.domain.user.dto.EmailConsentUpdateRequest;
+import com.slop.orot.domain.user.dto.EmailTransferListRequest;
+import com.slop.orot.domain.user.dto.EmailTransferListResponse;
 import com.slop.orot.domain.user.dto.NicknameCheckRequest;
 import com.slop.orot.domain.user.dto.NicknameCheckResponse;
 import com.slop.orot.domain.user.dto.UserProfileResponse;
@@ -90,5 +92,20 @@ public class UserController {
             @AuthenticationPrincipal Long memberId,
             @Valid @RequestBody EmailConsentUpdateRequest emailConsentUpdateRequest) {
         return ResponseEntity.ok(userService.updateMyEmailConsent(memberId, emailConsentUpdateRequest));
+    }
+
+    /**
+     * 내 이메일 전달 내역 조회 API
+     * (예: GET /api/users/me/email-transfers?type=OFFER&page=0&size=10)
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param request  종류 필터(OFFER, PROBLEM)와 페이지
+     * @return 200, 최신순 전달 내역 한 페이지
+     * */
+    @GetMapping("/me/email-transfers")
+    public ResponseEntity<EmailTransferListResponse> getMyEmailTransfers(
+            @AuthenticationPrincipal Long memberId,
+            @Valid @ModelAttribute EmailTransferListRequest request) {
+        return ResponseEntity.ok(userService.getEmailTransfers(memberId, request));
     }
 }
