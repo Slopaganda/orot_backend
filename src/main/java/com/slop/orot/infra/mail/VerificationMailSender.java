@@ -17,7 +17,7 @@ public class VerificationMailSender {
     }
 
     /**
-     * 회원가입 인증번호 메일 전송
+     * 인증번호 메일 전송 (회원가입, 소셜 계정 연결, 탈퇴)
      *
      * @param to 받는 사람 이메일
      * @param code 6자리 인증번호
@@ -30,7 +30,7 @@ public class VerificationMailSender {
         message.setTo(to);
         message.setSubject("[OROT] 이메일 인증번호");
         message.setText("""
-                OROT 회원가입 인증번호는 %s 입니다.
+                OROT 인증번호는 %s 입니다.
                 5분 안에 입력해 주세요.
                 
                 직접 요청하지 않았다면 이 메일을 무시해 주세요.

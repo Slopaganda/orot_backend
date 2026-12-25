@@ -39,6 +39,17 @@ public class EmailVerificationService {
             throw new BusinessException(ErrorCode.DUPLICATE_EMAIL);
         }
 
+        return sendCodeToAnyone(email);
+    }
+
+    /**
+     * 가입 여부와 상관없이 인증번호를 보낸다. 이미 가입한 회원의 본인 확인에도 쓴다.
+     *
+     * @param email 인증번호 받을 이메일
+     * @return 인증번호 유효 시간(초)
+     * @throws BusinessException 너무 자주 요청 했거나, 메일 발송에 실패했을 때
+     * */
+    public EmailCodeResponse sendCodeToAnyone(String email) {
         String sendId = UUID.randomUUID().toString();
 
         if (!emailVerificationRepository.reserveSend(email, sendId)) {
@@ -78,5 +89,16 @@ public class EmailVerificationService {
             case MISMATCH -> throw new BusinessException(ErrorCode.EMAIL_CODE_MISMATCH);
             case ATTEMPTS_EXCEEDED -> throw new BusinessException(ErrorCode.EMAIL_CODE_ATTEMPTS_EXCEEDED);
         };
+    }
+
+    /**
+     * 인증번호가 맞는지만 확인한다. 이메일 가입에 쓰는 토큰은 필요 없어서 바로 지운다.
+     *
+     * @param email 인증할 이메일
+     * @param code 사용자가 입력한 인증번호
+     * @throws BusinessException 인증번호가 틀렸거나 만료됐을 때
+     * */
+    public void confirmCode(String email, String code) {
+        emailVerificationRepository.deleteToken(email, verifyCode(email, code).emailToken());
     }
 }

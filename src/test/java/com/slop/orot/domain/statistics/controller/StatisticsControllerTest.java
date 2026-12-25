@@ -1,5 +1,7 @@
 package com.slop.orot.domain.statistics.controller;
 
+import com.slop.orot.domain.auth.support.SocialLoginHandler;
+import com.slop.orot.domain.auth.support.SocialUserService;
 import com.slop.orot.domain.statistics.dto.EvaluationCounts;
 import com.slop.orot.domain.statistics.dto.HistoryPeriod;
 import com.slop.orot.domain.statistics.dto.StatisticsHistoryResponse;
@@ -47,6 +49,8 @@ class StatisticsControllerTest {
     @MockitoBean private StatisticsQueryService queryService;
     @MockitoBean private GrowthSummaryService growthSummaryService;
     @MockitoBean private JwtProvider jwtProvider;
+    @MockitoBean private SocialUserService socialUserService;
+    @MockitoBean private SocialLoginHandler socialLoginHandler;
 
     @ParameterizedTest
     @ValueSource(strings = {"", "/history"})
