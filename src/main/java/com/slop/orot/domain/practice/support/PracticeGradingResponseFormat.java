@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * LLM이 내야 하는 채점 답변의 모양을 정하고, 그 답변을 판정으로 바꾼다.
@@ -43,13 +44,19 @@ public class PracticeGradingResponseFormat {
     // 한자나 일본어가 섞이거나, 줄임표로 때우거나, 문장 중간에 끊긴 글을 받지 않는다.
     // 한자를 막으면 "사실을-policy"처럼 한글에 영어를 붙여 쓰기도 해서, 한글에 바로 붙은 영어 낱말과 붙임표도 막는다.
     // 큰따옴표와 역슬래시는 JSON 문자열을 깨뜨릴 수 있어 막는다.
-    private static final String WORD = "[A-Za-z0-9_-]*";
-    private static final String TEXT_PATTERN = "^(?:[A-Za-z0-9]" + WORD + ")?"
-            + "(?:(?:[가-힣ㄱ-ㅎ]*(?:[ ,:;!?'`()\\[\\]{}<>=+*/%~#@&|$^·×÷→≥≤]|[.][A-Za-z0-9 )'])" + WORD + "|[가-힣ㄱ-ㅎ]+[A-Z0-9]+))+"
-            + "[가-힣]*[요다][.]$";
-    private static final int TEXT_MIN_LENGTH = 10;
-    // 길이를 정하지 않으면 판정 이유에 생각을 끝없이 적다가 답변이 잘린다. 시험 채점에서 가장 긴 글이 220자쯤이었다
-    private static final int TEXT_MAX_LENGTH = 300;
+    // "방식을 adopted하고"처럼 한국어 자리에 영어를 쓰기도 해서, 영어 낱말은 LLM이 받은 글에 있는 것만 쓰게 한다.
+    // SQL, UTC처럼 대문자로만 된 말과 60kg, 300ms처럼 숫자에 붙은 단위는 받은 글에 없어도 쓸 수 있다.
+    // 길이를 정하지 않으면 판정 이유에 생각을 끝없이 적다가 답변이 잘린다. 띄어쓰기나 기호로 나뉜 토막을 90개까지, 300자쯤 쓰게 한다.
+    // maxLength로 길이를 정하면 받은 글에 긴 영어 낱말이 있을 때 LLM 서버가 이 모양을 다루지 못해 채점이 실패한다.
+    private static final String TEXT_PATTERN = "^WORD?"
+            + "(?:[가-힣ㄱ-ㅎ]{0,20}(?:[ ,:;!?'`()\\[\\]{}<>=+*/%~#@&|$^·×÷→≥≤]WORD?|[.](?:WORD|[ )']WORD?))|[가-힣ㄱ-ㅎ]{1,20}[A-Z0-9]{1,20}){2,90}"
+            + "[가-힣]{0,20}[요다][.]$";
+    private static final String COMMON_WORD = "[A-Z0-9_-]{1,40}|[0-9]{1,20}[A-Za-z]{1,3}";
+    private static final String ANY_WORD = "[A-Za-z0-9_-]{1,40}";
+    private static final Pattern ENGLISH_WORD = Pattern.compile("[A-Za-z0-9_-]*[a-z][A-Za-z0-9_-]*");
+    // 낱말이 이보다 많으면 답변 모양이 너무 커지므로 아무 낱말이나 쓰게 한다
+    private static final int MAX_WORD_COUNT = 300;
+    private static final int MAX_WORD_LENGTH = 40;
 
     // 따져 보는 글이 끝없이 길어져 답변이 잘리는 것을 막는다
     private static final int ANALYSIS_MAX_LENGTH = 1000;
@@ -78,20 +85,24 @@ public class PracticeGradingResponseFormat {
      *
      * 답안에 정답 값이 없는 FIND 항목은 met과 reason을 정해진 값으로만 낼 수 있다.
      * JUDGE 항목의 evidence는 답안에 있는 문장 중에서만 고를 수 있다.
+     * 판정 이유와 총평의 영어 낱말은 userPrompt에 있는 것만 쓸 수 있다. 낱말이 너무 많으면 막지 않는다.
      *
      * @param practiceCriteriaList 문제의 평가 항목
      * @param answer 참여자의 답안
+     * @param userPrompt LLM에 보낼 입력. 문제와 평가 항목, 답안이 들어 있다
      * @return LLM 서버에 넘길 JSON 스키마
      * */
-    public Map<String, Object> schema(List<PracticeCriteria> practiceCriteriaList, String answer) {
+    public Map<String, Object> schema(List<PracticeCriteria> practiceCriteriaList, String answer, String userPrompt) {
+        Map<String, Object> textSchema = textSchema(userPrompt);
+
         Map<String, Object> properties = new LinkedHashMap<>();
         properties.put(ANALYSIS, Map.of("type", "string", "pattern", ANALYSIS_PATTERN, "maxLength", ANALYSIS_MAX_LENGTH));
 
         for (PracticeCriteria practiceCriteria : practiceCriteriaList) {
-            properties.put(ITEM_PREFIX + practiceCriteria.getPracticeCriteriaId(), itemSchema(practiceCriteria, answer));
+            properties.put(ITEM_PREFIX + practiceCriteria.getPracticeCriteriaId(), itemSchema(practiceCriteria, answer, textSchema));
         }
 
-        properties.put(SUMMARY, textSchema());
+        properties.put(SUMMARY, textSchema);
 
         return objectSchema(properties);
     }
@@ -120,7 +131,7 @@ public class PracticeGradingResponseFormat {
         return new PracticeGradingResult(practiceJudgments, displayText(root.get(SUMMARY)));
     }
 
-    private Map<String, Object> itemSchema(PracticeCriteria practiceCriteria, String answer) {
+    private Map<String, Object> itemSchema(PracticeCriteria practiceCriteria, String answer, Map<String, Object> textSchema) {
         Map<String, Object> properties = new LinkedHashMap<>();
 
         if (practiceCriteria.getItemType() == CriteriaType.FIND) {
@@ -140,7 +151,7 @@ public class PracticeGradingResponseFormat {
             }
         }
 
-        properties.put(REASON, textSchema());
+        properties.put(REASON, textSchema);
 
         return objectSchema(properties);
     }
@@ -168,9 +179,20 @@ public class PracticeGradingResponseFormat {
                 .toList();
     }
 
-    private Map<String, Object> textSchema() {
-        return Map.of("type", "string", "pattern", TEXT_PATTERN,
-                "minLength", TEXT_MIN_LENGTH, "maxLength", TEXT_MAX_LENGTH);
+    private Map<String, Object> textSchema(String userPrompt) {
+        List<String> words = ENGLISH_WORD.matcher(userPrompt).results()
+                .map(MatchResult::group)
+                .filter(word -> word.length() <= MAX_WORD_LENGTH)
+                .distinct()
+                .collect(Collectors.toCollection(ArrayList::new));
+
+        String allowedWord = ANY_WORD;
+        if (words.size() <= MAX_WORD_COUNT) {
+            words.add(COMMON_WORD);
+            allowedWord = String.join("|", words);
+        }
+
+        return Map.of("type", "string", "pattern", TEXT_PATTERN.replace("WORD", "(?:" + allowedWord + ")"));
     }
 
     // 적힌 순서대로 모든 값을 반드시 내고, 적히지 않은 값은 내지 못하게 한다.

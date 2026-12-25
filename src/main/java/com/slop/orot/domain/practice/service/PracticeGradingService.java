@@ -116,10 +116,11 @@ public class PracticeGradingService {
                     .findByPracticeProblemOrderByPracticeCriteriaIdAsc(practiceSubmission.getPracticeProblem());
 
             // 2. LLM에 판정을 받아 점수 계산과 결과 저장
+            String userPrompt = practiceGradingPromptBuilder.userPrompt(practiceSubmission, practiceCriteriaList);
             judgeAndScore(practiceSubmissionId,
                     practiceGradingPromptBuilder.systemPrompt(),
-                    practiceGradingPromptBuilder.userPrompt(practiceSubmission, practiceCriteriaList),
-                    practiceGradingResponseFormat.schema(practiceCriteriaList, practiceSubmission.getContent()));
+                    userPrompt,
+                    practiceGradingResponseFormat.schema(practiceCriteriaList, practiceSubmission.getContent(), userPrompt));
 
             // 3. 통과했으면 마을 포인트 지급
             rewardPoint(practiceSubmissionId);

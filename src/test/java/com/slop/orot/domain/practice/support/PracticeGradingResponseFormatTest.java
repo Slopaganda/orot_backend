@@ -13,6 +13,8 @@ import tools.jackson.databind.json.JsonMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -27,7 +29,7 @@ class PracticeGradingResponseFormatTest {
     @DisplayName("스키마는 따져 보는 칸, 평가 항목, 총평을 이 순서로 모두 내게 하고 다른 값은 막는다")
     @SuppressWarnings("unchecked")
     void schema_requiresAnalysisItemsAndSummaryInOrder() {
-        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.");
+        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.", "3020ms다.");
 
         assertThat(schema.get("type")).isEqualTo("object");
         assertThat(schema.get("additionalProperties")).isEqualTo(false);
@@ -41,7 +43,7 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_itemsFollowCriteriaType() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.").get("properties");
+                .schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.", "3020ms다.").get("properties");
 
         Map<String, Object> find = (Map<String, Object>) properties.get("item_1");
         assertThat((List<String>) find.get("required")).containsExactly("met", "reason");
@@ -105,7 +107,7 @@ class PracticeGradingResponseFormatTest {
     // 조건 하나의 결과로 낼 수 있는 모양(충족, 충족 아님)의 속성을 차례로 꺼낸다
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> checkChoices(String answer) {
-        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(judgeCriteria()), answer);
+        Map<String, Object> schema = practiceGradingResponseFormat.schema(List.of(judgeCriteria()), answer, answer);
         for (String name : List.of("properties", "item_2", "properties", "check_1")) {
             schema = (Map<String, Object>) schema.get(name);
         }
@@ -120,12 +122,13 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_analysisIsNotPlaceholderAndTextsAreLimited() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria()), "3020ms다.").get("properties");
+                .schema(List.of(findCriteria()), "3020ms다.", "3020ms다.").get("properties");
         Map<String, Object> analysis = (Map<String, Object>) properties.get("analysis");
         Pattern pattern = Pattern.compile((String) analysis.get("pattern"));
 
         assertThat(analysis.get("maxLength")).isEqualTo(1000);
-        assertThat(((Map<String, Object>) properties.get("summary")).get("maxLength")).isEqualTo(300);
+        assertThat(summaryPattern("3020ms다.").matcher("값을 ".repeat(90) + "적었어요.").matches()).isTrue();
+        assertThat(summaryPattern("3020ms다.").matcher("값을 ".repeat(91) + "적었어요.").matches()).isFalse();
         assertThat(pattern.matcher("...").matches()).isFalse();
         assertThat(pattern.matcher("…").matches()).isFalse();
         assertThat(pattern.matcher("조건 1: 3020ms를 적음.\n조건 2: 없음").matches()).isTrue();
@@ -136,7 +139,8 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_textPatternRejectsPlaceholders() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria()), "3020ms다.").get("properties");
+                .schema(List.of(findCriteria()), "3020ms다.",
+                        "3020 ms. application.yml의 timezone은 Asia/Seoul이고 user-id로 찾는다. if (orderAmount > 40000)").get("properties");
         Map<String, Object> summary = (Map<String, Object>) properties.get("summary");
         Map<String, Object> reason = (Map<String, Object>)
                 ((Map<String, Object>) ((Map<String, Object>) properties.get("item_1")).get("properties")).get("reason");
@@ -162,6 +166,46 @@ class PracticeGradingResponseFormatTest {
     }
 
     @Test
+    @DisplayName("판정 이유와 총평의 영어 낱말은 LLM이 받은 글에 있는 것과 대문자 말, 숫자에 붙은 단위만 쓰게 한다")
+    void schema_textPatternAllowsOnlyGivenEnglishWords() {
+        Pattern pattern = summaryPattern("Redis에 담은 refund_status를 cron으로 지운다.");
+
+        for (String text : List.of("Redis에 담은 값을 cron이 지운다고 적었어요.", "`SELECT refund_status`로 확인했어요.",
+                "UTC와 한국 시각의 차이를 적었어요.", "60kg과 300ms, 1.5배를 비교했어요.", "처리량이 -3% 줄었다고 적었어요.")) {
+            assertThat(pattern.matcher(text).matches()).as(text).isTrue();
+        }
+        for (String text : List.of("큰 AI로 보내는 방식을 adopted하고 금액을 적었어요.", "Additionally 손님이 할 일을 적었어요.",
+                "다른 물건으로 Seen다고 적었어요.", "근거로.compare하지 않았어요.", "평균을 simply 나눈 값이에요.", "Redisson을 적었어요.")) {
+            assertThat(pattern.matcher(text).matches()).as(text).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("LLM이 받은 글에 영어 낱말이 없어도 줄임표는 받지 않고, 너무 많으면 영어 낱말을 막지 않는다")
+    void schema_textPatternWithoutOrTooManyEnglishWords() {
+        Pattern withoutWord = summaryPattern("주문 3건을 확인한다.");
+        assertThat(withoutWord.matcher("주문 3건을 모두 확인했어요.").matches()).isTrue();
+        assertThat(withoutWord.matcher("답안에는 ... 만 적혀 있어요.").matches()).isFalse();
+        assertThat(withoutWord.matcher("방식을 adopted하고 적었어요.").matches()).isFalse();
+
+        String words = IntStream.range(0, 300).mapToObj(i -> "word" + i).collect(Collectors.joining(" "));
+        assertThat(summaryPattern(words).matcher("방식을 adopted하고 적었어요.").matches()).isFalse();
+
+        Pattern tooManyWords = summaryPattern(words + " one-more");
+        assertThat(tooManyWords.matcher("방식을 adopted하고 적었어요.").matches()).isTrue();
+        assertThat(tooManyWords.matcher("답안에는 ... 만 적혀 있어요.").matches()).isFalse();
+    }
+
+    // LLM에 보낼 입력이 userPrompt일 때 총평이 지켜야 하는 모양을 꺼낸다
+    @SuppressWarnings("unchecked")
+    private Pattern summaryPattern(String userPrompt) {
+        Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
+                .schema(List.of(findCriteria()), "3020ms다.", userPrompt).get("properties");
+
+        return Pattern.compile((String) ((Map<String, Object>) properties.get("summary")).get("pattern"));
+    }
+
+    @Test
     @DisplayName("판정 이유나 총평이 줄임표로 끊기거나 채점 용어가 섞였으면 읽지 않는다")
     void parse_brokenText_throws() {
         for (String text : List.of("답안에는 ... 만 있어요.", "met: true? Hmm. The rule: 맞아요.",
@@ -180,7 +224,7 @@ class PracticeGradingResponseFormatTest {
     @SuppressWarnings("unchecked")
     void schema_valueNotInAnswer_isFixed() {
         Map<String, Object> properties = (Map<String, Object>) practiceGradingResponseFormat
-                .schema(List.of(findCriteria()), "302ms다.").get("properties");
+                .schema(List.of(findCriteria()), "302ms다.", "302ms다.").get("properties");
         Map<String, Object> find = (Map<String, Object>) ((Map<String, Object>) properties.get("item_1")).get("properties");
 
         assertThat(find.get("met")).isEqualTo(Map.of("type", "boolean", "enum", List.of(false)));
@@ -192,7 +236,7 @@ class PracticeGradingResponseFormatTest {
     @DisplayName("스키마는 JSON으로 바꿔 보낼 수 있다")
     void schema_serializesToJson() {
         String json = jsonMapper.writeValueAsString(
-                practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다."));
+                practiceGradingResponseFormat.schema(List.of(findCriteria(), judgeCriteria()), "3020ms다.", "3020ms다."));
 
         assertThat(json).startsWith("{\"type\":\"object\",\"properties\":{\"analysis\":{");
         assertThat(json).contains("\"maxLength\":1000", "\"item_1\":");
