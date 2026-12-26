@@ -5,6 +5,7 @@ import com.slop.orot.domain.member.entity.SocialProvider;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface SocialAccountRepository extends JpaRepository<SocialAccount, Long> {
@@ -12,5 +13,5 @@ public interface SocialAccountRepository extends JpaRepository<SocialAccount, Lo
     @EntityGraph(attributePaths = "member")
     Optional<SocialAccount> findByProviderAndProviderUserId(SocialProvider provider, String providerUserId);
 
-    boolean existsByMember_MemberIdAndProvider(Long memberId, SocialProvider provider);
+    List<SocialAccount> findByMember_MemberIdOrderBySocialAccountId(Long memberId);
 }

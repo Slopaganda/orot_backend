@@ -18,7 +18,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * [AUTH-008] 소셜 로그인 뒤 가입·연결 API
+ * [AUTH-008] 소셜 로그인 뒤 가입 API
  * 로그인 시작(/api/auth/oauth2/authorize/{provider})과 콜백은 Spring Security가 처리한다.
  */
 @RestController
@@ -34,7 +34,7 @@ public class SocialAuthController {
      * 진행 중인 소셜 가입 조회 API
      *
      * @param signupToken 쿠키에 담긴 가입용 토큰
-     * @return 소셜 서비스, 이메일, 다음 단계
+     * @return 소셜 서비스, 이메일, 다음 단계, 이미 가입한 회원의 로그인 방법
      */
     @GetMapping("/signup")
     public ResponseEntity<SocialSignupResponse> getPending(
@@ -61,7 +61,7 @@ public class SocialAuthController {
      *
      * @param signupToken 쿠키에 담긴 가입용 토큰
      * @param request     이메일과 6자리 인증번호
-     * @return 소셜 서비스, 이메일, 다음 단계
+     * @return 소셜 서비스, 이메일, 다음 단계, 이미 가입한 회원의 로그인 방법
      */
     @PostMapping("/email/verify")
     public ResponseEntity<SocialSignupResponse> verifyEmail(
@@ -81,23 +81,9 @@ public class SocialAuthController {
     public ResponseEntity<LoginResponse> signup(
             @CookieValue(name = SocialSignupCookieFactory.COOKIE_NAME, required = false) String signupToken,
             @Valid @RequestBody SocialSignupRequest request) {
-        return toTokenResponse(HttpStatus.CREATED, socialLoginService.signup(signupToken, request.nickname()));
-    }
+        TokenResult tokenResult = socialLoginService.signup(signupToken, request.nickname());
 
-    /**
-     * 기존 회원에 소셜 계정 연결 API. 연결하면 바로 로그인된다.
-     *
-     * @param signupToken 쿠키에 담긴 가입용 토큰
-     * @return Access Token과 역할
-     */
-    @PostMapping("/link")
-    public ResponseEntity<LoginResponse> link(
-            @CookieValue(name = SocialSignupCookieFactory.COOKIE_NAME, required = false) String signupToken) {
-        return toTokenResponse(HttpStatus.OK, socialLoginService.link(signupToken));
-    }
-
-    private ResponseEntity<LoginResponse> toTokenResponse(HttpStatus status, TokenResult tokenResult) {
-        return ResponseEntity.status(status)
+        return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.SET_COOKIE,
                         refreshTokenCookieFactory.create(tokenResult.refreshToken()).toString(),
                         socialSignupCookieFactory.expire().toString())

@@ -87,7 +87,7 @@ class SocialAuthSecurityTest {
     @DisplayName("가입용 쿠키로 진행 중인 소셜 가입을 조회한다")
     void getPending() throws Exception {
         given(socialLoginService.getPending("token")).willReturn(
-                new SocialSignupResponse(SocialProvider.NAVER, "a@naver.com", SocialSignupStep.VERIFY_EMAIL));
+                new SocialSignupResponse(SocialProvider.NAVER, "a@naver.com", SocialSignupStep.VERIFY_EMAIL, null));
 
         mockMvc.perform(get("/api/auth/social/signup").cookie(new Cookie("social_signup", "token")))
                 .andExpect(status().isOk())

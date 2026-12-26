@@ -34,10 +34,16 @@ class SocialProfileMapperTest {
     }
 
     @Test
-    @DisplayName("카카오는 이메일 없이 ID만 쓴다")
+    @DisplayName("카카오는 이메일이 오지 않아도 되고, 왔으면 카카오가 확인한 유효한 이메일만 믿는다")
     void kakao() {
         assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 12345678901L)))
                 .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "12345678901", null, false));
+        assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 1, "kakao_account",
+                Map.of("email", "a@kakao.com", "is_email_valid", true, "is_email_verified", true))))
+                .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "1", "a@kakao.com", true));
+        assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 1, "kakao_account",
+                Map.of("email", "a@kakao.com", "is_email_valid", false, "is_email_verified", true)))
+                .emailTrusted()).isFalse();
     }
 
     @Test

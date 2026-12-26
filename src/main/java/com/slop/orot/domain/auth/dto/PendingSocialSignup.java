@@ -20,6 +20,11 @@ public record PendingSocialSignup(
                 profile.email(), profile.emailTrusted(), false);
     }
 
+    // 소셜 서비스나 인증번호로 본인 이메일임을 확인했는지 여부
+    public boolean hasConfirmedEmail() {
+        return emailTrusted || emailVerified;
+    }
+
     public PendingSocialSignup verified(String verifiedEmail) {
         return new PendingSocialSignup(provider, providerUserId, verifiedEmail, emailTrusted, true);
     }

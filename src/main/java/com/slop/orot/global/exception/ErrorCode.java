@@ -33,7 +33,7 @@ public enum ErrorCode {
 
     // 소셜 로그인 에러
     SOCIAL_SIGNUP_EXPIRED(HttpStatus.BAD_REQUEST, "소셜 로그인 정보가 만료되었습니다. 다시 로그인해 주세요."),
-    SOCIAL_LINK_ROLE_MISMATCH(HttpStatus.CONFLICT, "개인 회원이 아닌 계정의 이메일입니다. 다른 이메일을 사용해 주세요."),
+    SOCIAL_EMAIL_MISMATCH(HttpStatus.BAD_REQUEST, "소셜 서비스에서 받은 이메일만 사용할 수 있습니다."),
     SOCIAL_ALREADY_LINKED(HttpStatus.CONFLICT, "이미 연결된 소셜 계정이 있습니다."),
 
     // 인증, 권한 에러
