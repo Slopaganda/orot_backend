@@ -7,10 +7,11 @@ import com.slop.orot.domain.member.entity.Role;
 import java.time.LocalDateTime;
 
 /**
- * 관리자에게 보여 주는 회원 정보. 이메일과 닉네임은 담지 않는다.
+ * 관리자에게 보여 주는 회원 정보(관리자 전용). 계정을 알아볼 수 있게 이메일을 담고, 닉네임은 담지 않는다.
  */
 public record AdminMemberResponse(
         Long memberId,
+        String email,
         Role role,
         MemberStatus status,
         LocalDateTime createdAt
@@ -24,6 +25,7 @@ public record AdminMemberResponse(
     public static AdminMemberResponse from(Member member) {
         return new AdminMemberResponse(
                 member.getMemberId(),
+                member.getEmail(),
                 member.getRole(),
                 member.getStatus(),
                 member.getCreatedAt());
