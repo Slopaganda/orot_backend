@@ -1,5 +1,7 @@
 package com.slop.orot.domain.chatbot.service;
 
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
@@ -7,6 +9,7 @@ import com.slop.orot.domain.chatbot.entity.ChatRole;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
 import com.slop.orot.domain.chatbot.repository.ChatMessageRepository;
 import com.slop.orot.domain.chatbot.repository.ChatSessionRepository;
+import com.slop.orot.domain.chatbot.support.ConsultScript;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
@@ -16,6 +19,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -71,13 +75,45 @@ public class ChatHistoryService {
      */
     @Transactional
     public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer) {
-        User user = findUser(memberId);
-        ChatSession session = sessionId == null
-                ? chatSessionRepository.save(ChatSession.builder().user(user).firstQuestion(question).build())
-                : chatSessionRepository.findOwnForUpdate(sessionId, user.getUserId())
-                        .orElseThrow(() -> new BusinessException(ErrorCode.CHAT_SESSION_NOT_FOUND));
+        ChatSession session = openSession(memberId, sessionId, question);
         chatMessageRepository.save(message(session, ChatRole.USER, question));
         return chatMessageRepository.save(message(session, ChatRole.ASSISTANT, answer));
+    }
+
+    /**
+     * 끝까지 마친 분야 상담을 저장한다. 챗봇이 한 말은 요청에서 받지 않고 서버가 만든다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param request  대화방 ID(없으면 새 대화)와 답 3개
+     * @return 저장한 대화방
+     * @throws BusinessException 참여자가 아니면 ACCESS_DENIED, 내 대화방이 아니면 CHAT_SESSION_NOT_FOUND
+     */
+    @Transactional
+    public ChatConsultSaveResponse saveConsult(Long memberId, ChatConsultSaveRequest request) {
+        List<ChatConsultSaveRequest.Answer> answers = request.answers();
+        ConsultScript.Result result =
+                ConsultScript.recommend(answers.stream().map(ChatConsultSaveRequest.Answer::field).toList());
+        ChatSession session = openSession(memberId, request.sessionId(), "분야 상담: " + result.field());
+
+        // 질문과 답변이 번갈아 나오게 상담을 시작하는 말부터 저장한다
+        List<ChatMessage> messages = new ArrayList<>();
+        messages.add(message(session, ChatRole.USER, ConsultScript.START));
+        for (int i = 0; i < answers.size(); i++) {
+            messages.add(message(session, ChatRole.ASSISTANT, ConsultScript.QUESTIONS.get(i)));
+            messages.add(message(session, ChatRole.USER, answers.get(i).content().strip()));
+        }
+        messages.add(message(session, ChatRole.ASSISTANT, result.message()));
+        chatMessageRepository.saveAll(messages);
+        return new ChatConsultSaveResponse(session.getChatSessionId());
+    }
+
+    // 저장할 대화방을 연다. ID가 없으면 새로 만들고, 있으면 다른 저장과 섞이지 않게 잠근다
+    private ChatSession openSession(Long memberId, Long sessionId, String title) {
+        User user = findUser(memberId);
+        return sessionId == null
+                ? chatSessionRepository.save(ChatSession.builder().user(user).title(title).build())
+                : chatSessionRepository.findOwnForUpdate(sessionId, user.getUserId())
+                        .orElseThrow(() -> new BusinessException(ErrorCode.CHAT_SESSION_NOT_FOUND));
     }
 
     // 최근 것부터 정해진 개수만 읽고, 대화 순서로 뒤집는다

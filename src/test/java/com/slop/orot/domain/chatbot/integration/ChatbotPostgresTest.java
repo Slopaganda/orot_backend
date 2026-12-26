@@ -45,6 +45,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
@@ -138,6 +139,34 @@ class ChatbotPostgresTest {
     }
 
     @Test
+    @DisplayName("분야 상담을 순서대로 저장하고, 이어서 질문하면 같은 대화방에 쌓인다")
+    void consult() throws Exception {
+        saveConsult(memberId, null).andExpect(status().isCreated());
+        long sessionId = jdbc.queryForObject("SELECT chat_session_id FROM tbl_chat_session", Long.class);
+
+        mockMvc.perform(get("/api/chatbot/sessions").with(login(memberId)))
+                .andExpect(jsonPath("$[0].title").value("분야 상담: 백엔드"));
+        mockMvc.perform(get("/api/chatbot/sessions/{id}/messages", sessionId).with(login(memberId)))
+                .andExpect(jsonPath("$[*].role", contains("USER", "ASSISTANT", "USER", "ASSISTANT",
+                        "USER", "ASSISTANT", "USER", "ASSISTANT")))
+                .andExpect(jsonPath("$[2].content").value("첫 답"))
+                .andExpect(jsonPath("$[4].content").value("둘째 답"))
+                .andExpect(jsonPath("$[6].content").value("셋째 답"));
+
+        given(documentStore.search(anyString(), anyInt())).willReturn(List.of());
+        given(aiClient.answer(anyString(), argThat(history -> history.size() == 8), anyString()))
+                .willReturn(new ChatbotAiClient.Result("답변", List.of()));
+        ask(memberId, sessionId, "더 알려 주세요").andExpect(status().isCreated());
+        saveConsult(memberId, sessionId).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sessionId").value(sessionId));
+        assertThat(count("tbl_chat_session")).isEqualTo(1);
+        assertThat(count("tbl_chat_message")).isEqualTo(18);
+
+        saveConsult(otherMemberId, sessionId).andExpect(status().isNotFound());
+        assertThat(count("tbl_chat_message")).isEqualTo(18);
+    }
+
+    @Test
     @DisplayName("답변에 실패하면 빈 대화방도 질문도 남지 않는다")
     void failureLeavesNothing() throws Exception {
         given(documentStore.search(anyString(), anyInt())).willReturn(List.of());
@@ -194,6 +223,14 @@ class ChatbotPostgresTest {
         body.put("content", content);
         return mockMvc.perform(post("/api/chatbot/messages").with(login(memberId))
                 .contentType(MediaType.APPLICATION_JSON).content(new JsonMapper().writeValueAsString(body)));
+    }
+
+    private ResultActions saveConsult(long memberId, Long sessionId) throws Exception {
+        return mockMvc.perform(post("/api/chatbot/consults").with(login(memberId))
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"sessionId":%s,"answers":[{"content":"첫 답","field":"백엔드"},
+                        {"content":"둘째 답","field":"보안"},{"content":"셋째 답","field":"백엔드"}]}
+                        """.formatted(sessionId)));
     }
 
     private static RequestPostProcessor login(long memberId) {

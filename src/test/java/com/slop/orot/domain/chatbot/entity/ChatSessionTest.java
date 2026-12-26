@@ -23,6 +23,6 @@ class ChatSessionTest {
     }
 
     private static String title(String question) {
-        return ChatSession.builder().firstQuestion(question).build().getTitle();
+        return ChatSession.builder().title(question).build().getTitle();
     }
 }

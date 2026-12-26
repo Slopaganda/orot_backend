@@ -137,7 +137,7 @@ class ChatbotServiceTest {
     }
 
     private static ChatMessage savedAnswer() {
-        ChatSession session = ChatSession.builder().firstQuestion("질문").build();
+        ChatSession session = ChatSession.builder().title("질문").build();
         ReflectionTestUtils.setField(session, "chatSessionId", SESSION_ID);
         ChatMessage message = ChatMessage.builder().chatSession(session).role(ChatRole.ASSISTANT).content("답변").build();
         ReflectionTestUtils.setField(message, "chatMessageId", 20L);
