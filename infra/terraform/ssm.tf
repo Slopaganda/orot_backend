@@ -129,3 +129,30 @@ resource "aws_ssm_parameter" "otlp_authorization" {
   value_wo         = var.otlp_authorization
   value_wo_version = 2
 }
+
+## 소셜 로그인·사업자 확인 키
+variable "app_secrets" {
+  type      = map(string)
+  sensitive = true
+  ephemeral = true
+}
+
+resource "aws_ssm_parameter" "app_secrets" {
+  # 등록할 이름 목록 (값은 terraform.tfvars)
+  for_each = toset([
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GITHUB_CLIENT_ID",
+    "GITHUB_CLIENT_SECRET",
+    "KAKAO_CLIENT_ID",
+    "KAKAO_CLIENT_SECRET",
+    "NAVER_CLIENT_ID",
+    "NAVER_CLIENT_SECRET",
+    "NTS_SERVICE_KEY",
+  ])
+
+  name             = "/orot/backend/${each.key}"
+  type             = "SecureString"
+  value_wo         = var.app_secrets[each.key]
+  value_wo_version = 1
+}
