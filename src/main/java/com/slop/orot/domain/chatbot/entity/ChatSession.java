@@ -36,14 +36,14 @@ public class ChatSession {
     private LocalDateTime createdAt;
 
     @Builder
-    private ChatSession(User user, String firstQuestion) {
+    private ChatSession(User user, String title) {
         this.user = user;
-        this.title = toTitle(firstQuestion);
+        this.title = toTitle(title);
     }
 
-    // 첫 질문을 한 줄로 만들어 앞부분만 쓴다. 이모지가 반으로 잘리지 않게 문자(코드 포인트) 단위로 센다
-    private static String toTitle(String firstQuestion) {
-        String line = firstQuestion.strip().replaceAll("(?U)\\s+", " ");
+    // 첫 질문처럼 긴 글도 들어올 수 있어 한 줄로 만들어 앞부분만 쓴다. 이모지가 반으로 잘리지 않게 문자(코드 포인트) 단위로 센다
+    private static String toTitle(String text) {
+        String line = text.strip().replaceAll("(?U)\\s+", " ");
         if (line.codePointCount(0, line.length()) <= MAX_TITLE_LENGTH) {
             return line;
         }

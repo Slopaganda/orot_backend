@@ -1,6 +1,8 @@
 package com.slop.orot.domain.chatbot.controller;
 
 import com.slop.orot.domain.chatbot.dto.ChatAnswerResponse;
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
@@ -40,6 +42,20 @@ public class ChatbotController {
     public ResponseEntity<ChatAnswerResponse> send(@AuthenticationPrincipal Long memberId,
                                                    @Valid @RequestBody ChatMessageSendRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(chatbotService.answer(memberId, request));
+    }
+
+    /**
+     * 분야 상담 저장 API
+     * 질문 3개에 모두 답했을 때 한 번 부른다. AI를 부르지 않는다.
+     *
+     * @param memberId 로그인한 회원 ID (Access Token에서 꺼냄)
+     * @param request  대화방 ID(없으면 새 대화)와 답 3개
+     * @return 201, 저장한 대화방 ID
+     */
+    @PostMapping("/consults")
+    public ResponseEntity<ChatConsultSaveResponse> saveConsult(@AuthenticationPrincipal Long memberId,
+                                                               @Valid @RequestBody ChatConsultSaveRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(chatHistoryService.saveConsult(memberId, request));
     }
 
     /**

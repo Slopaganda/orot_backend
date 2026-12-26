@@ -3,6 +3,8 @@ package com.slop.orot.domain.chatbot.controller;
 import com.slop.orot.domain.auth.support.SocialLoginHandler;
 import com.slop.orot.domain.auth.support.SocialUserService;
 import com.slop.orot.domain.chatbot.dto.ChatAnswerResponse;
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
+import com.slop.orot.domain.chatbot.dto.ChatConsultSaveResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.service.ChatHistoryService;
 import com.slop.orot.domain.chatbot.service.ChatbotService;
@@ -91,6 +93,41 @@ class ChatbotControllerTest {
                 .andExpect(jsonPath("$.sources[0].type").value("GUIDE"))
                 .andExpect(jsonPath("$.sources[0].problemId").isEmpty())
                 .andExpect(jsonPath("$.sources[1].problemId").value(7));
+    }
+
+    @Test
+    @DisplayName("상담을 저장하면 대화방 ID를 내려준다")
+    void consult() throws Exception {
+        given(chatHistoryService.saveConsult(701L, new ChatConsultSaveRequest(null, List.of(
+                new ChatConsultSaveRequest.Answer("화면", "프론트엔드"),
+                new ChatConsultSaveRequest.Answer("서버", "DevOps"),
+                new ChatConsultSaveRequest.Answer("모델", "AI"))))).willReturn(new ChatConsultSaveResponse(10L));
+
+        mockMvc.perform(consult("""
+                        {"sessionId":null,"answers":[{"content":"화면","field":"프론트엔드"},
+                        {"content":"서버","field":"DevOps"},{"content":"모델","field":"AI"}]}
+                        """).with(login("USER")))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sessionId").value(10));
+    }
+
+    @ParameterizedTest
+    @DisplayName("답이 3개가 아니거나 비었거나 없는 분야면 400")
+    @ValueSource(strings = {
+            "{}",
+            "{\"answers\":[{\"content\":\"답\",\"field\":\"AI\"}]}",
+            "{\"answers\":[null,null,null]}",
+            "{\"answers\":[{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\" \",\"field\":\"AI\"}]}",
+            "{\"answers\":[{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\"답\"}]}",
+            "{\"answers\":[{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\"답\",\"field\":\"AI\"},{\"content\":\"답\",\"field\":\"게임\"}]}"
+    })
+    void invalidConsult(String body) throws Exception {
+        mockMvc.perform(consult(body).with(login("USER"))).andExpect(status().isBadRequest());
+        verifyNoInteractions(chatHistoryService);
+    }
+
+    private static MockHttpServletRequestBuilder consult(String body) {
+        return post("/api/chatbot/consults").contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     private static MockHttpServletRequestBuilder question(String body) {
