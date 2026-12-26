@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class ProblemServiceTest {
@@ -71,6 +72,9 @@ class ProblemServiceTest {
     @Test
     @DisplayName("탈락 기준만 있고 꼭 포함할 내용이 없으면 게시하지 않는다")
     void publishWithoutRequiredCriteria() {
+        // 다른 게시 조건은 모두 채워, 평가 기준 때문에 막히는지만 확인한다. 정상 흐름에서는 불리지 않아 lenient로 둔다.
+        lenient().when(problemFieldRepository.existsByProblem(problem)).thenReturn(true);
+
         assertThatThrownBy(() -> problemService.publishProblem(MEMBER_ID, PROBLEM_ID,
                 request("통과하려면 꼭 포함돼야 해요\n-\n\n이런 내용이 있으면 탈락이에요\n- 데이터 삭제")))
                 .isInstanceOf(BusinessException.class)
