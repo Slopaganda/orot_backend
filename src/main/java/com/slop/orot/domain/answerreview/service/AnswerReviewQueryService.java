@@ -11,6 +11,7 @@ import com.slop.orot.domain.answerreview.dto.ReviewState;
 import com.slop.orot.domain.answerreview.entity.ContactRequest;
 import com.slop.orot.domain.answerreview.repository.AnswerReviewStatsRepository;
 import com.slop.orot.domain.answerreview.repository.ContactRequestRepository;
+import com.slop.orot.domain.answerreview.repository.FavoriteSubmissionRepository;
 import com.slop.orot.domain.answerreview.repository.ProblemReviewStats;
 import com.slop.orot.domain.answerreview.repository.ReviewTotals;
 import com.slop.orot.domain.company.entity.Company;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -52,6 +54,7 @@ public class AnswerReviewQueryService {
     private final SubmissionFileRepository submissionFileRepository;
     private final EvaluationRepository evaluationRepository;
     private final ContactRequestRepository contactRequestRepository;
+    private final FavoriteSubmissionRepository favoriteSubmissionRepository;
     private final AnswerReviewStatsRepository answerReviewStatsRepository;
     private final CriteriaParser criteriaParser;
     private final FileStorage fileStorage;
@@ -170,7 +173,7 @@ public class AnswerReviewQueryService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND));
     }
 
-    // 통과 답안을 제출 순으로 읽고, 평가 시각과 연락처 상태를 한 번씩 모아 붙인다(N+1 방지).
+    // 통과 답안을 제출 순으로 읽고, 평가 시각, 연락처 상태, 관심 풀이 여부를 한 번씩 모아 붙인다(N+1 방지).
     private List<AnswerReviewDetailResponse.PassedSubmission> findPassedSubmissions(Company company, Long problemId) {
         List<Submission> submissions = submissionRepository.findByProblemProblemIdAndStatusOrderBySubmittedAtAsc(
                 problemId, SubmissionStatus.PASSED);
@@ -183,11 +186,13 @@ public class AnswerReviewQueryService {
         Map<Long, ContactRequest> contacts = contactRequestRepository
                 .findByCompanyCompanyIdAndSubmissionSubmissionIdIn(company.getCompanyId(), submissionIds).stream()
                 .collect(Collectors.toMap(c -> c.getSubmission().getSubmissionId(), Function.identity()));
+        Set<Long> favoriteIds = Set.copyOf(favoriteSubmissionRepository.findFavoriteSubmissionIds(submissionIds));
 
         return submissions.stream()
                 .map(s -> AnswerReviewDetailResponse.PassedSubmission.of(s,
                         evaluations.get(s.getSubmissionId()),
-                        ContactResponse.statusOf(contacts.get(s.getSubmissionId()))))
+                        ContactResponse.statusOf(contacts.get(s.getSubmissionId())),
+                        favoriteIds.contains(s.getSubmissionId())))
                 .toList();
     }
 }
