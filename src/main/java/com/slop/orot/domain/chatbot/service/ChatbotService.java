@@ -1,0 +1,143 @@
+package com.slop.orot.domain.chatbot.service;
+
+import com.slop.orot.domain.chatbot.dto.ChatAnswerResponse;
+import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
+import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
+import com.slop.orot.domain.chatbot.entity.ChatMessage;
+import com.slop.orot.domain.chatbot.entity.ChatRole;
+import com.slop.orot.domain.chatbot.support.ChatbotDocument;
+import com.slop.orot.domain.chatbot.support.ChatbotPromptBuilder;
+import com.slop.orot.global.exception.BusinessException;
+import com.slop.orot.global.exception.ErrorCode;
+import com.slop.orot.infra.ai_external.ChatbotAiClient;
+import jakarta.persistence.EntityManagerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.util.StringUtils;
+
+import java.util.List;
+import java.util.concurrent.Semaphore;
+
+/**
+ * 질문과 가까운 글을 찾아 AI에게 근거로 주고 답변을 받는다.
+ */
+@Slf4j
+@Service
+public class ChatbotService {
+
+    // 답변할 때 AI에게 함께 보여 줄 지난 메시지 수(질문과 답변 5쌍)
+    private static final int MAX_HISTORY = 10;
+
+    private final ChatHistoryService chatHistoryService;
+    private final ChatbotDocumentSearchService searchService;
+    private final ChatbotPromptBuilder promptBuilder;
+    private final ChatbotAiClient aiClient;
+    private final EntityManagerFactory entityManagerFactory;
+
+    // 동시에 AI를 기다릴 수 있는 자리
+    private final Semaphore slots;
+
+    public ChatbotService(ChatHistoryService chatHistoryService,
+                          ChatbotDocumentSearchService searchService,
+                          ChatbotPromptBuilder promptBuilder,
+                          ChatbotAiClient aiClient,
+                          EntityManagerFactory entityManagerFactory,
+                          @Value("${chatbot.max-concurrent}") int maxConcurrent) {
+        this.chatHistoryService = chatHistoryService;
+        this.searchService = searchService;
+        this.promptBuilder = promptBuilder;
+        this.aiClient = aiClient;
+        this.entityManagerFactory = entityManagerFactory;
+        this.slots = new Semaphore(maxConcurrent);
+    }
+
+    /**
+     * 질문에 답하고, 질문과 답변을 저장한다. 답변에 실패하면 아무것도 저장하지 않는다.
+     *
+     * @param memberId 로그인한 회원 ID
+     * @param request  대화방 ID(없으면 새 대화)와 질문
+     * @return 대화방 ID와 답변, 답변에 쓴 근거
+     * @throws BusinessException 동시 질문이 많으면 CHATBOT_BUSY, 답변을 받지 못하면 CHATBOT_ANSWER_FAILED,
+     *                           내 대화방이 아니면 CHAT_SESSION_NOT_FOUND
+     */
+    // AI의 답을 기다리는 동안 DB 트랜잭션을 잡지 않도록 @Transactional을 붙이지 않는다
+    public ChatAnswerResponse answer(Long memberId, ChatMessageSendRequest request) {
+        // DB 연결을 쓰기 전에 자리부터 확인한다. 없으면 기다리지 않고 바로 실패시킨다
+        if (!slots.tryAcquire()) {
+            log.warn("챗봇 동시 질문 제한 초과");
+            throw new BusinessException(ErrorCode.CHATBOT_BUSY);
+        }
+        // 웹 요청에는 응답이 끝날 때까지 DB 연결을 잡는 EntityManager가 붙어 있다(open-in-view).
+        // 답변을 기다리는 몇 초 동안 연결을 쥐고 있지 않도록 떼어 두고, 끝나면 되돌린다
+        Object requestEntityManager = TransactionSynchronizationManager.unbindResourceIfPossible(entityManagerFactory);
+        try {
+            String question = request.content().strip();
+            List<ChatMessageResponse> history =
+                    chatHistoryService.getRecentMessages(memberId, request.sessionId(), MAX_HISTORY);
+
+            Answer answer = askAi(history, question);
+
+            ChatMessage saved =
+                    chatHistoryService.saveAnswer(memberId, request.sessionId(), question, answer.content());
+            return new ChatAnswerResponse(saved.getChatSession().getChatSessionId(), saved.getChatMessageId(),
+                    answer.content(), answer.sources().stream().map(ChatAnswerResponse.Source::from).toList());
+        } finally {
+            if (requestEntityManager != null) {
+                TransactionSynchronizationManager.bindResource(entityManagerFactory, requestEntityManager);
+            }
+            slots.release();
+        }
+    }
+
+    private Answer askAi(List<ChatMessageResponse> history, String question) {
+        try {
+            List<ChatbotDocument> documents = searchService.search(toSearchQuery(history, question));
+            ChatbotAiClient.Result result = aiClient.answer(
+                    promptBuilder.systemPrompt(documents), toAiMessages(history), question);
+            if (!StringUtils.hasText(result.answer())) {
+                throw new IllegalStateException("챗봇 답변이 비어 있습니다.");
+            }
+            return new Answer(result.answer().strip(), pickSources(documents, result.sourceNumbers()));
+        } catch (RuntimeException e) {
+            log.warn("챗봇 답변 실패", e);
+            throw new BusinessException(ErrorCode.CHATBOT_ANSWER_FAILED);
+        }
+    }
+
+    // "그건 어디서 봐요?"처럼 앞 질문이 있어야 뜻이 통하는 질문도 찾을 수 있게, 바로 앞 질문을 붙여 검색한다
+    private static String toSearchQuery(List<ChatMessageResponse> history, String question) {
+        return history.reversed().stream()
+                .filter(message -> message.role() == ChatRole.USER)
+                .findFirst()
+                .map(previous -> previous.content() + "\n" + question)
+                .orElse(question);
+    }
+
+    private static List<Message> toAiMessages(List<ChatMessageResponse> history) {
+        return history.stream()
+                .<Message>map(message -> message.role() == ChatRole.USER
+                        ? new UserMessage(message.content())
+                        : new AssistantMessage(message.content()))
+                .toList();
+    }
+
+    // AI가 답변에 썼다고 고른 번호(1부터)의 글만 근거로 돌려준다. 목록에 없는 번호와 겹친 번호는 버린다
+    private static List<ChatbotDocument> pickSources(List<ChatbotDocument> documents, List<Integer> sourceNumbers) {
+        if (sourceNumbers == null) {
+            return List.of();
+        }
+        return sourceNumbers.stream()
+                .filter(number -> number != null && number >= 1 && number <= documents.size())
+                .distinct()
+                .map(number -> documents.get(number - 1))
+                .toList();
+    }
+
+    private record Answer(String content, List<ChatbotDocument> sources) {
+    }
+}
