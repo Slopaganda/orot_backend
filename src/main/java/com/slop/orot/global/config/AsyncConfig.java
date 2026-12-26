@@ -12,6 +12,7 @@ public class AsyncConfig {
 
     public static final String PRACTICE_GRADING_EXECUTOR = "practiceGradingExecutor";
     public static final String COMPANY_EVALUATION_EXECUTOR = "companyEvaluationExecutor";
+    public static final String CHATBOT_SYNC_EXECUTOR = "chatbotSyncExecutor";
 
     /**
      * 연습 문제 채점을 요청 밖에서 돌리는 실행기
@@ -45,6 +46,21 @@ public class AsyncConfig {
         executor.setCorePoolSize(concurrency);
         executor.setMaxPoolSize(concurrency);
         executor.setThreadNamePrefix("company-evaluation-");
+
+        return executor;
+    }
+
+    /**
+     * 챗봇 검색 글을 원본과 맞추는 일을 스케줄러 밖에서 돌리는 실행기
+     *
+     * @return 한 번에 하나만 돌리는 실행기
+     * */
+    @Bean(CHATBOT_SYNC_EXECUTOR)
+    public ThreadPoolTaskExecutor chatbotSyncExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(1);
+        executor.setThreadNamePrefix("chatbot-sync-");
 
         return executor;
     }

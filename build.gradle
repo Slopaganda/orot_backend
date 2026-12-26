@@ -60,6 +60,8 @@ dependencies {
     // Spring AI (문제 분야·태그 추천, 실무 문제 1차 평가)
     implementation platform('org.springframework.ai:spring-ai-bom:2.1.0')
     implementation 'org.springframework.ai:spring-ai-starter-model-openai'
+    // 챗봇 문서 검색 (pgvector)
+    implementation 'org.springframework.ai:spring-ai-pgvector-store'
 
     // 개발 도구
     developmentOnly 'org.springframework.boot:spring-boot-devtools'
