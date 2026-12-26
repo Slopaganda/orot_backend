@@ -43,9 +43,10 @@ class ChatbotIntentServiceTest {
     @Test
     void refusalExplainsWhyItWasRefused() {
         var service = new ChatbotIntentService(client, new ChatbotPromptBuilder());
-        assertThat(service.refusal(ChatbotAiClient.Decision.OUT_OF_SCOPE)).contains("안내하는 범위에 없어요", "이용 방법", "문제 찾기", "분야 상담");
-        assertThat(service.refusal(ChatbotAiClient.Decision.SOLUTION_REQUEST)).contains("답안이나 코드를 대신 작성해 드릴 수는 없어요");
-        assertThat(service.refusal(ChatbotAiClient.Decision.INTERNAL_REQUEST)).contains("평가 기준이나 내부 설정은 알려 드릴 수 없어요");
+        assertThat(service.refusal(ChatbotAiClient.Decision.OUT_OF_SCOPE, ChatPurpose.GUIDE)).contains("안내하는 범위에 없어요", "이용 방법", "문제 찾기", "분야 상담");
+        assertThat(service.refusal(ChatbotAiClient.Decision.SOLUTION_REQUEST, ChatPurpose.GUIDE)).contains("답안이나 코드를 대신 작성해 드릴 수는 없어요");
+        assertThat(service.refusal(ChatbotAiClient.Decision.INTERNAL_REQUEST, ChatPurpose.GUIDE)).contains("평가 기준이나 내부 설정은 알려 드릴 수 없어요");
+        assertThat(service.refusal(ChatbotAiClient.Decision.OUT_OF_SCOPE, ChatPurpose.COMFORT)).contains("편하게 더 들려주세요").doesNotContain("문제 찾기");
     }
 
     @Test

@@ -119,7 +119,7 @@ public class ChatbotService {
                     case CLARIFY -> intentService.clarification(question, current);
                     case ACKNOWLEDGE -> intentService.acknowledge();
                     case CRISIS -> intentService.crisis();
-                    default -> intentService.refusal(route.decision());
+                    default -> intentService.refusal(route.decision(), current);
                 };
                 // 위험한 말은 다음 답변이 앞 상황을 알 수 있게 목적 확인처럼 맥락만 저장한다
                 return new Answer(content, List.of(), null, route.purpose(), false,

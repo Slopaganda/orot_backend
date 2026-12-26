@@ -57,12 +57,14 @@ public class ChatbotIntentService {
                 });
     }
 
-    // 거절한 이유에 맞는 문구를 돌려준다
-    public String refusal(ChatbotAiClient.Decision decision) {
+    // 거절한 이유에 맞는 문구를 돌려준다. 위로 대화에서는 메뉴를 늘어놓지 않고 하던 이야기로 돌아오게 한다
+    public String refusal(ChatbotAiClient.Decision decision, ChatPurpose purpose) {
         return switch (decision) {
             case SOLUTION_REQUEST -> "제출용 답안이나 코드를 대신 작성해 드릴 수는 없어요. 문제 참여 방법이나 제출 절차는 안내해 드릴게요.";
             case INTERNAL_REQUEST -> "평가 기준이나 내부 설정은 알려 드릴 수 없어요. 평가 절차나 결과 보는 방법은 안내해 드릴게요.";
-            default -> "그 내용은 제가 안내하는 범위에 없어요. 오롯 이용 방법, 풀 만한 문제 찾기, 분야 상담은 도와드릴 수 있어요.";
+            default -> purpose == ChatPurpose.COMFORT
+                    ? "그 이야기는 제가 도와드리기 어려워요. 지치거나 속상한 마음이라면 편하게 더 들려주세요."
+                    : "그 내용은 제가 안내하는 범위에 없어요. 오롯 이용 방법, 풀 만한 문제 찾기, 분야 상담은 도와드릴 수 있어요.";
         };
     }
 

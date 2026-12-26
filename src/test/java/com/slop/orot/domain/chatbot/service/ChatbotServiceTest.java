@@ -182,7 +182,7 @@ class ChatbotServiceTest {
     void rejectsBeforeSearchAndDoesNotSaveOrChangePurpose(ChatbotAiClient.Decision decision) {
         given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("아무 말")))
                 .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, decision));
-        given(intentService.refusal(decision)).willReturn("거절 안내");
+        given(intentService.refusal(decision, ChatPurpose.PROBLEM)).willReturn("거절 안내");
         var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "아무 말"));
         assertThat(response.content()).isEqualTo("거절 안내");
         assertThat(response.purpose()).isEqualTo(ChatPurpose.PROBLEM);
