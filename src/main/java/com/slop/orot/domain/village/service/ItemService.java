@@ -24,13 +24,14 @@ public class ItemService {
     /**
      * [GAME-006] 상점의 아이템을 탭별로 묶어 조회한다.
      * 탭은 정해진 순서대로 모두 돌려주고, 아이템이 없는 탭은 빈 목록으로 둔다.
+     * 탭 안에서는 싼 아이템부터 돌려준다.
      *
      * @return 탭 여섯 개와 탭마다 파는 아이템
      */
     @Transactional(readOnly = true)
     public ItemListResponse getItems() {
         // 아이템을 한 번에 읽어 탭별로 모은다
-        Map<ItemTab, List<ItemResponse>> itemsByTab = itemRepository.findAllByOrderByItemIdAsc().stream()
+        Map<ItemTab, List<ItemResponse>> itemsByTab = itemRepository.findAllByOrderByPriceAscItemIdAsc().stream()
                 .collect(Collectors.groupingBy(
                         Item::getTab,
                         Collectors.mapping(ItemResponse::from, Collectors.toList())));

@@ -29,10 +29,10 @@ class ItemServiceTest {
     @Test
     @DisplayName("아이템을 탭별로 묶고, 아이템이 없는 탭도 정해진 순서대로 돌려준다")
     void getItems() {
-        given(itemRepository.findAllByOrderByItemIdAsc()).willReturn(List.of(
+        given(itemRepository.findAllByOrderByPriceAscItemIdAsc()).willReturn(List.of(
                 item(ItemTab.ROAD, "도로", 10, "road"),
-                item(ItemTab.BUILDING, "유리 사옥", 30, "glass-office"),
-                item(ItemTab.ROAD, "벚꽃길", 20, "blossom-road")));
+                item(ItemTab.ROAD, "벚꽃길", 20, "blossom-road"),
+                item(ItemTab.BUILDING, "유리 사옥", 30, "glass-office")));
 
         ItemListResponse response = itemService.getItems();
 
