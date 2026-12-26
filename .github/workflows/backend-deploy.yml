@@ -61,6 +61,11 @@ jobs:
           OTLP=$(aws ssm get-parameter --region ap-northeast-2 --name /orot/backend/OTLP_AUTHORIZATION --with-decryption --query Parameter.Value --output text)
           sed -i '/^OTLP_AUTHORIZATION=/d' .env
           printf "OTLP_AUTHORIZATION='%s'\n" "$OTLP" >> .env
+          for NAME in GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GITHUB_CLIENT_ID GITHUB_CLIENT_SECRET KAKAO_CLIENT_ID KAKAO_CLIENT_SECRET NAVER_CLIENT_ID NAVER_CLIENT_SECRET NTS_SERVICE_KEY; do
+            VALUE=$(aws ssm get-parameter --region ap-northeast-2 --name /orot/backend/$NAME --with-decryption --query Parameter.Value --output text)
+            sed -i "/^$NAME=/d" .env
+            printf "%s='%s'\n" "$NAME" "$VALUE" >> .env
+          done
           echo "$COMPOSE" | base64 -d | gunzip > backend-compose.yml
           sed -i "s#^\(BACKEND_IMAGE=.*:\).*#\1$TAG#" .env
           REGISTRY=$(grep '^BACKEND_IMAGE=' .env | cut -d= -f2 | cut -d/ -f1)
