@@ -88,6 +88,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/problems/user/**").hasRole("USER")
                         .requestMatchers("/api/submissions/**", "/api/privacy-checks/**").hasRole("USER")
                         .requestMatchers("/api/practice/**", "/api/users/**").hasRole("USER")
+                        .requestMatchers("/api/chatbot/**").hasRole("USER")
                         // COMPANY ROLE만 허용
                         .requestMatchers("/api/problems/**").hasRole("COMPANY")
                         .requestMatchers("/api/companies/**").hasRole("COMPANY")

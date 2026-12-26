@@ -104,6 +104,11 @@ public enum ErrorCode {
     CONTACT_REQUEST_TOO_EARLY(HttpStatus.CONFLICT, "아직 연락처를 다시 요청할 수 없습니다."),
     CONTACT_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 연락처를 요청할 수 있습니다."),
 
+    // chatbot
+    CHAT_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "대화를 찾을 수 없습니다."),
+    CHATBOT_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "지금 질문이 많아 답하기 어려워요. 잠시 후 다시 물어봐 주세요."),
+    CHATBOT_ANSWER_FAILED(HttpStatus.BAD_GATEWAY, "지금은 답을 가져오지 못했어요. 잠시 뒤에 다시 물어봐 주세요."),
+
     // village
     ITEM_NOT_FOUND(HttpStatus.BAD_REQUEST, "없는 아이템입니다."),
     VILLAGE_OUT_OF_BOUNDS(HttpStatus.BAD_REQUEST, "땅 밖에는 아이템을 놓을 수 없습니다."),

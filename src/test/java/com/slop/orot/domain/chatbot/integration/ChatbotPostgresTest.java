@@ -1,0 +1,237 @@
+package com.slop.orot.domain.chatbot.integration;
+
+import com.slop.orot.domain.chatbot.service.ChatbotDocumentSyncScheduler;
+import com.slop.orot.domain.chatbot.service.ChatbotDocumentSyncService;
+import com.slop.orot.domain.evaluation.service.EvaluationScheduler;
+import com.slop.orot.domain.practice.service.PracticeGradingRecoveryScheduler;
+import com.slop.orot.domain.problem.service.ProblemCloseScheduler;
+import com.slop.orot.domain.submission.service.SubmissionExpireScheduler;
+import com.slop.orot.domain.village.service.PointRewardRecoveryScheduler;
+import com.slop.orot.infra.ai.LlmException;
+import com.slop.orot.infra.ai_external.ChatbotAiClient;
+import com.slop.orot.infra.ai_external.ChatbotDocumentStore;
+import com.zaxxer.hikari.HikariDataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.ai.document.Document;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willAnswer;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * 실제 PostgreSQL로 대화 저장, 소유권, 모집 중인 문제 읽기를 확인한다. OpenAI 호출은 가짜로 바꾼다.
+ * 01~17 SQL을 실행한 검증 전용 DB 주소를 환경변수로 줄 때만 돈다. (예: jdbc:postgresql://localhost:5432/orot_chatbot_it)
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@DirtiesContext
+@EnabledIfEnvironmentVariable(named = "CHATBOT_IT_JDBC_URL", matches = "jdbc:postgresql://.+")
+@TestPropertySource(properties = {
+        "spring.config.import=",
+        "spring.ai.openai.api-key=integration-test-only",
+        "jwt.secret=dGVzdC1zZWNyZXQta2V5LWZvci1qd3QtdGVzdGluZy0wMTIzNDU2Nzg5",
+        "practice.grading.resume-on-startup=false",
+        "statistics.recovery.enabled=false"
+})
+class ChatbotPostgresTest {
+
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private HikariDataSource dataSource;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ChatbotDocumentSyncService syncService;
+
+    @MockitoBean private ChatbotAiClient aiClient;
+    @MockitoBean private ChatbotDocumentStore documentStore;
+    @MockitoBean private ChatbotDocumentSyncScheduler syncScheduler;
+    @MockitoBean private EvaluationScheduler evaluationScheduler;
+    @MockitoBean private PracticeGradingRecoveryScheduler practiceRecovery;
+    @MockitoBean private PointRewardRecoveryScheduler pointRecovery;
+    @MockitoBean private ProblemCloseScheduler problemCloseScheduler;
+    @MockitoBean private SubmissionExpireScheduler submissionExpireScheduler;
+
+    private long memberId;
+    private long otherMemberId;
+
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry properties) {
+        String url = System.getenv("CHATBOT_IT_JDBC_URL");
+        URI uri = URI.create(url.substring("jdbc:".length()));
+        // 테이블을 비우므로 검증 전용 DB인지 먼저 확인한다
+        assertThat(uri.getHost()).isIn("127.0.0.1", "localhost");
+        assertThat(uri.getPath()).isEqualTo("/orot_chatbot_it");
+        // 주소 뒤의 매개변수(PGDBNAME 등)로 다른 DB에 연결되는 것을 막는다
+        assertThat(uri.getQuery()).isNull();
+        properties.add("spring.datasource.url", () -> url);
+        properties.add("spring.datasource.username", () -> System.getenv("CHATBOT_IT_DB_USER"));
+        properties.add("spring.datasource.password", () -> System.getenv("CHATBOT_IT_DB_PASSWORD"));
+    }
+
+    @BeforeEach
+    void setUp() {
+        jdbc.execute("TRUNCATE tbl_member RESTART IDENTITY CASCADE");
+        memberId = insertUser("one");
+        otherMemberId = insertUser("two");
+    }
+
+    @Test
+    @DisplayName("대화방을 만들고 이어서 저장하며, 남의 대화방은 읽지도 쓰지도 못한다")
+    void conversation() throws Exception {
+        given(documentStore.search(anyString(), anyInt())).willReturn(List.of());
+        given(aiClient.answer(anyString(), any(), anyString()))
+                .willReturn(new ChatbotAiClient.Result("답변", List.of()));
+
+        ask(memberId, null, "첫 질문").andExpect(status().isCreated()).andExpect(jsonPath("$.sources").isEmpty());
+        long sessionId = jdbc.queryForObject("SELECT chat_session_id FROM tbl_chat_session", Long.class);
+        ask(memberId, sessionId, "둘째 질문").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.sessionId").value(sessionId));
+
+        mockMvc.perform(get("/api/chatbot/sessions").with(login(memberId))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].title").value("첫 질문"))
+                .andExpect(jsonPath("$[0].createdAt").isNotEmpty());
+        mockMvc.perform(get("/api/chatbot/sessions/{id}/messages", sessionId).with(login(memberId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].role", contains("USER", "ASSISTANT", "USER", "ASSISTANT")))
+                .andExpect(jsonPath("$[*].content", contains("첫 질문", "답변", "둘째 질문", "답변")));
+
+        mockMvc.perform(get("/api/chatbot/sessions").with(login(otherMemberId)))
+                .andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/chatbot/sessions/{id}/messages", sessionId).with(login(otherMemberId)))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CHAT_SESSION_NOT_FOUND"));
+        ask(otherMemberId, sessionId, "끼어들기").andExpect(status().isNotFound());
+        assertThat(count("tbl_chat_message")).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("답변에 실패하면 빈 대화방도 질문도 남지 않는다")
+    void failureLeavesNothing() throws Exception {
+        given(documentStore.search(anyString(), anyInt())).willReturn(List.of());
+        given(aiClient.answer(anyString(), any(), anyString())).willThrow(new LlmException("오류"));
+
+        ask(memberId, null, "질문").andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("CHATBOT_ANSWER_FAILED"));
+
+        assertThat(count("tbl_chat_session")).isZero();
+        assertThat(count("tbl_chat_message")).isZero();
+    }
+
+    @Test
+    @DisplayName("AI의 답을 기다리는 동안 DB 연결을 잡고 있지 않는다")
+    void noConnectionWhileWaiting() throws Exception {
+        AtomicInteger active = new AtomicInteger(-1);
+        given(documentStore.search(anyString(), anyInt())).willReturn(List.of());
+        willAnswer(invocation -> {
+            active.set(dataSource.getHikariPoolMXBean().getActiveConnections());
+            return new ChatbotAiClient.Result("답변", List.of());
+        }).given(aiClient).answer(anyString(), any(), anyString());
+
+        ask(memberId, null, "질문").andExpect(status().isCreated());
+
+        assertThat(active.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("모집 중이고 마감 전인 문제만 평가 기준 없이 검색 글로 저장한다")
+    void syncOpenProblemsOnly() {
+        long companyId = insertCompany();
+        insertProblem(companyId, "공개 모집", "OPEN", null, "1 day");
+        insertProblem(companyId, "비공개 모집", "OPEN", 60, "1 day");
+        insertProblem(companyId, "마감 지남", "OPEN", null, "-1 minute");
+        insertProblem(companyId, "숨김", "HIDDEN", null, "1 day");
+        List<Document> saved = new ArrayList<>();
+        given(documentStore.findHashes()).willReturn(Map.of());
+        willAnswer(invocation -> saved.addAll(invocation.getArgument(0))).given(documentStore).save(any());
+
+        syncService.sync();
+
+        List<Document> problems = saved.stream()
+                .filter(document -> "PROBLEM".equals(document.getMetadata().get("type"))).toList();
+        assertThat(problems).extracting(document -> document.getMetadata().get("title"))
+                .containsExactlyInAnyOrder("공개 모집", "비공개 모집");
+        assertThat(saved).noneMatch(document -> document.getText().contains("비밀기준"));
+        assertThat(problems).filteredOn(document -> document.getText().contains("상황본문")).singleElement()
+                .satisfies(document -> assertThat(document.getText()).contains("공개 모집", "분야: 백엔드", "기술 태그: Redis"));
+    }
+
+    private ResultActions ask(long memberId, Long sessionId, String content) throws Exception {
+        Map<String, Object> body = new HashMap<>();
+        body.put("sessionId", sessionId);
+        body.put("content", content);
+        return mockMvc.perform(post("/api/chatbot/messages").with(login(memberId))
+                .contentType(MediaType.APPLICATION_JSON).content(new JsonMapper().writeValueAsString(body)));
+    }
+
+    private static RequestPostProcessor login(long memberId) {
+        return authentication(new UsernamePasswordAuthenticationToken(memberId, null,
+                List.of(new SimpleGrantedAuthority("ROLE_USER"))));
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+    }
+
+    private long insertMember(String name, String role) {
+        return jdbc.queryForObject("INSERT INTO tbl_member (email, password, role) VALUES (?, 'x', ?) RETURNING member_id",
+                Long.class, name + "@example.com", role);
+    }
+
+    private long insertUser(String name) {
+        long id = insertMember(name, "USER");
+        jdbc.update("INSERT INTO tbl_user (member_id, nickname) VALUES (?, ?)", id, name);
+        return id;
+    }
+
+    private long insertCompany() {
+        return jdbc.queryForObject("""
+                INSERT INTO tbl_company (member_id, company_name, business_number, process_status)
+                VALUES (?, '오롯커머스', '1234567890', 'APPROVED') RETURNING company_id
+                """, Long.class, insertMember("company", "COMPANY"));
+    }
+
+    private void insertProblem(long companyId, String title, String status, Integer timeLimitMinutes, String deadline) {
+        long problemId = jdbc.queryForObject("""
+                INSERT INTO tbl_problem (company_id, title, situation, requirement, criteria, time_limit_minutes, status, deadline_at)
+                VALUES (?, ?, '상황본문', '요구본문', '비밀기준', ?, ?, LOCALTIMESTAMP + ?::interval) RETURNING problem_id
+                """, Long.class, companyId, title, timeLimitMinutes, status, deadline);
+        jdbc.update("INSERT INTO tbl_problem_tag (problem_id, tag_name) VALUES (?, 'Redis')", problemId);
+        jdbc.update("""
+                INSERT INTO tbl_problem_field (problem_id, field_id)
+                SELECT ?, field_id FROM tbl_field WHERE field_name = '백엔드'
+                """, problemId);
+    }
+}
