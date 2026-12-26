@@ -127,5 +127,5 @@ resource "aws_ssm_parameter" "otlp_authorization" {
   type = "SecureString"
   # 값을 바꾸면 value_wo_version 숫자도 올려야 반영됨
   value_wo         = var.otlp_authorization
-  value_wo_version = 1
+  value_wo_version = 2
 }
