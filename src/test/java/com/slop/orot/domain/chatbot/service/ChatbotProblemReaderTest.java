@@ -54,6 +54,14 @@ class ChatbotProblemReaderTest {
     }
 
     @Test
+    @DisplayName("긴 문제는 임베딩 입력 한도를 넘지 않게 줄이고, 요구사항도 남긴다")
+    void longProblem() {
+        String content = read(problem(null, "상".repeat(5000), "요".repeat(5000))).content();
+
+        assertThat(content).hasSize(2400).contains("상상상", "요구사항: 요요요");
+    }
+
+    @Test
     @DisplayName("고른 문제가 없으면 DB를 조회하지 않는다")
     void noProblemIds() {
         assertThat(problemReader.readOpen(List.of())).isEmpty();
@@ -68,9 +76,13 @@ class ChatbotProblemReaderTest {
     }
 
     private static Problem problem(Integer timeLimitMinutes) {
+        return problem(timeLimitMinutes, "비밀상황", "비밀요구");
+    }
+
+    private static Problem problem(Integer timeLimitMinutes, String situation, String requirement) {
         Problem problem = Problem.builder()
                 .company(Company.builder().companyName("오롯커머스").businessNumber("1234567890").build())
-                .title("주문 API 지연").situation("비밀상황").requirement("비밀요구").criteria("비밀기준")
+                .title("주문 API 지연").situation(situation).requirement(requirement).criteria("비밀기준")
                 .deadlineAt(LocalDateTime.of(2027, 1, 5, 18, 0)).timeLimitMinutes(timeLimitMinutes)
                 .build();
         ReflectionTestUtils.setField(problem, "problemId", 7L);

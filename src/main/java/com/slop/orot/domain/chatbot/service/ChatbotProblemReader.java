@@ -25,8 +25,12 @@ import java.util.stream.Collectors;
 @Transactional(readOnly = true)
 public class ChatbotProblemReader {
 
-    // 상황과 요구사항에서 각각 쓸 최대 글자 수. 임베딩 모델의 입력 한도(8,192토큰)를 넘지 않게 자른다
-    private static final int MAX_BODY_LENGTH = 1500;
+    // 글 하나의 최대 글자 수. 한글은 한 글자가 3토큰까지 될 수 있어, 이 길이면 임베딩 입력 한도(8,192토큰)를 넘지 않는다.
+    // 한도를 넘는 글이 하나라도 있으면 함께 보낸 다른 글도 저장되지 않는다
+    private static final int MAX_CONTENT_LENGTH = 2400;
+
+    // 상황이 길어도 요구사항이 들어갈 자리를 남긴다
+    private static final int MAX_SITUATION_LENGTH = 1200;
 
     private static final DateTimeFormatter DEADLINE_FORMAT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 HH:mm");
 
@@ -78,12 +82,13 @@ public class ChatbotProblemReader {
             return content.append("\n풀이 방식: 비공개 문제, 제한 시간 ").append(problem.getTimeLimitMinutes())
                     .append("분. 상황과 요구사항은 참여해야 볼 수 있음").toString();
         }
-        return content.append("\n풀이 방식: 공개 문제, 마감 전까지 시간 제한 없음")
-                .append("\n상황: ").append(shorten(problem.getSituation()))
-                .append("\n요구사항: ").append(shorten(problem.getRequirement())).toString();
+        content.append("\n풀이 방식: 공개 문제, 마감 전까지 시간 제한 없음")
+                .append("\n상황: ").append(shorten(problem.getSituation(), MAX_SITUATION_LENGTH))
+                .append("\n요구사항: ").append(problem.getRequirement());
+        return shorten(content.toString(), MAX_CONTENT_LENGTH);
     }
 
-    private static String shorten(String text) {
-        return text.length() <= MAX_BODY_LENGTH ? text : text.substring(0, MAX_BODY_LENGTH) + "…";
+    private static String shorten(String text, int maxLength) {
+        return text.length() <= maxLength ? text : text.substring(0, maxLength - 1) + "…";
     }
 }

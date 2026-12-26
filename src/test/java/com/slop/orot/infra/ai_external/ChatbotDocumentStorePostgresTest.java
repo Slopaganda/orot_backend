@@ -33,6 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ChatbotDocumentStorePostgresTest {
 
     private final List<String> requestedModels = new ArrayList<>();
+    private final List<String> requestedInputs = new ArrayList<>();
     private HttpServer openAi;
     private JdbcTemplate jdbcTemplate;
     private ChatbotDocumentStore store;
@@ -44,6 +45,8 @@ class ChatbotDocumentStorePostgresTest {
         // 테이블을 비우므로 검증 전용 DB인지 먼저 확인한다
         assertThat(uri.getHost()).isIn("127.0.0.1", "localhost");
         assertThat(uri.getPath()).isEqualTo("/orot_chatbot_it");
+        // 주소 뒤의 매개변수(PGDBNAME 등)로 다른 DB에 연결되는 것을 막는다
+        assertThat(uri.getQuery()).isNull();
         DriverManagerDataSource dataSource = new DriverManagerDataSource(url,
                 System.getenv("CHATBOT_IT_DB_USER"), System.getenv("CHATBOT_IT_DB_PASSWORD"));
         new ResourceDatabasePopulator(new FileSystemResource("infra/sql/16_chatbot_document_schema.sql"))
@@ -55,6 +58,7 @@ class ChatbotDocumentStorePostgresTest {
         openAi.createContext("/v1/embeddings", exchange -> {
             JsonNode request = new JsonMapper().readTree(exchange.getRequestBody().readAllBytes());
             requestedModels.add(request.get("model").asString());
+            requestedInputs.add(request.get("input").toString());
             byte[] body = embeddingResponse(request.get("input")).getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, body.length);
@@ -87,6 +91,7 @@ class ChatbotDocumentStorePostgresTest {
                 .containsExactly(submitId.toString(), pointId.toString());
         assertThat(store.search("포인트", 1)).extracting(Document::getText).containsExactly("포인트 안내");
         assertThat(requestedModels).containsOnly("text-embedding-3-small");
+        assertThat(requestedInputs).first().asString().contains("포인트 안내").doesNotContain("hash", "처음");
 
         store.save(List.of(document(pointId, "포인트 새 안내", "바뀜")));
         assertThat(store.findHashes()).containsExactlyInAnyOrderEntriesOf(Map.of(pointId, "바뀜", submitId, "처음"));

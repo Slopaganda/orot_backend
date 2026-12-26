@@ -1,6 +1,7 @@
 package com.slop.orot.infra.ai_external;
 
 import org.springframework.ai.document.Document;
+import org.springframework.ai.document.MetadataMode;
 import org.springframework.ai.openai.OpenAiEmbeddingModel;
 import org.springframework.ai.openai.OpenAiEmbeddingOptions;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -40,14 +41,17 @@ public class ChatbotDocumentStore {
                                 @Value("${chatbot.embedding.model}") String model,
                                 @Value("${chatbot.embedding.timeout-seconds}") long timeoutSeconds) {
         this.jdbcTemplate = jdbcTemplate;
+        // 다시 시도하지 않는다. 저장은 1분 뒤 다시 하고, 검색은 참여자가 기다리고 있다
         OpenAiEmbeddingModel embeddingModel = OpenAiEmbeddingModel.builder()
+                // 비교용 값 같은 metadata가 글의 뜻에 섞이지 않게 본문만 보낸다
+                .metadataMode(MetadataMode.NONE)
                 .options(OpenAiEmbeddingOptions.builder()
                         .apiKey(apiKey)
                         .baseUrl(baseUrl)
                         .model(model)
                         .dimensions(DIMENSIONS)
                         .timeout(Duration.ofSeconds(timeoutSeconds))
-                        .maxRetries(1)
+                        .maxRetries(0)
                         .build())
                 .build();
         // 테이블은 infra/sql로 만든다. 글이 적어 인덱스 없이 전체를 비교한다
