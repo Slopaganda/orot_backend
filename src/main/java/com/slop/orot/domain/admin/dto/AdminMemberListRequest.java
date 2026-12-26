@@ -11,7 +11,7 @@ import jakarta.validation.constraints.Size;
  *
  * @param role    USER 또는 COMPANY
  * @param status  계정 상태
- * @param keyword 회원 ID의 일부. 앞에 #을 붙여도 된다
+ * @param keyword 이메일 또는 회원 ID의 일부. 앞에 #을 붙여도 된다
  * @param page    페이지 번호, 기본값 1
  * @param size    페이지 크기, 기본값 20
  */
@@ -19,7 +19,7 @@ public record AdminMemberListRequest(
         Role role,
         MemberStatus status,
 
-        @Size(max = 20, message = "검색어는 20자 이내로 입력해 주세요.")
+        @Size(max = 100, message = "검색어는 100자 이내로 입력해 주세요.")
         String keyword,
 
         @Min(value = 1, message = "페이지 번호는 1 이상이어야 합니다.")

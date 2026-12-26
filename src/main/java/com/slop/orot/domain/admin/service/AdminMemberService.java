@@ -14,7 +14,6 @@ import com.slop.orot.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -24,6 +23,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 관리자의 회원 관리 기능
@@ -79,15 +79,6 @@ public class AdminMemberService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        String word = request.keyword() == null
-                ? ""
-                : request.keyword().strip().replaceFirst("^#", "");
-
-        // 회원 ID는 숫자뿐이다. %, _ 같은 LIKE 특수문자도 여기서 걸러진다.
-        if (!word.matches("\\d*")) {
-            return new PageImpl<>(List.of(), pageable, 0);
-        }
-
         List<Role> roles = request.role() == null
                 ? List.of(Role.USER, Role.COMPANY)
                 : List.of(request.role());
@@ -96,7 +87,26 @@ public class AdminMemberService {
                 ? List.of(MemberStatus.ACTIVE, MemberStatus.SUSPENDED)
                 : List.of(request.status());
 
-        return memberRepository.search(roles, statuses, "%" + word + "%", pageable);
+        return memberRepository.search(roles, statuses, toLikePattern(request.keyword()), pageable);
+    }
+
+    /**
+     * 검색어를 소문자 LIKE 패턴으로 바꾼다.
+     *
+     * @param keyword 검색어
+     * @return LIKE 패턴. 검색어가 없으면 모든 값에 맞는 "%"
+     */
+    private String toLikePattern(String keyword) {
+        if (keyword == null) return "%";
+
+        // %, _ 를 글자 그대로 찾도록 ! 를 붙인다.
+        String escaped = keyword.strip().replaceFirst("^#", "")
+                .toLowerCase(Locale.ROOT)
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+
+        return "%" + escaped + "%";
     }
 
     /**
