@@ -3,6 +3,7 @@ package com.slop.orot.domain.problem.service;
 import com.slop.orot.domain.company.entity.Company;
 import com.slop.orot.domain.company.entity.CompanyStatus;
 import com.slop.orot.domain.company.repository.CompanyRepository;
+import com.slop.orot.domain.evaluation.support.CriteriaParser;
 import com.slop.orot.domain.field.entity.Field;
 import com.slop.orot.domain.field.repository.FieldRepository;
 import com.slop.orot.domain.problem.dto.company.ProblemListRequest;
@@ -59,6 +60,7 @@ public class ProblemService {
     private final FieldRepository fieldRepository;
     private final ProblemFieldRepository problemFieldRepository;
     private final SubmissionRepository submissionRepository;
+    private final CriteriaParser criteriaParser;
 
     /**
      * 문제를 초안(DRAFT)으로 저장하며, 승인(APPROVED)된 기업만 출제할 수 있다.
@@ -195,10 +197,10 @@ public class ProblemService {
             throw new BusinessException(ErrorCode.COMPANY_NOT_APPROVED);
         }
 
-        // 저장된 내용에 필수 항목이 모두 채워져 있어야 게시 가능
+        // 저장된 내용에 필수 항목이 모두 채워져 있어야 게시 가능. 평가 기준은 "꼭 포함"에 내용이 있어야 한다
         if (!StringUtils.hasText(problem.getSituation())
                 || !StringUtils.hasText(problem.getRequirement())
-                || !StringUtils.hasText(problem.getCriteria())
+                || !criteriaParser.hasRequiredContent(problem.getCriteria())
                 || problem.getDeadlineAt() == null
                 || !problemFieldRepository.existsByProblem(problem)
                 || problem.getTags().isEmpty()) {
