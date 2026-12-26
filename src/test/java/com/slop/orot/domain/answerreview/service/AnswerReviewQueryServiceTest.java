@@ -11,6 +11,7 @@ import com.slop.orot.domain.answerreview.dto.ReviewState;
 import com.slop.orot.domain.answerreview.entity.ContactRequest;
 import com.slop.orot.domain.answerreview.repository.AnswerReviewStatsRepository;
 import com.slop.orot.domain.answerreview.repository.ContactRequestRepository;
+import com.slop.orot.domain.answerreview.repository.FavoriteSubmissionRepository;
 import com.slop.orot.domain.answerreview.repository.ProblemReviewStats;
 import com.slop.orot.domain.answerreview.repository.ReviewTotals;
 import com.slop.orot.domain.company.entity.Company;
@@ -77,6 +78,8 @@ class AnswerReviewQueryServiceTest {
     @Mock
     private ContactRequestRepository contactRequestRepository;
     @Mock
+    private FavoriteSubmissionRepository favoriteSubmissionRepository;
+    @Mock
     private AnswerReviewStatsRepository answerReviewStatsRepository;
     @Mock
     private FileStorage fileStorage;
@@ -93,8 +96,8 @@ class AnswerReviewQueryServiceTest {
         AnswerReviewAccessChecker accessChecker =
                 new AnswerReviewAccessChecker(companyRepository, problemRepository, answerReviewStatsRepository);
         service = new AnswerReviewQueryService(accessChecker, submissionRepository, submissionFileRepository,
-                evaluationRepository, contactRequestRepository, answerReviewStatsRepository, criteriaParser,
-                fileStorage);
+                evaluationRepository, contactRequestRepository, favoriteSubmissionRepository,
+                answerReviewStatsRepository, criteriaParser, fileStorage);
     }
 
     private static Company company(Long companyId) {
@@ -182,7 +185,7 @@ class AnswerReviewQueryServiceTest {
     }
 
     @Test
-    @DisplayName("검토 가능하면 통과 답안에 평가 시각과 연락처 태그를 붙이고, 평가 기준을 R/D 번호로 나눈다")
+    @DisplayName("검토 가능하면 통과 답안에 평가 시각, 연락처 태그, 관심 풀이 여부를 붙이고, 평가 기준을 세 덩어리로 나눈다")
     void detailReviewable() {
         givenOwnClosedProblem(stats(2, 0, 1));
         Problem problem = problem(company, ProblemStatus.CLOSED);
@@ -200,6 +203,7 @@ class AnswerReviewQueryServiceTest {
         given(evaluationRepository.findBySubmissionSubmissionIdIn(List.of(301L, 302L))).willReturn(List.of(evaluation));
         given(contactRequestRepository.findByCompanyCompanyIdAndSubmissionSubmissionIdIn(COMPANY_ID, List.of(301L, 302L)))
                 .willReturn(List.of(provided));
+        given(favoriteSubmissionRepository.findFavoriteSubmissionIds(List.of(301L, 302L))).willReturn(List.of(302L));
 
         AnswerReviewDetailResponse response = service.getDetail(MEMBER_ID, PROBLEM_ID);
 
@@ -209,10 +213,10 @@ class AnswerReviewQueryServiceTest {
         assertThat(response.problem().criteria().disqualifying()).isEqualTo("- 책임 전가");
         assertThat(response.problem().criteria().guidelines()).isEqualTo("- 하나만 근거가 있어도 인정");
         assertThat(response.passedSubmissions())
-                .extracting("anonymousNo", "contactStatus")
+                .extracting("anonymousNo", "contactStatus", "favorite")
                 .containsExactly(
-                        tuple("AN-0001", ContactStatus.PROVIDED),
-                        tuple("AN-0002", ContactStatus.NONE));
+                        tuple("AN-0001", ContactStatus.PROVIDED, false),
+                        tuple("AN-0002", ContactStatus.NONE, true));
         assertThat(response.passedSubmissions().get(0).evaluatedAt()).isEqualTo(NOW.minusDays(1));
         assertThat(response.passedSubmissions().get(1).evaluatedAt()).isNull();
     }

@@ -103,6 +103,7 @@ public enum ErrorCode {
     // answer review
     CONTACT_REQUEST_TOO_EARLY(HttpStatus.CONFLICT, "아직 연락처를 다시 요청할 수 없습니다."),
     CONTACT_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 연락처를 요청할 수 있습니다."),
+    FAVORITE_COMPANY_NOT_APPROVED(HttpStatus.FORBIDDEN, "승인된 기업만 관심 풀이를 담을 수 있습니다."),
 
     // chatbot
     CHAT_SESSION_NOT_FOUND(HttpStatus.NOT_FOUND, "대화를 찾을 수 없습니다."),

@@ -62,15 +62,18 @@ public record AnswerReviewDetailResponse(
             String anonymousNo,
             LocalDateTime submittedAt,
             LocalDateTime evaluatedAt,
-            ContactStatus contactStatus
+            ContactStatus contactStatus,
+            boolean favorite
     ) {
-        public static PassedSubmission of(Submission submission, Evaluation evaluation, ContactStatus contactStatus) {
+        public static PassedSubmission of(Submission submission, Evaluation evaluation, ContactStatus contactStatus,
+                                          boolean favorite) {
             return new PassedSubmission(
                     submission.getSubmissionId(),
                     submission.getAnonymousNo(),
                     submission.getSubmittedAt(),
                     evaluation == null ? null : evaluation.getEvaluatedAt(),
-                    contactStatus);
+                    contactStatus,
+                    favorite);
         }
     }
 }
