@@ -77,4 +77,33 @@ class CriteriaParserTest {
         assertThat(headerOnly.required()).isEqualTo("통과하려면 꼭 포함돼야 해요");
         assertThat(headerOnly.disqualifying()).isEmpty();
     }
+
+    @Test
+    @DisplayName("필수 덩어리에 내용이 있으면 게시할 수 있는 기준이다")
+    void hasRequiredContent() {
+        assertThat(parser.hasRequiredContent("통과하려면 꼭 포함돼야 해요\n- 원인 분석")).isTrue();
+        assertThat(parser.hasRequiredContent("통과하려면 꼭 포함돼야 해요: 원인 분석")).isTrue();
+        // 제목이 없는 기준은 전체가 필수다.
+        assertThat(parser.hasRequiredContent("원인 분석이 있어야 합니다.")).isTrue();
+    }
+
+    @Test
+    @DisplayName("필수 덩어리가 비었거나 제목과 기호뿐이면 게시할 수 없는 기준이다")
+    void hasNoRequiredContent() {
+        String emptyGuide = """
+                통과하려면 꼭 포함돼야 해요
+                -
+
+                이런 내용이 있으면 탈락이에요
+                -
+
+                애매할 땐 이렇게 봐 주세요
+                - """;
+        assertThat(parser.hasRequiredContent(emptyGuide)).isFalse();
+        assertThat(parser.hasRequiredContent("이런 내용이 있으면 탈락이에요\n- 데이터 삭제")).isFalse();
+        assertThat(parser.hasRequiredContent("애매할 땐 이렇게 봐 주세요\n- 방향이 맞으면 통과")).isFalse();
+        assertThat(parser.hasRequiredContent("통과하려면 꼭 포함돼야 해요\n## \n---")).isFalse();
+        assertThat(parser.hasRequiredContent("  \n")).isFalse();
+        assertThat(parser.hasRequiredContent(null)).isFalse();
+    }
 }

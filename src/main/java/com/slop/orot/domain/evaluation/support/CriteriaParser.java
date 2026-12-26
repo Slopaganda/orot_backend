@@ -2,9 +2,11 @@ package com.slop.orot.domain.evaluation.support;
 
 import org.springframework.stereotype.Component;
 
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * [EVAL-003] 기업이 쓴 평가 기준을 제목으로 세 덩어리(필수, 탈락, 애매할 때 지침)로 나눈다.
@@ -34,20 +36,34 @@ public class CriteriaParser {
             "애매할땐이렇게봐주세요", Section.GUIDELINE);
 
     public EvaluationCriteria parse(String criteria) {
+        EvaluationCriteria blocks = split(criteria);
+        // 제목만 있고 판정할 내용이 없으면 기호만 있는 줄을 뺀 기준 전체를 필수로 본다. 기호만 있으면 비워 둔다.
+        if (blocks.required().isEmpty() && blocks.disqualifying().isEmpty()) {
+            return new EvaluationCriteria(withoutBulletOnlyLines(criteria), blocks.disqualifying(), blocks.guidelines());
+        }
+        return blocks;
+    }
+
+    /**
+     * 필수 덩어리("통과하려면 꼭 포함돼야 해요")에 기업이 쓴 내용이 있는지 확인한다. 문제를 게시하기 전에 쓴다.
+     * parse는 내용이 없으면 제목을 필수로 되살리므로, 빈 가이드 틀은 parse 결과로 걸러지지 않는다.
+     *
+     * @param criteria 기업이 쓴 평가 기준
+     * @return 필수 덩어리에 글자나 숫자가 하나라도 있으면 true. 제목과 기호뿐이면 false
+     * */
+    public boolean hasRequiredContent(String criteria) {
+        return split(criteria).required().codePoints().anyMatch(Character::isLetterOrDigit);
+    }
+
+    // 제목을 보고 세 덩어리로 나눈다. 내용이 없는 덩어리는 빈 문자열로 둔다.
+    private static EvaluationCriteria split(String criteria) {
         Map<Section, StringBuilder> blocks = new EnumMap<>(Section.class);
         for (Section s : Section.values()) {
             blocks.put(s, new StringBuilder());
         }
-        StringBuilder meaningful = new StringBuilder();
         Section section = Section.REQUIRED;
 
-        for (String rawLine : (criteria == null ? "" : criteria).split("\\R")) {
-            String line = rawLine.strip();
-            // 가이드 틀의 빈 "-"처럼 기호만 있는 줄은 버린다.
-            if (BULLET.matcher(line).replaceFirst("").isBlank()) {
-                continue;
-            }
-            meaningful.append(line).append('\n');
+        for (String line : withoutBulletOnlyLines(criteria).split("\n")) {
             int colon = line.indexOf(':');
             Section header = headerOf(colon >= 0 ? line.substring(0, colon) : line);
             if (header != null) {
@@ -60,13 +76,18 @@ public class CriteriaParser {
             blocks.get(section).append(line).append('\n');
         }
 
-        String required = blocks.get(Section.REQUIRED).toString().strip();
-        String disqualifying = blocks.get(Section.DISQUALIFYING).toString().strip();
-        // 제목만 있고 판정할 내용이 없으면 기호만 있는 줄을 뺀 기준 전체를 필수로 본다. 기호만 있으면 비워 둔다.
-        if (required.isEmpty() && disqualifying.isEmpty()) {
-            required = meaningful.toString().strip();
-        }
-        return new EvaluationCriteria(required, disqualifying, blocks.get(Section.GUIDELINE).toString().strip());
+        return new EvaluationCriteria(
+                blocks.get(Section.REQUIRED).toString().strip(),
+                blocks.get(Section.DISQUALIFYING).toString().strip(),
+                blocks.get(Section.GUIDELINE).toString().strip());
+    }
+
+    // 가이드 틀의 빈 "-"처럼 기호만 있는 줄과 빈 줄을 뺀다.
+    private static String withoutBulletOnlyLines(String criteria) {
+        return Arrays.stream((criteria == null ? "" : criteria).split("\\R"))
+                .map(String::strip)
+                .filter(line -> !BULLET.matcher(line).replaceFirst("").isBlank())
+                .collect(Collectors.joining("\n"));
     }
 
     private static Section headerOf(String head) {
