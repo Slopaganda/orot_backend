@@ -34,7 +34,7 @@ class SocialProfileMapperTest {
     }
 
     @Test
-    @DisplayName("카카오는 이메일이 오지 않아도 되고, 왔으면 카카오가 확인한 유효한 이메일만 믿는다")
+    @DisplayName("카카오는 이메일이 없거나 만료됐으면 받지 않은 것으로 보고, 카카오가 인증한 이메일만 믿는다")
     void kakao() {
         assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 12345678901L)))
                 .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "12345678901", null, false));
@@ -42,8 +42,11 @@ class SocialProfileMapperTest {
                 Map.of("email", "a@kakao.com", "is_email_valid", true, "is_email_verified", true))))
                 .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "1", "a@kakao.com", true));
         assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 1, "kakao_account",
-                Map.of("email", "a@kakao.com", "is_email_valid", false, "is_email_verified", true)))
-                .emailTrusted()).isFalse();
+                Map.of("email", "a@kakao.com", "is_email_valid", true, "is_email_verified", false))))
+                .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "1", "a@kakao.com", false));
+        assertThat(mapper.map(SocialProvider.KAKAO, Map.of("id", 1, "kakao_account",
+                Map.of("email", "a@kakao.com", "is_email_valid", false, "is_email_verified", true))))
+                .isEqualTo(new SocialProfile(SocialProvider.KAKAO, "1", null, false));
     }
 
     @Test
