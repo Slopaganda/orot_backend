@@ -1,8 +1,10 @@
 package com.slop.orot.domain.auth.service;
 
+import com.slop.orot.domain.auth.dto.JoinedAccountResponse;
 import com.slop.orot.domain.auth.dto.PendingSocialSignup;
 import com.slop.orot.domain.auth.dto.SocialLoginResult;
 import com.slop.orot.domain.auth.dto.SocialProfile;
+import com.slop.orot.domain.auth.dto.SocialSignupResponse;
 import com.slop.orot.domain.auth.dto.SocialSignupStep;
 import com.slop.orot.domain.auth.dto.TokenResult;
 import com.slop.orot.domain.auth.repository.SocialSignupRepository;
@@ -28,13 +30,13 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.lenient;
@@ -108,12 +110,36 @@ class SocialLoginServiceTest {
     }
 
     @Test
+    @DisplayName("소셜 서비스가 확인한 이메일이 탈퇴한 계정이면 가입을 시작하지 않는다")
+    void login_withdrawnEmail() {
+        Member member = member(Role.USER);
+        member.withdraw();
+        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member));
+
+        assertErrorCode(() -> socialLoginService.login(new SocialProfile(SocialProvider.GOOGLE, "1", EMAIL, true)),
+                ErrorCode.INACTIVE_MEMBER);
+        verifyNoInteractions(socialSignupRepository);
+    }
+
+    @Test
+    @DisplayName("이메일을 확인하기 전에는 가입 여부를 조회하지도 알려 주지도 않는다")
+    void getPending_unverified() {
+        givenPending(pending(false, false));
+
+        SocialSignupResponse response = socialLoginService.getPending(TOKEN);
+
+        assertThat(response.nextStep()).isEqualTo(SocialSignupStep.VERIFY_EMAIL);
+        assertThat(response.joined()).isNull();
+        verifyNoInteractions(memberRepository, socialAccountRepository);
+    }
+
+    @Test
     @DisplayName("다음 단계는 이메일 확인 여부와 기존 회원 여부로 정한다")
     void getPending_nextStep() {
         assertThat(nextStep(pending(false, false), false)).isEqualTo(SocialSignupStep.VERIFY_EMAIL);
         assertThat(nextStep(pending(true, false), false)).isEqualTo(SocialSignupStep.SIGNUP);
-        assertThat(nextStep(pending(true, false), true)).isEqualTo(SocialSignupStep.VERIFY_EMAIL);
-        assertThat(nextStep(pending(false, true), true)).isEqualTo(SocialSignupStep.LINK);
+        assertThat(nextStep(pending(true, false), true)).isEqualTo(SocialSignupStep.ALREADY_JOINED);
+        assertThat(nextStep(pending(false, true), true)).isEqualTo(SocialSignupStep.ALREADY_JOINED);
         assertThat(nextStep(pending(false, true), false)).isEqualTo(SocialSignupStep.SIGNUP);
     }
 
@@ -143,13 +169,57 @@ class SocialLoginServiceTest {
     }
 
     @Test
-    @DisplayName("기업 회원의 이메일이면 연결할 수 없고 확인한 것으로도 저장하지 않는다")
-    void verifyEmail_company() {
+    @DisplayName("소셜에서 받은 이메일이 있으면 다른 이메일로는 인증번호를 보내지도 확인하지도 않는다")
+    void emailCode_otherEmail() {
         givenPending(pending(false, false));
-        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member(Role.COMPANY)));
 
-        assertErrorCode(() -> socialLoginService.verifyEmail(TOKEN, EMAIL, "123456"),
-                ErrorCode.SOCIAL_LINK_ROLE_MISMATCH);
+        assertErrorCode(() -> socialLoginService.sendEmailCode(TOKEN, "victim@gmail.com"),
+                ErrorCode.SOCIAL_EMAIL_MISMATCH);
+        assertErrorCode(() -> socialLoginService.verifyEmail(TOKEN, "victim@gmail.com", "123456"),
+                ErrorCode.SOCIAL_EMAIL_MISMATCH);
+        verifyNoInteractions(emailVerificationService, memberRepository);
+    }
+
+    @Test
+    @DisplayName("소셜에서 이메일을 받지 못했으면 직접 입력한 이메일로 인증한다")
+    void verifyEmail_typedEmail() {
+        PendingSocialSignup pending = new PendingSocialSignup(SocialProvider.KAKAO, "1", null, false, false);
+        givenPending(pending);
+
+        assertThat(socialLoginService.verifyEmail(TOKEN, EMAIL, "123456").nextStep())
+                .isEqualTo(SocialSignupStep.SIGNUP);
+        verify(emailVerificationService).confirmCode(EMAIL, "123456");
+        verify(socialSignupRepository).save(TOKEN, pending.verified(EMAIL));
+    }
+
+    @Test
+    @DisplayName("이미 가입한 이메일이면 연결하지 않고 원래 쓰던 로그인 방법을 알려 준다")
+    void verifyEmail_joined() {
+        Member member = member(Role.USER);
+        givenPending(pending(false, false));
+        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member));
+        given(socialAccountRepository.findByMember_MemberIdOrderBySocialAccountId(15L))
+                .willReturn(List.of(SocialAccount.builder().member(member)
+                        .provider(SocialProvider.KAKAO).providerUserId("9").build()));
+
+        SocialSignupResponse response = socialLoginService.verifyEmail(TOKEN, EMAIL, "123456");
+
+        assertThat(response.nextStep()).isEqualTo(SocialSignupStep.ALREADY_JOINED);
+        assertThat(response.joined())
+                .isEqualTo(new JoinedAccountResponse(Role.USER, true, List.of(SocialProvider.KAKAO)));
+        verify(socialAccountRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    @DisplayName("탈퇴했거나 비활성화된 계정의 이메일이면 확인한 것으로 저장하지 않는다")
+    void verifyEmail_inactive() {
+        Member member = member(Role.USER);
+        member.withdraw();
+        givenPending(pending(false, false));
+        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member));
+
+        assertErrorCode(() -> socialLoginService.verifyEmail(TOKEN, EMAIL, "123456"), ErrorCode.INACTIVE_MEMBER);
         verify(socialSignupRepository, never()).save(anyString(), any());
     }
 
@@ -191,43 +261,6 @@ class SocialLoginServiceTest {
 
         assertErrorCode(() -> socialLoginService.signup(TOKEN, "오롯이"), ErrorCode.DUPLICATE_EMAIL);
         verify(memberRepository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    @DisplayName("소셜 서비스가 확인한 이메일이어도 인증번호 없이는 기존 회원에 연결하지 않는다")
-    void link_notVerified() {
-        givenPending(pending(true, false));
-
-        assertErrorCode(() -> socialLoginService.link(TOKEN), ErrorCode.EMAIL_NOT_VERIFIED);
-        verifyNoInteractions(socialAccountRepository, authService);
-    }
-
-    @Test
-    @DisplayName("인증번호를 확인했으면 기존 회원에 연결하고 로그인한다")
-    void link_success() {
-        Member member = member(Role.USER);
-        givenPending(pending(true, true));
-        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member));
-        given(authService.issueTokens(member)).willReturn(TOKENS);
-
-        assertThat(socialLoginService.link(TOKEN)).isEqualTo(TOKENS);
-
-        ArgumentCaptor<SocialAccount> account = ArgumentCaptor.forClass(SocialAccount.class);
-        verify(socialAccountRepository).saveAndFlush(account.capture());
-        assertThat(account.getValue().getMember()).isSameAs(member);
-        verify(memberRepository, never()).saveAndFlush(any());
-    }
-
-    @Test
-    @DisplayName("같은 서비스의 다른 계정이 이미 연결돼 있으면 연결하지 않는다")
-    void link_alreadyLinked() {
-        givenPending(pending(true, true));
-        given(memberRepository.findByEmailIgnoringCase(EMAIL)).willReturn(Optional.of(member(Role.USER)));
-        given(socialAccountRepository.existsByMember_MemberIdAndProvider(any(), eq(SocialProvider.GOOGLE)))
-                .willReturn(true);
-
-        assertErrorCode(() -> socialLoginService.link(TOKEN), ErrorCode.SOCIAL_ALREADY_LINKED);
-        verifyNoInteractions(authService);
     }
 
     private SocialSignupStep nextStep(PendingSocialSignup pending, boolean hasMember) {

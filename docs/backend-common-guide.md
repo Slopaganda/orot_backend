@@ -182,7 +182,8 @@ com.slop.orot
 | 400 | `EMAIL_CODE_EXPIRED` / `EMAIL_CODE_MISMATCH` / `EMAIL_CODE_ATTEMPTS_EXCEEDED` | 인증번호 만료 / 틀림 / 5번 틀림 |
 | 400 | `EMAIL_NOT_VERIFIED` | 이메일 인증을 하지 않고 가입 |
 | 400 | `SOCIAL_SIGNUP_EXPIRED` | 소셜 가입 정보가 없거나 30분이 지남 |
-| 409 | `SOCIAL_LINK_ROLE_MISMATCH` / `SOCIAL_ALREADY_LINKED` | 개인 회원이 아닌 이메일 / 이미 연결된 소셜 계정이 있음 |
+| 400 | `SOCIAL_EMAIL_MISMATCH` | 소셜 서비스에서 받은 이메일이 아닌 다른 이메일로 인증을 요청 |
+| 409 | `SOCIAL_ALREADY_LINKED` | 이미 가입에 쓴 소셜 계정 |
 | 409 | `PASSWORD_NOT_SET` | 비밀번호가 없는 회원이 비밀번호 변경을 요청 |
 | 429 | `EMAIL_SEND_LIMITED` | 인증번호를 너무 자주 요청 |
 | 502 | `EMAIL_SEND_FAILED` | 인증 메일 발송 실패 |
@@ -263,13 +264,15 @@ com.slop.orot
 - 시작: 브라우저를 `/api/auth/oauth2/authorize/{provider}`로 이동시킨다. (`google`, `kakao`, `naver`, `github`) axios로 부르지 않는다.
 - 콜백: `{백엔드 주소}/api/auth/oauth2/callback/{provider}`. 각 서비스 개발자 콘솔에 로컬과 배포 주소를 모두 등록한다.
 - 끝나면 프론트로 돌려보낸다. 연결된 회원은 `refresh_token` 쿠키와 함께 `/`로, 처음이면 `social_signup` 쿠키와 함께 `/signup/social`로, 실패하면 `/login?socialError={코드}`로 보낸다. (`SOCIAL_LOGIN_FAILED`, `INACTIVE_MEMBER`)
-- `GET /api/auth/social/signup` → 200 + `{ provider, email, nextStep }`. `nextStep`은 `VERIFY_EMAIL`(인증번호 확인), `SIGNUP`(닉네임 입력), `LINK`(기존 회원에 연결)이다. `email`은 null일 수 있다.
-- `POST /api/auth/social/email/verification-codes` (`{ email }`) → 200 + `{ expiresInSeconds }`. 이미 가입한 이메일에도 보낸다.
-- `POST /api/auth/social/email/verify` (`{ email, code }`) → 200 + `{ provider, email, nextStep }`. 기업 회원의 이메일이면 409 `SOCIAL_LINK_ROLE_MISMATCH`
+- `GET /api/auth/social/signup` → 200 + `{ provider, email, nextStep, joined }`. `nextStep`은 `VERIFY_EMAIL`(인증번호 확인), `SIGNUP`(닉네임 입력), `ALREADY_JOINED`(이미 가입한 이메일이라 원래 방법으로 로그인)다. `email`은 null일 수 있다. `joined`는 `ALREADY_JOINED`일 때만 `{ role, hasPassword, providers }`이고 아니면 null이다.
+- `POST /api/auth/social/email/verification-codes` (`{ email }`) → 200 + `{ expiresInSeconds }`. 이미 가입한 이메일에도 보낸다. 소셜 서비스에서 받은 이메일이 있는데 다른 이메일을 보내면 400 `SOCIAL_EMAIL_MISMATCH`
+- `POST /api/auth/social/email/verify` (`{ email, code }`) → 200 + 위 조회와 같은 응답. 탈퇴·비활성 계정의 이메일이면 403 `INACTIVE_MEMBER`
 - `POST /api/auth/social/signup` (`{ nickname }`) → 201 + `{ accessToken, role }` + `refresh_token` 쿠키
-- `POST /api/auth/social/link` (본문 없음) → 200 + `{ accessToken, role }` + `refresh_token` 쿠키
 - 가입용 쿠키가 없거나 30분이 지나면 400 `SOCIAL_SIGNUP_EXPIRED`. 소셜 로그인부터 다시 한다.
-- 같은 이메일의 기존 회원에는 소셜 서비스가 확인한 이메일이어도 **메일 인증번호를 확인한 뒤에만** 연결한다. 네이버 이메일은 확인되지 않은 값으로 보고, 카카오 이메일은 받지 않는다.
+- 같은 이메일의 회원이 이미 있으면 **연결하지 않고 원래 쓰던 로그인 방법을 안내한다.** 전에 연결해 둔 소셜 계정은 계속 로그인할 수 있다.
+- 소셜 서비스에서 받은 이메일은 사용자가 바꿀 수 없다. 받지 못했을 때만 직접 입력한다.
+- 가입 여부는 이메일 주인임을 확인한 뒤에만 알려 준다. 구글·깃허브는 서비스가 확인한 이메일이라 바로, 네이버는 확인되지 않은 값이라 인증번호를 확인한 뒤에 알려 준다.
+- 카카오 이메일은 비즈 앱으로 바꾸고 콘솔에서 이메일 동의항목을 켜면 온다. 켜기 전에는 직접 입력하고 인증번호로 확인한다. 켜기 전에 `scope`로 `account_email`을 요청하면 로그인이 실패하므로 설정에 넣지 않는다.
 - 소셜로만 가입한 회원은 `tbl_member.password`가 NULL이고 프로필의 `hasPassword`가 false다. 비밀번호 재설정 메일로 비밀번호를 만들 수 있다.
 - 비밀번호가 없는 회원의 탈퇴: `POST /api/members/me/withdraw-codes`로 인증번호를 받고 `DELETE /api/members/me`에 `{ code, reason }`을 보낸다.
 - 키 이름: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`처럼 서비스마다 2개. 로컬은 `application-secret.properties`, 배포는 SSM `/orot/backend/`에 두고 서버에서 `infra/deploy/backend-env.sh`를 다시 실행한다. 키가 없으면 그 서비스 로그인만 실패한다.

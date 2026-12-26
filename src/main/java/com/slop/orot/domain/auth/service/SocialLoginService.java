@@ -1,6 +1,7 @@
 package com.slop.orot.domain.auth.service;
 
 import com.slop.orot.domain.auth.dto.EmailCodeResponse;
+import com.slop.orot.domain.auth.dto.JoinedAccountResponse;
 import com.slop.orot.domain.auth.dto.PendingSocialSignup;
 import com.slop.orot.domain.auth.dto.SocialLoginResult;
 import com.slop.orot.domain.auth.dto.SocialProfile;
@@ -12,6 +13,7 @@ import com.slop.orot.domain.member.entity.Member;
 import com.slop.orot.domain.member.entity.MemberStatus;
 import com.slop.orot.domain.member.entity.Role;
 import com.slop.orot.domain.member.entity.SocialAccount;
+import com.slop.orot.domain.member.entity.SocialProvider;
 import com.slop.orot.domain.member.repository.MemberRepository;
 import com.slop.orot.domain.member.repository.SocialAccountRepository;
 import com.slop.orot.domain.user.entity.User;
@@ -27,10 +29,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-// [AUTH-008] 소셜 로그인. 개인 회원만 쓸 수 있다
+// [AUTH-008] 소셜 로그인. 개인 회원만 쓸 수 있고, 이미 가입한 이메일이면 새로 가입하지 않는다
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -61,6 +64,11 @@ public class SocialLoginService {
             return SocialLoginResult.loggedIn(authService.issueTokens(member));
         }
 
+        // 탈퇴한 계정의 이메일이면 안내할 로그인 방법이 없어서 여기서 끝낸다
+        if (profile.emailTrusted()) {
+            memberRepository.findByEmailIgnoringCase(profile.email()).ifPresent(this::validateActive);
+        }
+
         String signupToken = UUID.randomUUID().toString();
         socialSignupRepository.save(signupToken, PendingSocialSignup.from(profile));
 
@@ -68,10 +76,10 @@ public class SocialLoginService {
     }
 
     /**
-     * 가입을 마치려면 다음에 무엇을 해야 하는지 알려 준다.
+     * 가입을 마치려면 다음에 무엇을 해야 하는지 알려 준다. 같은 이메일의 회원이 있으면 그 로그인 방법을 알려 준다.
      *
      * @param signupToken 쿠키에 담긴 가입용 토큰
-     * @return 소셜 서비스, 이메일, 다음 단계
+     * @return 소셜 서비스, 이메일, 다음 단계, 이미 가입한 회원의 로그인 방법
      */
     @Transactional(readOnly = true)
     public SocialSignupResponse getPending(String signupToken) {
@@ -79,16 +87,17 @@ public class SocialLoginService {
     }
 
     /**
-     * 가입하거나 연결할 이메일로 인증번호를 보낸다. 이미 가입한 이메일에도 보낸다.
+     * 가입할 이메일로 인증번호를 보낸다. 이미 가입한 이메일인지는 인증한 뒤에 알려 주므로 똑같이 보낸다.
      *
      * @param signupToken 쿠키에 담긴 가입용 토큰
      * @param email       인증번호를 받을 이메일
      * @return 인증번호 유효 시간(초)
+     * @throws BusinessException SOCIAL_EMAIL_MISMATCH: 소셜 서비스에서 받은 이메일과 다를 때
      */
     public EmailCodeResponse sendEmailCode(String signupToken, String email) {
-        findPending(signupToken);
+        PendingSocialSignup pending = findPending(signupToken);
 
-        return emailVerificationService.sendCodeToAnyone(email);
+        return emailVerificationService.sendCodeToAnyone(resolveEmail(pending, email));
     }
 
     /**
@@ -97,18 +106,21 @@ public class SocialLoginService {
      * @param signupToken 쿠키에 담긴 가입용 토큰
      * @param email       인증번호를 받은 이메일
      * @param code        사용자가 입력한 인증번호
-     * @return 기존 회원이 있으면 LINK, 없으면 SIGNUP
-     * @throws BusinessException 인증번호가 틀렸거나, 이 이메일의 회원에 연결할 수 없을 때
+     * @return 같은 이메일의 회원이 있으면 ALREADY_JOINED와 로그인 방법, 없으면 SIGNUP
+     * @throws BusinessException 인증번호가 틀렸을 때,
+     *                           SOCIAL_EMAIL_MISMATCH: 소셜 서비스에서 받은 이메일과 다를 때,
+     *                           INACTIVE_MEMBER: 탈퇴했거나 비활성화된 계정의 이메일일 때
      */
     @Transactional(readOnly = true)
     public SocialSignupResponse verifyEmail(String signupToken, String email, String code) {
         PendingSocialSignup pending = findPending(signupToken);
-        emailVerificationService.confirmCode(email, code);
+        String signupEmail = resolveEmail(pending, email);
+        emailVerificationService.confirmCode(signupEmail, code);
 
-        // 연결할 수 없는 회원이면 저장하지 않아서, 다른 이메일로 다시 인증할 수 있다
-        memberRepository.findByEmailIgnoringCase(email).ifPresent(member -> validateLinkable(member, pending));
+        // 탈퇴한 계정의 이메일이면 저장하지 않아서, 직접 입력한 사람은 다른 이메일로 다시 인증할 수 있다
+        memberRepository.findByEmailIgnoringCase(signupEmail).ifPresent(this::validateActive);
 
-        PendingSocialSignup verified = pending.verified(email);
+        PendingSocialSignup verified = pending.verified(signupEmail);
         socialSignupRepository.save(signupToken, verified);
 
         return toResponse(verified);
@@ -122,13 +134,14 @@ public class SocialLoginService {
      * @return 발급한 토큰
      * @throws BusinessException EMAIL_NOT_VERIFIED: 이메일을 확인하지 않았을 때,
      *                           DUPLICATE_EMAIL: 그사이 같은 이메일로 가입했을 때,
-     *                           DUPLICATE_NICKNAME: 이미 쓰는 닉네임일 때
+     *                           DUPLICATE_NICKNAME: 이미 쓰는 닉네임일 때,
+     *                           SOCIAL_ALREADY_LINKED: 그사이 같은 소셜 계정으로 가입했을 때
      */
     @Transactional
     public TokenResult signup(String signupToken, String nickname) {
         PendingSocialSignup pending = findPending(signupToken);
 
-        if (!pending.emailVerified() && !pending.emailTrusted()) {
+        if (!pending.hasConfirmedEmail()) {
             throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
         }
         if (memberRepository.findByEmailIgnoringCase(pending.email()).isPresent()) {
@@ -150,34 +163,6 @@ public class SocialLoginService {
                 .build();
         saveOrThrow(userRepository, user, ErrorCode.DUPLICATE_NICKNAME);
 
-        return connect(signupToken, pending, member);
-    }
-
-    /**
-     * 같은 이메일의 기존 회원에 소셜 계정을 연결하고 로그인한다.
-     *
-     * @param signupToken 쿠키에 담긴 가입용 토큰
-     * @return 발급한 토큰
-     * @throws BusinessException EMAIL_NOT_VERIFIED: 인증번호로 본인을 확인하지 않았을 때,
-     *                           MEMBER_NOT_FOUND: 연결할 회원이 없을 때
-     */
-    @Transactional
-    public TokenResult link(String signupToken) {
-        PendingSocialSignup pending = findPending(signupToken);
-
-        // 기존 계정에 들어가는 일이라, 소셜 서비스가 확인한 이메일이어도 인증번호로 다시 확인한다
-        if (!pending.emailVerified()) {
-            throw new BusinessException(ErrorCode.EMAIL_NOT_VERIFIED);
-        }
-
-        Member member = memberRepository.findByEmailIgnoringCase(pending.email())
-                .orElseThrow(() -> new BusinessException(ErrorCode.MEMBER_NOT_FOUND));
-        validateLinkable(member, pending);
-
-        return connect(signupToken, pending, member);
-    }
-
-    private TokenResult connect(String signupToken, PendingSocialSignup pending, Member member) {
         SocialAccount account = SocialAccount.builder()
                 .member(member)
                 .provider(pending.provider())
@@ -195,31 +180,37 @@ public class SocialLoginService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.SOCIAL_SIGNUP_EXPIRED));
     }
 
+    // 소셜 서비스에서 받은 이메일이 있으면 그 이메일만 쓴다. 다른 이메일을 넣어 남의 가입 정보를 볼 수 없게 한다
+    private String resolveEmail(PendingSocialSignup pending, String email) {
+        if (pending.email() == null) {
+            return email;
+        }
+        if (!pending.email().equalsIgnoreCase(email)) {
+            throw new BusinessException(ErrorCode.SOCIAL_EMAIL_MISMATCH);
+        }
+        return pending.email();
+    }
+
+    // 가입 여부는 이메일 주인에게만 알려 준다. 확인되지 않은 이메일이면 인증번호부터 받는다
     private SocialSignupResponse toResponse(PendingSocialSignup pending) {
-        return new SocialSignupResponse(pending.provider(), pending.email(), nextStep(pending));
+        if (!pending.hasConfirmedEmail()) {
+            return new SocialSignupResponse(pending.provider(), pending.email(), SocialSignupStep.VERIFY_EMAIL, null);
+        }
+
+        return memberRepository.findByEmailIgnoringCase(pending.email())
+                .map(member -> new SocialSignupResponse(pending.provider(), pending.email(),
+                        SocialSignupStep.ALREADY_JOINED, toJoinedAccount(member)))
+                .orElseGet(() -> new SocialSignupResponse(pending.provider(), pending.email(),
+                        SocialSignupStep.SIGNUP, null));
     }
 
-    private SocialSignupStep nextStep(PendingSocialSignup pending) {
-        if (!pending.emailVerified() && !pending.emailTrusted()) {
-            return SocialSignupStep.VERIFY_EMAIL;
-        }
+    private JoinedAccountResponse toJoinedAccount(Member member) {
+        List<SocialProvider> providers = socialAccountRepository
+                .findByMember_MemberIdOrderBySocialAccountId(member.getMemberId()).stream()
+                .map(SocialAccount::getProvider)
+                .toList();
 
-        boolean hasMember = memberRepository.findByEmailIgnoringCase(pending.email()).isPresent();
-        if (!hasMember) {
-            return SocialSignupStep.SIGNUP;
-        }
-
-        return pending.emailVerified() ? SocialSignupStep.LINK : SocialSignupStep.VERIFY_EMAIL;
-    }
-
-    private void validateLinkable(Member member, PendingSocialSignup pending) {
-        if (member.getRole() != Role.USER) {
-            throw new BusinessException(ErrorCode.SOCIAL_LINK_ROLE_MISMATCH);
-        }
-        validateActive(member);
-        if (socialAccountRepository.existsByMember_MemberIdAndProvider(member.getMemberId(), pending.provider())) {
-            throw new BusinessException(ErrorCode.SOCIAL_ALREADY_LINKED);
-        }
+        return new JoinedAccountResponse(member.getRole(), member.hasPassword(), providers);
     }
 
     private void validateActive(Member member) {
