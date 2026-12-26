@@ -91,4 +91,17 @@ class ChatbotAiClientTest {
         return new ChatbotAiClient("test-key", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
                 "gpt-6-luna", "low", 5);
     }
+
+    @Test
+    void readsPurposeRouteUsingSeparateStructuredSchema() throws IOException {
+        ChatbotAiClient client = client(200, """
+                {"id":"route-1","object":"chat.completion","created":1,"model":"gpt-6-luna",
+                 "choices":[{"index":0,"finish_reason":"stop",
+                   "message":{"role":"assistant","content":"{\\"purpose\\":\\"GUIDE\\",\\"decision\\":\\"ANSWER\\"}"}}]}
+                """);
+        var route = client.route("의도 판정", List.of(), "포인트는 어떻게 받아요?");
+        assertThat(route.purpose()).isEqualTo(com.slop.orot.domain.chatbot.entity.ChatPurpose.GUIDE);
+        assertThat(route.decision()).isEqualTo(ChatbotAiClient.Decision.ANSWER);
+        assertThat(requests.getFirst().get("max_completion_tokens").asInt()).isEqualTo(1000);
+    }
 }

@@ -7,6 +7,7 @@ import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.repository.ChatMessageRepository;
 import com.slop.orot.domain.chatbot.repository.ChatSessionRepository;
 import com.slop.orot.domain.chatbot.support.ConsultScript;
@@ -76,12 +77,26 @@ public class ChatHistoryService {
      */
     @Transactional
     public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer,
-                                  List<ChatSource> sources, String generatedTitle) {
+                                  List<ChatSource> sources, String generatedTitle, ChatPurpose purpose) {
         ChatSession session = openSession(memberId, sessionId, question);
         chatMessageRepository.save(message(session, ChatRole.USER, question));
         session.recordAnswer(generatedTitle);
+        session.changePurpose(purpose);
         return chatMessageRepository.save(ChatMessage.builder().chatSession(session).role(ChatRole.ASSISTANT)
                 .content(answer).sources(sources).build());
+    }
+
+    @Transactional(readOnly = true)
+    public ChatPurpose getPurpose(Long memberId, Long sessionId) {
+        return sessionId == null ? ChatPurpose.AUTO : findOwnSession(findUser(memberId), sessionId).getPurpose();
+    }
+
+    @Transactional
+    public ChatMessage saveClarification(Long memberId, Long sessionId, String question, String answer, ChatPurpose purpose) {
+        ChatSession session = openSession(memberId, sessionId, question);
+        session.changePurpose(purpose);
+        chatMessageRepository.save(message(session, ChatRole.USER, question));
+        return chatMessageRepository.save(message(session, ChatRole.ASSISTANT, answer));
     }
 
     @Transactional(readOnly = true)
@@ -116,6 +131,7 @@ public class ChatHistoryService {
         ConsultScript.Result result =
                 ConsultScript.recommend(answers.stream().map(ChatConsultSaveRequest.Answer::field).toList());
         ChatSession session = openSession(memberId, request.sessionId(), "분야 상담: " + result.field());
+        session.changePurpose(ChatPurpose.FIELD);
 
         // 질문과 답변이 번갈아 나오게 상담을 시작하는 말부터 저장한다
         List<ChatMessage> messages = new ArrayList<>();

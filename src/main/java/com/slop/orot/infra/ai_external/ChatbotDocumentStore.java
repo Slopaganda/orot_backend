@@ -106,4 +106,9 @@ public class ChatbotDocumentStore {
     public List<Document> search(String query, int limit) {
         return vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(limit).build());
     }
+
+    public List<Document> searchProblems(String query, int limit) {
+        return vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(limit)
+                .filterExpression("type == 'PROBLEM'").build());
+    }
 }

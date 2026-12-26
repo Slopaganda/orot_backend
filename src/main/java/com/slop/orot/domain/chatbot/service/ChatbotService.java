@@ -5,6 +5,7 @@ import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatbotPromptBuilder;
 import com.slop.orot.domain.chatbot.support.ChatSource;
@@ -39,6 +40,7 @@ public class ChatbotService {
     private final ChatbotDocumentSearchService searchService;
     private final ChatbotPromptBuilder promptBuilder;
     private final ChatbotAiClient aiClient;
+    private final ChatbotIntentService intentService;
     private final EntityManagerFactory entityManagerFactory;
 
     // 동시에 AI를 기다릴 수 있는 자리
@@ -48,12 +50,14 @@ public class ChatbotService {
                           ChatbotDocumentSearchService searchService,
                           ChatbotPromptBuilder promptBuilder,
                           ChatbotAiClient aiClient,
+                          ChatbotIntentService intentService,
                           EntityManagerFactory entityManagerFactory,
                           @Value("${chatbot.max-concurrent}") int maxConcurrent) {
         this.chatHistoryService = chatHistoryService;
         this.searchService = searchService;
         this.promptBuilder = promptBuilder;
         this.aiClient = aiClient;
+        this.intentService = intentService;
         this.entityManagerFactory = entityManagerFactory;
         this.slots = new Semaphore(maxConcurrent);
     }
@@ -83,13 +87,22 @@ public class ChatbotService {
                     chatHistoryService.getRecentMessages(memberId, request.sessionId(), MAX_HISTORY);
 
             boolean generateTitle = chatHistoryService.needsTitleOnNextAnswer(memberId, request.sessionId());
-            Answer answer = askAi(history, question, generateTitle);
+            ChatPurpose storedPurpose = chatHistoryService.getPurpose(memberId, request.sessionId());
+            ChatPurpose purpose = request.purpose() == null || request.purpose() == ChatPurpose.AUTO
+                    ? (storedPurpose == null ? ChatPurpose.AUTO : storedPurpose) : request.purpose();
+            Answer answer = askAi(history, question, generateTitle, purpose);
 
-            ChatMessage saved =
-                    chatHistoryService.saveAnswer(memberId, request.sessionId(), question, answer.content(),
-                            answer.sources().stream().map(ChatSource::from).toList(), answer.title());
+            // 범위 밖 요청은 저장하지 않는다. 목적 확인은 맥락만 기록하고 정상 문답 횟수에서 제외한다.
+            if (!answer.accepted() && !answer.clarification()) {
+                return new ChatAnswerResponse(request.sessionId(), null, answer.content(), List.of(), answer.purpose());
+            }
+
+            ChatMessage saved = answer.clarification()
+                    ? chatHistoryService.saveClarification(memberId, request.sessionId(), question, answer.content(), answer.purpose())
+                    : chatHistoryService.saveAnswer(memberId, request.sessionId(), question, answer.content(),
+                            answer.sources().stream().map(ChatSource::from).toList(), answer.title(), answer.purpose());
             return new ChatAnswerResponse(saved.getChatSession().getChatSessionId(), saved.getChatMessageId(),
-                    answer.content(), answer.sources().stream().map(ChatAnswerResponse.Source::from).toList());
+                    answer.content(), answer.sources().stream().map(ChatAnswerResponse.Source::from).toList(), answer.purpose());
         } finally {
             if (requestEntityManager != null) {
                 TransactionSynchronizationManager.bindResource(entityManagerFactory, requestEntityManager);
@@ -98,16 +111,33 @@ public class ChatbotService {
         }
     }
 
-    private Answer askAi(List<ChatMessageResponse> history, String question, boolean generateTitle) {
+    private Answer askAi(List<ChatMessageResponse> history, String question, boolean generateTitle, ChatPurpose current) {
         try {
-            List<ChatbotDocument> documents = searchService.search(toSearchQuery(history, question));
+            var route = intentService.resolve(current, history, question);
+            if (route.decision() != ChatbotAiClient.Decision.ANSWER) {
+                String content = switch (route.decision()) {
+                    case CLARIFY -> intentService.clarification(question, current);
+                    case ACKNOWLEDGE -> intentService.acknowledge();
+                    default -> intentService.outOfScope(current);
+                };
+                return new Answer(content, List.of(), null, current, false,
+                        route.decision() == ChatbotAiClient.Decision.CLARIFY);
+            }
+            boolean clarifyingField = history.reversed().stream().filter(message -> message.role() == ChatRole.USER)
+                    .findFirst().map(message -> ConsultScript.selectedField(message.content()).isPresent()).orElse(false);
+            String query = current == route.purpose() || clarifyingField ? toSearchQuery(history, question) : question;
+            if (route.purpose() == ChatPurpose.PROBLEM && StringUtils.hasText(route.searchQuery())) {
+                query = route.searchQuery().strip();
+                if (query.length() > 500) query = query.substring(0, 500);
+            }
+            List<ChatbotDocument> documents = searchService.search(query, route.purpose());
             ChatbotAiClient.Result result = aiClient.answer(
-                    promptBuilder.systemPrompt(documents) + titleInstruction(generateTitle), toAiMessages(history), question);
+                    promptBuilder.systemPrompt(documents, route.purpose()) + titleInstruction(generateTitle), toAiMessages(history), question);
             if (!StringUtils.hasText(result.answer())) {
                 throw new IllegalStateException("챗봇 답변이 비어 있습니다.");
             }
             return new Answer(result.answer().strip(), pickSources(documents, result.sourceNumbers()),
-                    generateTitle ? result.title() : null);
+                    generateTitle ? result.title() : null, route.purpose(), true, false);
         } catch (RuntimeException e) {
             log.warn("챗봇 답변 실패", e);
             throw new BusinessException(ErrorCode.CHATBOT_ANSWER_FAILED);
@@ -158,6 +188,7 @@ public class ChatbotService {
                 """ : "\n이번에는 제목을 생성하지 않는다. title은 빈 문자열로 반환한다.\n";
     }
 
-    private record Answer(String content, List<ChatbotDocument> sources, String title) {
+    private record Answer(String content, List<ChatbotDocument> sources, String title, ChatPurpose purpose,
+                          boolean accepted, boolean clarification) {
     }
 }

@@ -4,6 +4,7 @@ import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
 import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
 import com.slop.orot.domain.chatbot.repository.ChatMessageRepository;
 import com.slop.orot.domain.chatbot.repository.ChatSessionRepository;
@@ -52,7 +53,7 @@ class ChatHistoryServiceTest {
         given(sessions.findOwnForUpdate(10L, 2L)).willReturn(Optional.of(session));
         given(messages.save(any())).willAnswer(invocation -> invocation.getArgument(0));
         List<ChatSource> sources = List.of(new ChatSource(ChatbotDocumentType.PROBLEM, "주문 API 개선", 7L));
-        ChatMessage saved = service.saveAnswer(1L, 10L, "추천해 줘", "이 문제를 추천해요", sources, null);
+        ChatMessage saved = service.saveAnswer(1L, 10L, "추천해 줘", "이 문제를 추천해요", sources, null, ChatPurpose.PROBLEM);
         assertThat(ChatMessageResponse.from(saved).sources()).isEqualTo(sources);
         assertThat(session.getAnswerCount()).isEqualTo(1);
     }
@@ -84,5 +85,14 @@ class ChatHistoryServiceTest {
         assertThat(service.rename(1L, 10L, "직접 정한 제목").title()).isEqualTo("직접 정한 제목");
         service.delete(1L, 10L);
         verify(sessions).delete(session);
+    }
+
+    @Test
+    void clarificationKeepsContextWithoutAdvancingTitleCounter() {
+        given(sessions.findOwnForUpdate(10L, 2L)).willReturn(Optional.of(session));
+        given(messages.save(any())).willAnswer(invocation -> invocation.getArgument(0));
+        service.saveClarification(1L, 10L, "프론트엔드", "설명과 문제 찾기 중 무엇을 원하세요?", ChatPurpose.AUTO);
+        assertThat(session.getAnswerCount()).isZero();
+        assertThat(session.getPurpose()).isEqualTo(ChatPurpose.AUTO);
     }
 }

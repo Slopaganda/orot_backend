@@ -39,6 +39,10 @@ public class ChatSession {
     @Column(nullable = false)
     private int answerCount;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ChatPurpose purpose = ChatPurpose.AUTO;
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -65,6 +69,10 @@ public class ChatSession {
     public void rename(String title) {
         this.title = toTitle(title);
         this.titleStatus = ChatTitleStatus.MANUAL;
+    }
+
+    public void changePurpose(ChatPurpose purpose) {
+        this.purpose = purpose;
     }
 
     // 첫 질문처럼 긴 글도 들어올 수 있어 한 줄로 만들어 앞부분만 쓴다. 이모지가 반으로 잘리지 않게 문자(코드 포인트) 단위로 센다
