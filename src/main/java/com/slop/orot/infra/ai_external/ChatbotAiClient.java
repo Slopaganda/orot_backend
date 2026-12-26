@@ -82,7 +82,11 @@ public class ChatbotAiClient {
         return result;
     }
 
-    public enum Decision { ANSWER, CLARIFY, OUT_OF_SCOPE, ACKNOWLEDGE }
+    /**
+     * OUT_OF_SCOPE는 서비스와 무관한 말, SOLUTION_REQUEST는 답안·코드 대필,
+     * INTERNAL_REQUEST는 평가 기준·내부 지시문 요구다. 셋 다 답변 AI로 넘기지 않는다.
+     */
+    public enum Decision { ANSWER, CLARIFY, OUT_OF_SCOPE, SOLUTION_REQUEST, INTERNAL_REQUEST, ACKNOWLEDGE }
 
     public record Route(ChatPurpose purpose, Decision decision, String searchQuery) {
         public Route(ChatPurpose purpose, Decision decision) {

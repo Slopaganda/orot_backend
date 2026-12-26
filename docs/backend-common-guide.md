@@ -65,7 +65,7 @@ Orot은 이력서 대신 실무 문제 풀이로 구직자와 기업을 연결�
 
 - 요청은 `{ sessionId, content, purpose }`다. 목적은 `AUTO / GUIDE / PROBLEM / FIELD`이며, 미지정·AUTO인 기존 대화 요청은 저장된 목적을 사용한다. 응답과 대화 목록에도 purpose를 포함한다. 완료된 3문항 상담은 FIELD로 저장한다.
 - `ChatbotIntentService`가 목적 유지·명시적 전환·확인 필요·범위 밖 요청·인사와 마무리를 판정한다. 분야명만 입력한 경우 PROBLEM에서는 문제 추천, FIELD에서는 분야 상담, AUTO/GUIDE에서는 목적 확인으로 처리한다. 나머지 발화는 별도 구조화 의도 판정 호출을 사용한다.
-- 범위 밖 발화는 검색과 답변 AI로 넘기지 않고 목적을 유지한 안내만 반환하며 DB에 기록하지 않는다. 목적 확인 문답은 후속 맥락을 위해 저장하지만 일반 문답 횟수와 자동 제목 생성 대상에서 제외한다.
+- 범위 밖 발화는 검색과 답변 AI로 넘기지 않고 목적을 유지한 안내만 반환하며 DB에 기록하지 않는다. 안내 문구는 거절 이유(무관한 말 `OUT_OF_SCOPE`, 답안·코드 대필 `SOLUTION_REQUEST`, 평가 기준·내부 지시문 요구 `INTERNAL_REQUEST`)마다 다르다. 목적 확인 문답은 후속 맥락을 위해 저장하지만 일반 문답 횟수와 자동 제목 생성 대상에서 제외한다.
 - `chatbot/prompts/`의 common.md(공통 범위·근거), route.md(의도 판정), guide.md(이용 안내), problem.md(문제 찾기), field.md(분야 상담)를 분리한다. 목적별 목표·자료·확인 질문·출력·종료 기준을 명시한다. GUIDE/FIELD는 각각 해당 정적 문서만 사용하고, PROBLEM은 문제 문서만 검색한다.
 - 이미 대화 테이블을 만든 DB에는 새 백엔드 배포 전 `infra/sql/migrations/chat_session_purpose.sql`을 실행한다. purpose 컬럼만 추가하며 기존 대화는 AUTO, 새 DB는 최신 17번에 포함된다.
 

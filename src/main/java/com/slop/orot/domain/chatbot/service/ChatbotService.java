@@ -118,7 +118,7 @@ public class ChatbotService {
                 String content = switch (route.decision()) {
                     case CLARIFY -> intentService.clarification(question, current);
                     case ACKNOWLEDGE -> intentService.acknowledge();
-                    default -> intentService.outOfScope(current);
+                    default -> intentService.refusal(route.decision());
                 };
                 return new Answer(content, List.of(), null, current, false,
                         route.decision() == ChatbotAiClient.Decision.CLARIFY);
