@@ -64,6 +64,18 @@ class ChatbotAiClientTest {
         assertThat(requests).hasSize(1);
     }
 
+    @Test
+    void readsGeneratedTitleFromStructuredAnswer() throws IOException {
+        ChatbotAiClient client = client(200, """
+                {"id":"chat-2","object":"chat.completion","created":1,"model":"gpt-6-luna",
+                 "choices":[{"index":0,"finish_reason":"stop",
+                   "message":{"role":"assistant","content":"{\\"answer\\":\\"답변\\",\\"sourceNumbers\\":[],\\"title\\":\\"제출과 평가 안내\\"}"}}]}
+                """);
+        assertThat(client.answer("대화 제목 생성", List.of(), "질문").title()).isEqualTo("제출과 평가 안내");
+        assertThat(requests.getFirst().get("response_format").get("json_schema").get("schema")
+                .get("properties").has("title")).isTrue();
+    }
+
     private ChatbotAiClient client(int status, String responseBody) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {

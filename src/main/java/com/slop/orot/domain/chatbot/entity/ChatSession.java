@@ -31,6 +31,14 @@ public class ChatSession {
     @Column(nullable = false, length = MAX_TITLE_LENGTH)
     private String title;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private ChatTitleStatus titleStatus = ChatTitleStatus.TEMPORARY;
+
+    // 분야 상담의 고정 문답은 세지 않고, 성공한 일반 질문·답변만 센다.
+    @Column(nullable = false)
+    private int answerCount;
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -39,6 +47,24 @@ public class ChatSession {
     private ChatSession(User user, String title) {
         this.user = user;
         this.title = toTitle(title);
+    }
+
+    public boolean needsTitleOnNextAnswer() {
+        return titleStatus == ChatTitleStatus.TEMPORARY && answerCount >= 2;
+    }
+
+    public void recordAnswer(String generatedTitle) {
+        answerCount++;
+        if (answerCount >= 3 && titleStatus == ChatTitleStatus.TEMPORARY
+                && generatedTitle != null && !generatedTitle.isBlank()) {
+            title = toTitle(generatedTitle);
+            titleStatus = ChatTitleStatus.AUTO;
+        }
+    }
+
+    public void rename(String title) {
+        this.title = toTitle(title);
+        this.titleStatus = ChatTitleStatus.MANUAL;
     }
 
     // 첫 질문처럼 긴 글도 들어올 수 있어 한 줄로 만들어 앞부분만 쓴다. 이모지가 반으로 잘리지 않게 문자(코드 포인트) 단위로 센다

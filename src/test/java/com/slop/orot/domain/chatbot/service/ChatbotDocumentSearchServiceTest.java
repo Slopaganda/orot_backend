@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ChatbotDocumentSearchServiceTest {
@@ -43,5 +44,28 @@ class ChatbotDocumentSearchServiceTest {
 
     private static ChatbotDocument problem(Long problemId, String content) {
         return new ChatbotDocument(ChatbotDocumentType.PROBLEM, "문제 " + problemId, problemId, content);
+    }
+
+    @Test
+    void fieldSelectionReadsMatchingOpenProblemsWithoutSemanticSearch() {
+        ChatbotDocument current = problem(1L, "분야: 프론트엔드");
+        given(problemReader.readOpenByField("프론트엔드")).willReturn(List.of(current));
+        assertThat(searchService.search("프론트엔드")).containsExactly(current);
+        verifyNoInteractions(documentStore);
+    }
+
+    @Test
+    void emptyFieldDoesNotFallBackToOtherFields() {
+        given(problemReader.readOpenByField("보안")).willReturn(List.of());
+        assertThat(searchService.search("보안")).isEmpty();
+        verifyNoInteractions(documentStore);
+    }
+
+    @Test
+    void explicitExplanationKeepsSemanticSearch() {
+        ChatbotDocument field = new ChatbotDocument(ChatbotDocumentType.FIELD, "프론트엔드", null, "화면을 만드는 분야");
+        given(documentStore.search(eq("프론트엔드가 어떤 분야예요?"), anyInt()))
+                .willReturn(List.of(field.toStored()));
+        assertThat(searchService.search("프론트엔드가 어떤 분야예요?")).containsExactly(field);
     }
 }

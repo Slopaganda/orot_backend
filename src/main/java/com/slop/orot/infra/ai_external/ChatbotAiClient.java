@@ -75,7 +75,11 @@ public class ChatbotAiClient {
     /**
      * @param answer        답변
      * @param sourceNumbers 답변에 쓴 글의 번호
+     * @param title         제목 생성 요청일 때만 대화 주제. 그 외에는 빈 문자열
      */
-    public record Result(String answer, List<Integer> sourceNumbers) {
+    public record Result(String answer, List<Integer> sourceNumbers, String title) {
+        public Result(String answer, List<Integer> sourceNumbers) {
+            this(answer, sourceNumbers, null);
+        }
     }
 }

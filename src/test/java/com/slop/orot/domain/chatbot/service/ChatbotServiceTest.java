@@ -6,6 +6,7 @@ import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
+import com.slop.orot.domain.chatbot.support.ChatSource;
 import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
 import com.slop.orot.domain.chatbot.support.ChatbotPromptBuilder;
@@ -70,7 +71,7 @@ class ChatbotServiceTest {
         given(searchService.search("질문")).willReturn(List.of(GUIDE, PROBLEM));
         given(aiClient.answer(anyString(), any(), eq("질문")))
                 .willReturn(new ChatbotAiClient.Result(" 답변 ", Arrays.asList(2, 2, null, 0, 3)));
-        given(chatHistoryService.saveAnswer(MEMBER_ID, null, "질문", "답변")).willReturn(savedAnswer());
+        given(chatHistoryService.saveAnswer(MEMBER_ID, null, "질문", "답변", List.of(ChatSource.from(PROBLEM)), null)).willReturn(savedAnswer());
 
         ChatAnswerResponse response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(null, " 질문 "));
 
@@ -86,7 +87,7 @@ class ChatbotServiceTest {
         given(searchService.search("포인트가 뭐예요?\n어디에 써요?")).willReturn(List.of());
         given(aiClient.answer(anyString(), argThat(history -> history.size() == 2), eq("어디에 써요?")))
                 .willReturn(new ChatbotAiClient.Result("마을에 써요.", null));
-        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "어디에 써요?", "마을에 써요."))
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "어디에 써요?", "마을에 써요.", List.of(), null))
                 .willReturn(savedAnswer());
 
         assertThat(chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "어디에 써요?")).sources())
@@ -105,7 +106,7 @@ class ChatbotServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.CHATBOT_ANSWER_FAILED);
         }
-        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any());
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -132,8 +133,33 @@ class ChatbotServiceTest {
                 entityManagerFactory, maxConcurrent);
     }
 
+    @Test
+    void requestsTitleOnlyWhenThirdAnswerIsDueAndSavesItWithSources() {
+        given(chatHistoryService.needsTitleOnNextAnswer(MEMBER_ID, SESSION_ID)).willReturn(true);
+        given(searchService.search("질문")).willReturn(List.of());
+        given(aiClient.answer(argThat(prompt -> prompt.contains("대화 제목 생성")), any(), eq("질문")))
+                .willReturn(new ChatbotAiClient.Result("답변", List.of(), "제출과 평가 안내"));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "질문", "답변", List.of(), "제출과 평가 안내"))
+                .willReturn(savedAnswer());
+        chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "질문"));
+        verify(chatHistoryService).saveAnswer(MEMBER_ID, SESSION_ID, "질문", "답변", List.of(), "제출과 평가 안내");
+    }
+
     private static ChatMessageResponse message(ChatRole role, String content) {
         return new ChatMessageResponse(1L, role, content, LocalDateTime.now());
+    }
+
+    @Test
+    void newFieldSelectionOverridesPreviousFieldInSearchQuery() {
+        given(chatHistoryService.getRecentMessages(eq(MEMBER_ID), eq(SESSION_ID), anyInt())).willReturn(List.of(
+                message(ChatRole.USER, "백엔드"), message(ChatRole.ASSISTANT, "백엔드 문제를 추천해요")));
+        given(searchService.search("프론트엔드")).willReturn(List.of());
+        given(aiClient.answer(anyString(), any(), eq("프론트엔드")))
+                .willReturn(new ChatbotAiClient.Result("지금 모집 중인 문제는 없어요.", List.of()));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "프론트엔드", "지금 모집 중인 문제는 없어요.", List.of(), null))
+                .willReturn(savedAnswer());
+        chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "프론트엔드"));
+        verify(searchService).search("프론트엔드");
     }
 
     private static ChatMessage savedAnswer() {

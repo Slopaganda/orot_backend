@@ -3,6 +3,7 @@ package com.slop.orot.domain.chatbot.controller;
 import com.slop.orot.domain.chatbot.dto.ChatAnswerResponse;
 import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
 import com.slop.orot.domain.chatbot.dto.ChatConsultSaveResponse;
+import com.slop.orot.domain.chatbot.dto.ChatSessionRenameRequest;
 import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
@@ -14,6 +15,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -67,6 +70,18 @@ public class ChatbotController {
     @GetMapping("/sessions")
     public ResponseEntity<List<ChatSessionResponse>> getSessions(@AuthenticationPrincipal Long memberId) {
         return ResponseEntity.ok(chatHistoryService.getSessions(memberId));
+    }
+
+    @PatchMapping("/sessions/{sessionId}")
+    public ResponseEntity<ChatSessionResponse> rename(@AuthenticationPrincipal Long memberId,
+            @PathVariable Long sessionId, @Valid @RequestBody ChatSessionRenameRequest request) {
+        return ResponseEntity.ok(chatHistoryService.rename(memberId, sessionId, request.title()));
+    }
+
+    @DeleteMapping("/sessions/{sessionId}")
+    public ResponseEntity<Void> delete(@AuthenticationPrincipal Long memberId, @PathVariable Long sessionId) {
+        chatHistoryService.delete(memberId, sessionId);
+        return ResponseEntity.noContent().build();
     }
 
     /**

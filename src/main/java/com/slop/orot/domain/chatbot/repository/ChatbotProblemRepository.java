@@ -4,6 +4,7 @@ import com.slop.orot.domain.problem.entity.Problem;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Limit;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -20,4 +21,13 @@ public interface ChatbotProblemRepository extends Repository<Problem, Long> {
             where p.problemId in :problemIds and p.status = 'OPEN' and p.deadlineAt > :now
             """)
     List<Problem> findOpenByIds(@Param("problemIds") Collection<Long> problemIds, @Param("now") LocalDateTime now);
+
+    @Query("""
+            select p from Problem p join fetch p.company
+            where p.status = 'OPEN' and p.deadlineAt > :now
+              and exists (select pf from ProblemField pf
+                          where pf.problem = p and pf.field.fieldName = :fieldName)
+            order by p.problemId desc
+            """)
+    List<Problem> findOpenByField(@Param("fieldName") String fieldName, @Param("now") LocalDateTime now, Limit limit);
 }

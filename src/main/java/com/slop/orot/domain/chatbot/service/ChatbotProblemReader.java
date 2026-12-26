@@ -7,6 +7,7 @@ import com.slop.orot.domain.problem.entity.Problem;
 import com.slop.orot.domain.problem.repository.ProblemFieldRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.data.domain.Limit;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -39,6 +40,11 @@ public class ChatbotProblemReader {
 
     public List<ChatbotDocument> readAllOpen() {
         return toDocuments(chatbotProblemRepository.findAllOpen(LocalDateTime.now()));
+    }
+
+    // 분야 선택은 의미 검색 순위에 맡기지 않고 실제 분야 연결과 모집 상태로 조회한다.
+    public List<ChatbotDocument> readOpenByField(String fieldName) {
+        return toDocuments(chatbotProblemRepository.findOpenByField(fieldName, LocalDateTime.now(), Limit.of(3)));
     }
 
     /**

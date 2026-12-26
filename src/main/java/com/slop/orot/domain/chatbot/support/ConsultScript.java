@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 분야 상담에서 챗봇이 하는 말. 질문, 분야 설명, 추천 규칙은 프론트의 consult.js와 같아야 한다.
@@ -26,6 +27,12 @@ public final class ConsultScript {
             "보안", new FieldInfo("약한 곳을 먼저 찾아 서비스를 지키는 분야예요.", "백엔드"));
 
     private ConsultScript() {
+    }
+
+    // 문장 의도를 추측하지 않는다. 분야 이름만 보낸 경우에만 문제 찾기의 선택으로 취급한다.
+    public static Optional<String> selectedField(String text) {
+        if (text == null) return Optional.empty();
+        return FIELDS.keySet().stream().filter(field -> field.equalsIgnoreCase(text.strip())).findFirst();
     }
 
     /**

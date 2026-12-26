@@ -10,6 +10,7 @@ import com.slop.orot.domain.chatbot.entity.ChatSession;
 import com.slop.orot.domain.chatbot.repository.ChatMessageRepository;
 import com.slop.orot.domain.chatbot.repository.ChatSessionRepository;
 import com.slop.orot.domain.chatbot.support.ConsultScript;
+import com.slop.orot.domain.chatbot.support.ChatSource;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
@@ -74,10 +75,31 @@ public class ChatHistoryService {
      * @return 저장한 답변 메시지
      */
     @Transactional
-    public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer) {
+    public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer,
+                                  List<ChatSource> sources, String generatedTitle) {
         ChatSession session = openSession(memberId, sessionId, question);
         chatMessageRepository.save(message(session, ChatRole.USER, question));
-        return chatMessageRepository.save(message(session, ChatRole.ASSISTANT, answer));
+        session.recordAnswer(generatedTitle);
+        return chatMessageRepository.save(ChatMessage.builder().chatSession(session).role(ChatRole.ASSISTANT)
+                .content(answer).sources(sources).build());
+    }
+
+    @Transactional(readOnly = true)
+    public boolean needsTitleOnNextAnswer(Long memberId, Long sessionId) {
+        return sessionId != null && findOwnSession(findUser(memberId), sessionId).needsTitleOnNextAnswer();
+    }
+
+    @Transactional
+    public ChatSessionResponse rename(Long memberId, Long sessionId, String title) {
+        ChatSession session = openSession(memberId, sessionId, title);
+        session.rename(title);
+        return ChatSessionResponse.from(session);
+    }
+
+    @Transactional
+    public void delete(Long memberId, Long sessionId) {
+        ChatSession session = openSession(memberId, sessionId, "");
+        chatSessionRepository.delete(session);
     }
 
     /**

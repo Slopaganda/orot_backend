@@ -6,6 +6,7 @@ import com.slop.orot.domain.chatbot.dto.ChatAnswerResponse;
 import com.slop.orot.domain.chatbot.dto.ChatConsultSaveRequest;
 import com.slop.orot.domain.chatbot.dto.ChatConsultSaveResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
+import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
 import com.slop.orot.domain.chatbot.service.ChatHistoryService;
 import com.slop.orot.domain.chatbot.service.ChatbotService;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
@@ -37,6 +38,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -137,5 +140,22 @@ class ChatbotControllerTest {
     private static RequestPostProcessor login(String role) {
         return authentication(new UsernamePasswordAuthenticationToken(701L, null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+    }
+
+    @Test
+    void renameAndDeleteAreParticipantOnly() throws Exception {
+        given(chatHistoryService.rename(701L, 10L, "새 제목"))
+                .willReturn(new ChatSessionResponse(10L, "새 제목", null));
+        mockMvc.perform(patch("/api/chatbot/sessions/10").with(login("USER"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"새 제목\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("새 제목"));
+        mockMvc.perform(delete("/api/chatbot/sessions/10").with(login("USER")))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(patch("/api/chatbot/sessions/10").with(login("USER"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/chatbot/sessions/10")).andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/chatbot/sessions/10").with(login("COMPANY")))
+                .andExpect(status().isForbidden());
     }
 }

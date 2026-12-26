@@ -2,6 +2,7 @@ package com.slop.orot.domain.chatbot.service;
 
 import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
+import com.slop.orot.domain.chatbot.support.ConsultScript;
 import com.slop.orot.infra.ai_external.ChatbotDocumentStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,10 @@ public class ChatbotDocumentSearchService {
      */
     // OpenAI의 답을 기다리는 동안 DB 트랜잭션을 잡지 않도록 @Transactional을 붙이지 않는다
     public List<ChatbotDocument> search(String query) {
+        var selectedField = ConsultScript.selectedField(query);
+        if (selectedField.isPresent()) {
+            return problemReader.readOpenByField(selectedField.get());
+        }
         List<ChatbotDocument> found = documentStore.search(query, MAX_RESULTS).stream()
                 .map(ChatbotDocument::fromStored)
                 .toList();
