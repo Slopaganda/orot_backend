@@ -10,7 +10,7 @@ class ChatSessionTest {
     @Test
     @DisplayName("첫 질문을 한 줄로 만들어 제목으로 쓴다")
     void shortQuestion() {
-        assertThat(title("  제출한 답을\n 고칠 수 있나요? ")).isEqualTo("제출한 답을 고칠 수 있나요?");
+        assertThat(title("  제출한 답을\n \u2028고칠 수 있나요? ")).isEqualTo("제출한 답을 고칠 수 있나요?");
     }
 
     @Test

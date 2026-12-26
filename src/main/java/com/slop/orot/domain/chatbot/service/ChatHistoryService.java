@@ -74,7 +74,8 @@ public class ChatHistoryService {
         User user = findUser(memberId);
         ChatSession session = sessionId == null
                 ? chatSessionRepository.save(ChatSession.builder().user(user).firstQuestion(question).build())
-                : findOwnSession(user, sessionId);
+                : chatSessionRepository.findOwnForUpdate(sessionId, user.getUserId())
+                        .orElseThrow(() -> new BusinessException(ErrorCode.CHAT_SESSION_NOT_FOUND));
         chatMessageRepository.save(message(session, ChatRole.USER, question));
         return chatMessageRepository.save(message(session, ChatRole.ASSISTANT, answer));
     }

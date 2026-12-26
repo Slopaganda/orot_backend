@@ -94,6 +94,8 @@ class ChatbotPostgresTest {
         // 테이블을 비우므로 검증 전용 DB인지 먼저 확인한다
         assertThat(uri.getHost()).isIn("127.0.0.1", "localhost");
         assertThat(uri.getPath()).isEqualTo("/orot_chatbot_it");
+        // 주소 뒤의 매개변수(PGDBNAME 등)로 다른 DB에 연결되는 것을 막는다
+        assertThat(uri.getQuery()).isNull();
         properties.add("spring.datasource.url", () -> url);
         properties.add("spring.datasource.username", () -> System.getenv("CHATBOT_IT_DB_USER"));
         properties.add("spring.datasource.password", () -> System.getenv("CHATBOT_IT_DB_PASSWORD"));

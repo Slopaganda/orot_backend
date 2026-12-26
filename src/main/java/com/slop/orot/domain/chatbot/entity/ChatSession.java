@@ -43,7 +43,7 @@ public class ChatSession {
 
     // 첫 질문을 한 줄로 만들어 앞부분만 쓴다. 이모지가 반으로 잘리지 않게 문자(코드 포인트) 단위로 센다
     private static String toTitle(String firstQuestion) {
-        String line = firstQuestion.strip().replaceAll("\\s+", " ");
+        String line = firstQuestion.strip().replaceAll("(?U)\\s+", " ");
         if (line.codePointCount(0, line.length()) <= MAX_TITLE_LENGTH) {
             return line;
         }
