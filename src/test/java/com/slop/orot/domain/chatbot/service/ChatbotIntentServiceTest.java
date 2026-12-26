@@ -59,6 +59,17 @@ class ChatbotIntentServiceTest {
     }
 
     @Test
+    void crisisAlwaysMovesToComfortAndGuidesToHotline() {
+        var service = new ChatbotIntentService(client, new ChatbotPromptBuilder());
+        given(client.route(anyString(), any(), anyString())).willReturn(
+                new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.CRISIS));
+        var result = service.resolve(ChatPurpose.PROBLEM, List.of(), "위험한 말");
+        assertThat(result.purpose()).isEqualTo(ChatPurpose.COMFORT);
+        assertThat(result.decision()).isEqualTo(ChatbotAiClient.Decision.CRISIS);
+        assertThat(service.crisis()).contains("109", "119", "112");
+    }
+
+    @Test
     void explicitValidRequestMayChangePurpose() {
         var service = new ChatbotIntentService(client, new ChatbotPromptBuilder());
         given(client.route(anyString(), any(), anyString())).willReturn(

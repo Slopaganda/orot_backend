@@ -219,6 +219,20 @@ class ChatbotServiceTest {
     }
 
     @Test
+    void crisisUsesFixedGuidanceAndKeepsContextWithoutCallingAnswerAi() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("위험한 말")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.COMFORT, ChatbotAiClient.Decision.CRISIS));
+        given(intentService.crisis()).willReturn("상담 창구 안내");
+        given(chatHistoryService.saveClarification(MEMBER_ID, SESSION_ID, "위험한 말", "상담 창구 안내", ChatPurpose.COMFORT))
+                .willReturn(savedAnswer());
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "위험한 말"));
+        assertThat(response.content()).isEqualTo("상담 창구 안내");
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.COMFORT);
+        verifyNoInteractions(searchService, aiClient);
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void switchingToProblemsCarriesFieldFromConversationInResolvedSearchQuery() {
         given(chatHistoryService.getPurpose(MEMBER_ID, SESSION_ID)).willReturn(ChatPurpose.FIELD);
         given(intentService.resolve(eq(ChatPurpose.FIELD), any(), eq("그 분야 문제 찾아 줘")))

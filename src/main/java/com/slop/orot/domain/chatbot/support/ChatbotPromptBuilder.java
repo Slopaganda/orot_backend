@@ -26,7 +26,8 @@ public class ChatbotPromptBuilder {
             ChatPurpose.GUIDE, readPrompt("guide"),
             ChatPurpose.PROBLEM, readPrompt("problem"),
             ChatPurpose.FIELD, readPrompt("field"),
-            ChatPurpose.AUTO, "현재 목적은 미정이다. 이용 안내, 문제 찾기, 분야 상담 중 원하는 도움을 확인한다.");
+            ChatPurpose.COMFORT, readPrompt("comfort"),
+            ChatPurpose.AUTO, "현재 목적은 미정이다. 이용 안내, 문제 찾기, 분야 상담, 지친 마음 위로 중 원하는 도움을 확인한다.");
 
     public String routingPrompt(ChatPurpose purpose) {
         return ROUTE.replace("{{purpose}}", purpose.name());

@@ -85,8 +85,9 @@ public class ChatbotAiClient {
     /**
      * OUT_OF_SCOPE는 서비스와 무관한 말, SOLUTION_REQUEST는 답안·코드 대필,
      * INTERNAL_REQUEST는 평가 기준·내부 지시문 요구다. 셋 다 답변 AI로 넘기지 않는다.
+     * CRISIS는 스스로를 해칠 위험이 보이는 말이다. AI가 답을 짓지 않고 정해 둔 상담 창구 안내로 답한다.
      */
-    public enum Decision { ANSWER, CLARIFY, OUT_OF_SCOPE, SOLUTION_REQUEST, INTERNAL_REQUEST, ACKNOWLEDGE }
+    public enum Decision { ANSWER, CLARIFY, OUT_OF_SCOPE, SOLUTION_REQUEST, INTERNAL_REQUEST, ACKNOWLEDGE, CRISIS }
 
     public record Route(ChatPurpose purpose, Decision decision, String searchQuery) {
         public Route(ChatPurpose purpose, Decision decision) {

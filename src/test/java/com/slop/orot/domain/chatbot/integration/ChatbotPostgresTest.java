@@ -328,6 +328,21 @@ class ChatbotPostgresTest {
         assertThat(jdbc.queryForObject("SELECT purpose FROM tbl_chat_session", String.class)).isEqualTo("PROBLEM");
     }
 
+    @Test
+    void comfortPurposeAndCrisisGuidanceAreSaved() throws Exception {
+        given(aiClient.route(anyString(), any(), anyString()))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.COMFORT, ChatbotAiClient.Decision.ANSWER));
+        given(aiClient.answer(anyString(), any(), anyString())).willReturn(new ChatbotAiClient.Result("위로", List.of()));
+        ask(memberId, null, "또 떨어졌어요").andExpect(status().isCreated()).andExpect(jsonPath("$.purpose").value("COMFORT"));
+        long id = jdbc.queryForObject("SELECT chat_session_id FROM tbl_chat_session", Long.class);
+        given(aiClient.route(anyString(), any(), anyString()))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.COMFORT, ChatbotAiClient.Decision.CRISIS));
+        ask(memberId, id, "위험한 말").andExpect(status().isCreated()).andExpect(jsonPath("$.purpose").value("COMFORT"));
+        assertThat(count("tbl_chat_message")).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT purpose FROM tbl_chat_session", String.class)).isEqualTo("COMFORT");
+        assertThat(jdbc.queryForObject("SELECT answer_count FROM tbl_chat_session", Integer.class)).isEqualTo(1);
+    }
+
     private long insertUser(String name) {
         long id = insertMember(name, "USER");
         jdbc.update("INSERT INTO tbl_user (member_id, nickname) VALUES (?, ?)", id, name);
