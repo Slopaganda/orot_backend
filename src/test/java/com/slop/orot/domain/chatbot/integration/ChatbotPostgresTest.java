@@ -4,6 +4,7 @@ import com.slop.orot.domain.chatbot.service.ChatbotDocumentSyncScheduler;
 import com.slop.orot.domain.chatbot.service.ChatbotDocumentSyncService;
 import com.slop.orot.domain.chatbot.service.ChatHistoryService;
 import com.slop.orot.domain.chatbot.service.ChatbotProblemReader;
+import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatSource;
 import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
@@ -288,10 +289,24 @@ class ChatbotPostgresTest {
                 UPDATE tbl_problem_field SET field_id = (SELECT field_id FROM tbl_field WHERE field_name = '프론트엔드')
                 WHERE problem_id IN (SELECT problem_id FROM tbl_problem WHERE title LIKE '프론트%')
                 """);
-        var found = problemReader.readOpenByField("프론트엔드");
+        var found = problemReader.readOpenByField("프론트엔드", 0);
         assertThat(found).extracting(document -> document.title()).containsExactly("프론트 비공개", "프론트 공개");
         assertThat(found).allSatisfy(document -> assertThat(document.content()).doesNotContain("비밀기준"));
         assertThat(found.getFirst().content()).doesNotContain("상황본문", "요구본문");
+    }
+
+    @Test
+    void fieldSelectionReadsNextProblemsAfterIntroducedOnes() {
+        long companyId = insertCompany();
+        for (int number = 1; number <= 5; number++) {
+            insertProblem(companyId, "문제 " + number, "OPEN", null, "1 day");
+        }
+        jdbc.update("UPDATE tbl_problem_field SET field_id = (SELECT field_id FROM tbl_field WHERE field_name = '보안')");
+
+        assertThat(problemReader.readOpenByField("보안", 0)).extracting(ChatbotDocument::title)
+                .containsExactly("문제 5", "문제 4", "문제 3");
+        assertThat(problemReader.readOpenByField("보안", 3)).extracting(ChatbotDocument::title)
+                .containsExactly("문제 5", "문제 4", "문제 3", "문제 2", "문제 1");
     }
 
     private static RequestPostProcessor login(long memberId) {

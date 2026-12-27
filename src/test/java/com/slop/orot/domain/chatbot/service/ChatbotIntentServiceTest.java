@@ -50,6 +50,12 @@ class ChatbotIntentServiceTest {
     }
 
     @Test
+    void unclearFirstMessageIsAskedWithEveryMenu() {
+        var service = new ChatbotIntentService(client, new ChatbotPromptBuilder());
+        assertThat(service.clarification("도와줘", ChatPurpose.AUTO)).contains("이용 방법", "문제 찾기", "분야 상담", "지친 마음");
+    }
+
+    @Test
     void refusalReasonIsKeptWithCurrentPurpose() {
         var service = new ChatbotIntentService(client, new ChatbotPromptBuilder());
         given(client.route(anyString(), any(), anyString())).willReturn(

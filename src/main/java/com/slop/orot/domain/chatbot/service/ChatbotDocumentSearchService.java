@@ -28,21 +28,24 @@ public class ChatbotDocumentSearchService {
     private final ChatbotProblemReader problemReader;
     private final ChatbotGuideReader guideReader;
 
-    public List<ChatbotDocument> search(String query, ChatPurpose purpose) {
+    /**
+     * @param introducedCount 이 대화에서 이미 소개한 문제 수. 그만큼 더 찾아야 '다른 것도'에 새 문제를 소개할 수 있다
+     */
+    public List<ChatbotDocument> search(String query, ChatPurpose purpose, int introducedCount) {
         if (purpose == ChatPurpose.GUIDE || purpose == ChatPurpose.FIELD) {
             var type = purpose == ChatPurpose.GUIDE ? ChatbotDocumentType.GUIDE : ChatbotDocumentType.FIELD;
             return guideReader.readAll().stream().filter(document -> document.type() == type).toList();
         }
         if (purpose == ChatPurpose.PROBLEM) {
-            return searchProblems(query);
+            return searchProblems(query, introducedCount);
         }
         return List.of();
     }
 
-    private List<ChatbotDocument> searchProblems(String query) {
+    private List<ChatbotDocument> searchProblems(String query, int introducedCount) {
         var field = ConsultScript.selectedField(query);
-        if (field.isPresent()) return problemReader.readOpenByField(field.get());
-        var found = documentStore.searchProblems(query, MAX_RESULTS).stream().map(ChatbotDocument::fromStored)
+        if (field.isPresent()) return problemReader.readOpenByField(field.get(), introducedCount);
+        var found = documentStore.searchProblems(query, MAX_RESULTS + introducedCount).stream().map(ChatbotDocument::fromStored)
                 .filter(document -> document.type() == ChatbotDocumentType.PROBLEM).toList();
         return refreshProblems(found);
     }

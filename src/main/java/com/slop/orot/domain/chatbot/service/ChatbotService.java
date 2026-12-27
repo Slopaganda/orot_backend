@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Semaphore;
 
 /**
@@ -133,7 +134,7 @@ public class ChatbotService {
                 query = route.searchQuery().strip();
                 if (query.length() > 500) query = query.substring(0, 500);
             }
-            List<ChatbotDocument> documents = searchService.search(query, route.purpose());
+            List<ChatbotDocument> documents = searchService.search(query, route.purpose(), countIntroduced(history));
             ChatbotAiClient.Result result = aiClient.answer(
                     promptBuilder.systemPrompt(documents, route.purpose()) + titleInstruction(generateTitle), toAiMessages(history), question);
             if (!StringUtils.hasText(result.answer())) {
@@ -145,6 +146,16 @@ public class ChatbotService {
             log.warn("챗봇 답변 실패", e);
             throw new BusinessException(ErrorCode.CHATBOT_ANSWER_FAILED);
         }
+    }
+
+    // 최근 대화의 문제 카드로 이미 소개한 문제 수를 센다
+    private static int countIntroduced(List<ChatMessageResponse> history) {
+        return (int) history.stream()
+                .flatMap(message -> message.sources().stream())
+                .map(ChatSource::problemId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .count();
     }
 
     // "그건 어디서 봐요?"처럼 앞 질문이 있어야 뜻이 통하는 질문도 찾을 수 있게, 바로 앞 질문을 붙여 검색한다

@@ -33,6 +33,9 @@ public class ChatbotProblemReader {
     // 상황이 길어도 요구사항이 들어갈 자리를 남긴다
     private static final int MAX_SITUATION_LENGTH = 1200;
 
+    // 분야를 골랐을 때 한 번에 새로 소개할 문제 수
+    private static final int FIELD_PROBLEMS = 3;
+
     private static final DateTimeFormatter DEADLINE_FORMAT = DateTimeFormatter.ofPattern("yyyy년 M월 d일 HH:mm");
 
     private final ChatbotProblemRepository chatbotProblemRepository;
@@ -43,8 +46,10 @@ public class ChatbotProblemReader {
     }
 
     // 분야 선택은 의미 검색 순위에 맡기지 않고 실제 분야 연결과 모집 상태로 조회한다.
-    public List<ChatbotDocument> readOpenByField(String fieldName) {
-        return toDocuments(chatbotProblemRepository.findOpenByField(fieldName, LocalDateTime.now(), Limit.of(3)));
+    // '다른 것도'라고 할 때 새 문제가 나오도록 이미 소개한 수만큼 더 읽는다
+    public List<ChatbotDocument> readOpenByField(String fieldName, int introducedCount) {
+        return toDocuments(chatbotProblemRepository.findOpenByField(
+                fieldName, LocalDateTime.now(), Limit.of(FIELD_PROBLEMS + introducedCount)));
     }
 
     /**
