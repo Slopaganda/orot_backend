@@ -42,7 +42,7 @@ class ChatbotDocumentSearchServiceTest {
                         .map(ChatbotDocument::toStored).toList());
         given(problemReader.readOpen(List.of(2L, 1L))).willReturn(List.of(current));
 
-        assertThat(searchService.search("질문", ChatPurpose.PROBLEM)).containsExactly(current);
+        assertThat(searchService.search("질문", ChatPurpose.PROBLEM, 0)).containsExactly(current);
     }
 
     private static ChatbotDocument problem(Long problemId, String content) {
@@ -52,15 +52,26 @@ class ChatbotDocumentSearchServiceTest {
     @Test
     void fieldSelectionReadsMatchingOpenProblemsWithoutSemanticSearch() {
         ChatbotDocument current = problem(1L, "분야: 프론트엔드");
-        given(problemReader.readOpenByField("프론트엔드")).willReturn(List.of(current));
-        assertThat(searchService.search("프론트엔드", ChatPurpose.PROBLEM)).containsExactly(current);
+        given(problemReader.readOpenByField("프론트엔드", 0)).willReturn(List.of(current));
+        assertThat(searchService.search("프론트엔드", ChatPurpose.PROBLEM, 0)).containsExactly(current);
         verifyNoInteractions(documentStore);
     }
 
     @Test
+    @DisplayName("이미 소개한 문제 수만큼 더 찾는다")
+    void readsMoreAsProblemsAreIntroduced() {
+        ChatbotDocument next = problem(4L, "분야: 프론트엔드");
+        given(problemReader.readOpenByField("프론트엔드", 3)).willReturn(List.of(next));
+        given(documentStore.searchProblems("React 성능 문제", 11)).willReturn(List.of());
+
+        assertThat(searchService.search("프론트엔드", ChatPurpose.PROBLEM, 3)).containsExactly(next);
+        assertThat(searchService.search("React 성능 문제", ChatPurpose.PROBLEM, 3)).isEmpty();
+    }
+
+    @Test
     void emptyFieldDoesNotFallBackToOtherFields() {
-        given(problemReader.readOpenByField("보안")).willReturn(List.of());
-        assertThat(searchService.search("보안", ChatPurpose.PROBLEM)).isEmpty();
+        given(problemReader.readOpenByField("보안", 0)).willReturn(List.of());
+        assertThat(searchService.search("보안", ChatPurpose.PROBLEM, 0)).isEmpty();
         verifyNoInteractions(documentStore);
     }
 
@@ -68,7 +79,7 @@ class ChatbotDocumentSearchServiceTest {
     void explicitExplanationUsesFieldDocuments() {
         ChatbotDocument field = new ChatbotDocument(ChatbotDocumentType.FIELD, "프론트엔드", null, "화면을 만드는 분야");
         given(guideReader.readAll()).willReturn(List.of(field));
-        assertThat(searchService.search("프론트엔드가 어떤 분야예요?", ChatPurpose.FIELD)).containsExactly(field);
+        assertThat(searchService.search("프론트엔드가 어떤 분야예요?", ChatPurpose.FIELD, 0)).containsExactly(field);
         verifyNoInteractions(documentStore);
     }
 
@@ -77,21 +88,21 @@ class ChatbotDocumentSearchServiceTest {
         var guide = new ChatbotDocument(ChatbotDocumentType.GUIDE, "제출", null, "안내");
         var field = new ChatbotDocument(ChatbotDocumentType.FIELD, "프론트엔드", null, "설명");
         given(guideReader.readAll()).willReturn(List.of(guide, field));
-        assertThat(searchService.search("제출", ChatPurpose.GUIDE)).containsExactly(guide);
-        assertThat(searchService.search("프론트엔드", ChatPurpose.FIELD)).containsExactly(field);
+        assertThat(searchService.search("제출", ChatPurpose.GUIDE, 0)).containsExactly(guide);
+        assertThat(searchService.search("프론트엔드", ChatPurpose.FIELD, 0)).containsExactly(field);
         verifyNoInteractions(documentStore, problemReader);
     }
 
     @Test
     void comfortUsesNoDocuments() {
-        assertThat(searchService.search("또 떨어졌어요", ChatPurpose.COMFORT)).isEmpty();
+        assertThat(searchService.search("또 떨어졌어요", ChatPurpose.COMFORT, 0)).isEmpty();
         verifyNoInteractions(documentStore, problemReader, guideReader);
     }
 
     @Test
     void problemPurposeUsesProblemOnlyVectorSearch() {
         given(documentStore.searchProblems(eq("React 성능 문제"), anyInt())).willReturn(List.of());
-        assertThat(searchService.search("React 성능 문제", ChatPurpose.PROBLEM)).isEmpty();
+        assertThat(searchService.search("React 성능 문제", ChatPurpose.PROBLEM, 0)).isEmpty();
         verifyNoInteractions(guideReader);
     }
 }
