@@ -39,6 +39,10 @@ dependencies {
 
     // 모니터링 (수치를 Grafana Cloud로 전송)
     implementation 'org.springframework.boot:spring-boot-starter-opentelemetry'
+
+    // 로그를 OpenTelemetry로 넘기는 연결 도구
+    implementation 'io.opentelemetry.instrumentation:opentelemetry-logback-appender-1.0:2.34.0-alpha'
+
     // 소셜 로그인 (구글, 카카오, 네이버, 깃허브)
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
 
