@@ -83,6 +83,12 @@ class ChatbotDocumentSearchServiceTest {
     }
 
     @Test
+    void comfortUsesNoDocuments() {
+        assertThat(searchService.search("또 떨어졌어요", ChatPurpose.COMFORT)).isEmpty();
+        verifyNoInteractions(documentStore, problemReader, guideReader);
+    }
+
+    @Test
     void problemPurposeUsesProblemOnlyVectorSearch() {
         given(documentStore.searchProblems(eq("React 성능 문제"), anyInt())).willReturn(List.of());
         assertThat(searchService.search("React 성능 문제", ChatPurpose.PROBLEM)).isEmpty();

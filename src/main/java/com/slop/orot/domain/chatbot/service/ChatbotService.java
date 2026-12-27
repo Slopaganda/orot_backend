@@ -92,7 +92,7 @@ public class ChatbotService {
                     ? (storedPurpose == null ? ChatPurpose.AUTO : storedPurpose) : request.purpose();
             Answer answer = askAi(history, question, generateTitle, purpose);
 
-            // 범위 밖 요청은 저장하지 않는다. 목적 확인은 맥락만 기록하고 정상 문답 횟수에서 제외한다.
+            // 범위 밖 요청은 저장하지 않는다. 목적 확인과 상담 창구 안내는 맥락만 기록하고 정상 문답 횟수에서 제외한다.
             if (!answer.accepted() && !answer.clarification()) {
                 return new ChatAnswerResponse(request.sessionId(), null, answer.content(), List.of(), answer.purpose());
             }
@@ -118,10 +118,13 @@ public class ChatbotService {
                 String content = switch (route.decision()) {
                     case CLARIFY -> intentService.clarification(question, current);
                     case ACKNOWLEDGE -> intentService.acknowledge();
-                    default -> intentService.outOfScope(current);
+                    case CRISIS -> intentService.crisis();
+                    default -> intentService.refusal(route.decision(), current);
                 };
-                return new Answer(content, List.of(), null, current, false,
-                        route.decision() == ChatbotAiClient.Decision.CLARIFY);
+                // 위험한 말은 다음 답변이 앞 상황을 알 수 있게 목적 확인처럼 맥락만 저장한다
+                return new Answer(content, List.of(), null, route.purpose(), false,
+                        route.decision() == ChatbotAiClient.Decision.CLARIFY
+                                || route.decision() == ChatbotAiClient.Decision.CRISIS);
             }
             boolean clarifyingField = history.reversed().stream().filter(message -> message.role() == ChatRole.USER)
                     .findFirst().map(message -> ConsultScript.selectedField(message.content()).isPresent()).orElse(false);

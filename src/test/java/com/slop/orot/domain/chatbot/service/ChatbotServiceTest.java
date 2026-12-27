@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -175,12 +177,14 @@ class ChatbotServiceTest {
         return message;
     }
 
-    @Test
-    void rejectsOutOfScopeBeforeSearchAndDoesNotSaveOrChangePurpose() {
+    @ParameterizedTest
+    @EnumSource(value = ChatbotAiClient.Decision.class, names = {"OUT_OF_SCOPE", "SOLUTION_REQUEST", "INTERNAL_REQUEST"})
+    void rejectsBeforeSearchAndDoesNotSaveOrChangePurpose(ChatbotAiClient.Decision decision) {
         given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("아무 말")))
-                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.OUT_OF_SCOPE));
-        given(intentService.outOfScope(ChatPurpose.PROBLEM)).willReturn("원하는 문제 분야를 알려 주세요.");
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, decision));
+        given(intentService.refusal(decision, ChatPurpose.PROBLEM)).willReturn("거절 안내");
         var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "아무 말"));
+        assertThat(response.content()).isEqualTo("거절 안내");
         assertThat(response.purpose()).isEqualTo(ChatPurpose.PROBLEM);
         assertThat(response.sources()).isEmpty();
         assertThat(response.messageId()).isNull();
@@ -210,6 +214,20 @@ class ChatbotServiceTest {
         given(chatHistoryService.saveClarification(MEMBER_ID, SESSION_ID, "애매한 요청", "어떤 도움이 필요하세요?", ChatPurpose.PROBLEM))
                 .willReturn(savedAnswer());
         chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "애매한 요청"));
+        verifyNoInteractions(searchService, aiClient);
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void crisisUsesFixedGuidanceAndKeepsContextWithoutCallingAnswerAi() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("위험한 말")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.COMFORT, ChatbotAiClient.Decision.CRISIS));
+        given(intentService.crisis()).willReturn("상담 창구 안내");
+        given(chatHistoryService.saveClarification(MEMBER_ID, SESSION_ID, "위험한 말", "상담 창구 안내", ChatPurpose.COMFORT))
+                .willReturn(savedAnswer());
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "위험한 말"));
+        assertThat(response.content()).isEqualTo("상담 창구 안내");
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.COMFORT);
         verifyNoInteractions(searchService, aiClient);
         verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
     }
