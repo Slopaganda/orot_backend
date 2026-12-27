@@ -7,9 +7,11 @@ import com.slop.orot.domain.chatbot.dto.ChatSessionResponse;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.repository.ChatMessageRepository;
 import com.slop.orot.domain.chatbot.repository.ChatSessionRepository;
 import com.slop.orot.domain.chatbot.support.ConsultScript;
+import com.slop.orot.domain.chatbot.support.ChatSource;
 import com.slop.orot.domain.user.entity.User;
 import com.slop.orot.domain.user.repository.UserRepository;
 import com.slop.orot.global.exception.BusinessException;
@@ -74,10 +76,45 @@ public class ChatHistoryService {
      * @return 저장한 답변 메시지
      */
     @Transactional
-    public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer) {
+    public ChatMessage saveAnswer(Long memberId, Long sessionId, String question, String answer,
+                                  List<ChatSource> sources, String generatedTitle, ChatPurpose purpose) {
         ChatSession session = openSession(memberId, sessionId, question);
         chatMessageRepository.save(message(session, ChatRole.USER, question));
+        session.recordAnswer(generatedTitle);
+        session.changePurpose(purpose);
+        return chatMessageRepository.save(ChatMessage.builder().chatSession(session).role(ChatRole.ASSISTANT)
+                .content(answer).sources(sources).build());
+    }
+
+    @Transactional(readOnly = true)
+    public ChatPurpose getPurpose(Long memberId, Long sessionId) {
+        return sessionId == null ? ChatPurpose.AUTO : findOwnSession(findUser(memberId), sessionId).getPurpose();
+    }
+
+    @Transactional
+    public ChatMessage saveClarification(Long memberId, Long sessionId, String question, String answer, ChatPurpose purpose) {
+        ChatSession session = openSession(memberId, sessionId, question);
+        session.changePurpose(purpose);
+        chatMessageRepository.save(message(session, ChatRole.USER, question));
         return chatMessageRepository.save(message(session, ChatRole.ASSISTANT, answer));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean needsTitleOnNextAnswer(Long memberId, Long sessionId) {
+        return sessionId != null && findOwnSession(findUser(memberId), sessionId).needsTitleOnNextAnswer();
+    }
+
+    @Transactional
+    public ChatSessionResponse rename(Long memberId, Long sessionId, String title) {
+        ChatSession session = openSession(memberId, sessionId, title);
+        session.rename(title);
+        return ChatSessionResponse.from(session);
+    }
+
+    @Transactional
+    public void delete(Long memberId, Long sessionId) {
+        ChatSession session = openSession(memberId, sessionId, "");
+        chatSessionRepository.delete(session);
     }
 
     /**
@@ -94,6 +131,7 @@ public class ChatHistoryService {
         ConsultScript.Result result =
                 ConsultScript.recommend(answers.stream().map(ChatConsultSaveRequest.Answer::field).toList());
         ChatSession session = openSession(memberId, request.sessionId(), "분야 상담: " + result.field());
+        session.changePurpose(ChatPurpose.FIELD);
 
         // 질문과 답변이 번갈아 나오게 상담을 시작하는 말부터 저장한다
         List<ChatMessage> messages = new ArrayList<>();

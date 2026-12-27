@@ -1,6 +1,7 @@
 package com.slop.orot.infra.ai_external;
 
 import com.slop.orot.infra.ai.LlmException;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import org.springframework.ai.chat.client.AdvisorParams;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
@@ -53,16 +54,25 @@ public class ChatbotAiClient {
      * @throws LlmException 호출이 실패했거나 답변이 비어 있을 때
      */
     public Result answer(String systemPrompt, List<Message> history, String question) {
-        Result result;
+        return call(systemPrompt, history, question, Result.class, MAX_COMPLETION_TOKENS);
+    }
+
+    public Route route(String systemPrompt, List<Message> history, String question) {
+        return call(systemPrompt, history, question, Route.class, 1000);
+    }
+
+    private <T> T call(String systemPrompt, List<Message> history, String question, Class<T> type, int maxTokens) {
+        T result;
         try {
             // system(String)과 user(String)은 { }를 치환 자리로 읽어서, 코드가 섞인 글은 메시지 객체로 넘긴다
             result = chatClient.prompt()
                     .system(system -> system.text("{prompt}").param("prompt", systemPrompt))
                     .messages(history)
                     .user(user -> user.text("{question}").param("question", question))
+                    .options(OpenAiChatOptions.builder().maxCompletionTokens(maxTokens))
                     .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT)
                     .call()
-                    .entity(Result.class);
+                    .entity(type);
         } catch (RuntimeException e) {
             throw new LlmException("챗봇 답변 호출에 실패했습니다.", e);
         }
@@ -72,10 +82,22 @@ public class ChatbotAiClient {
         return result;
     }
 
+    public enum Decision { ANSWER, CLARIFY, OUT_OF_SCOPE, ACKNOWLEDGE }
+
+    public record Route(ChatPurpose purpose, Decision decision, String searchQuery) {
+        public Route(ChatPurpose purpose, Decision decision) {
+            this(purpose, decision, null);
+        }
+    }
+
     /**
      * @param answer        답변
      * @param sourceNumbers 답변에 쓴 글의 번호
+     * @param title         제목 생성 요청일 때만 대화 주제. 그 외에는 빈 문자열
      */
-    public record Result(String answer, List<Integer> sourceNumbers) {
+    public record Result(String answer, List<Integer> sourceNumbers, String title) {
+        public Result(String answer, List<Integer> sourceNumbers) {
+            this(answer, sourceNumbers, null);
+        }
     }
 }

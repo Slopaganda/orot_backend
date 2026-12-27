@@ -2,6 +2,8 @@ package com.slop.orot.domain.chatbot.service;
 
 import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
+import com.slop.orot.domain.chatbot.support.ChatbotGuideReader;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.infra.ai_external.ChatbotDocumentStore;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class ChatbotDocumentSearchServiceTest {
@@ -25,6 +28,7 @@ class ChatbotDocumentSearchServiceTest {
     private ChatbotDocumentStore documentStore;
     @Mock
     private ChatbotProblemReader problemReader;
+    @Mock private ChatbotGuideReader guideReader;
     @InjectMocks
     private ChatbotDocumentSearchService searchService;
 
@@ -33,15 +37,55 @@ class ChatbotDocumentSearchServiceTest {
     void replaceProblemsWithCurrentOnes() {
         ChatbotDocument guide = new ChatbotDocument(ChatbotDocumentType.GUIDE, "제출", null, "고칠 수 없어요.");
         ChatbotDocument current = problem(1L, "지금 내용");
-        given(documentStore.search(eq("질문"), anyInt())).willReturn(
+        given(documentStore.searchProblems(eq("질문"), anyInt())).willReturn(
                 Stream.of(problem(2L, "마감된 문제"), problem(1L, "예전 내용"), guide)
                         .map(ChatbotDocument::toStored).toList());
         given(problemReader.readOpen(List.of(2L, 1L))).willReturn(List.of(current));
 
-        assertThat(searchService.search("질문")).containsExactly(current, guide);
+        assertThat(searchService.search("질문", ChatPurpose.PROBLEM)).containsExactly(current);
     }
 
     private static ChatbotDocument problem(Long problemId, String content) {
         return new ChatbotDocument(ChatbotDocumentType.PROBLEM, "문제 " + problemId, problemId, content);
+    }
+
+    @Test
+    void fieldSelectionReadsMatchingOpenProblemsWithoutSemanticSearch() {
+        ChatbotDocument current = problem(1L, "분야: 프론트엔드");
+        given(problemReader.readOpenByField("프론트엔드")).willReturn(List.of(current));
+        assertThat(searchService.search("프론트엔드", ChatPurpose.PROBLEM)).containsExactly(current);
+        verifyNoInteractions(documentStore);
+    }
+
+    @Test
+    void emptyFieldDoesNotFallBackToOtherFields() {
+        given(problemReader.readOpenByField("보안")).willReturn(List.of());
+        assertThat(searchService.search("보안", ChatPurpose.PROBLEM)).isEmpty();
+        verifyNoInteractions(documentStore);
+    }
+
+    @Test
+    void explicitExplanationUsesFieldDocuments() {
+        ChatbotDocument field = new ChatbotDocument(ChatbotDocumentType.FIELD, "프론트엔드", null, "화면을 만드는 분야");
+        given(guideReader.readAll()).willReturn(List.of(field));
+        assertThat(searchService.search("프론트엔드가 어떤 분야예요?", ChatPurpose.FIELD)).containsExactly(field);
+        verifyNoInteractions(documentStore);
+    }
+
+    @Test
+    void guideAndFieldPurposesNeverReceiveProblemDocuments() {
+        var guide = new ChatbotDocument(ChatbotDocumentType.GUIDE, "제출", null, "안내");
+        var field = new ChatbotDocument(ChatbotDocumentType.FIELD, "프론트엔드", null, "설명");
+        given(guideReader.readAll()).willReturn(List.of(guide, field));
+        assertThat(searchService.search("제출", ChatPurpose.GUIDE)).containsExactly(guide);
+        assertThat(searchService.search("프론트엔드", ChatPurpose.FIELD)).containsExactly(field);
+        verifyNoInteractions(documentStore, problemReader);
+    }
+
+    @Test
+    void problemPurposeUsesProblemOnlyVectorSearch() {
+        given(documentStore.searchProblems(eq("React 성능 문제"), anyInt())).willReturn(List.of());
+        assertThat(searchService.search("React 성능 문제", ChatPurpose.PROBLEM)).isEmpty();
+        verifyNoInteractions(guideReader);
     }
 }

@@ -5,7 +5,9 @@ import com.slop.orot.domain.chatbot.dto.ChatMessageResponse;
 import com.slop.orot.domain.chatbot.dto.ChatMessageSendRequest;
 import com.slop.orot.domain.chatbot.entity.ChatMessage;
 import com.slop.orot.domain.chatbot.entity.ChatRole;
+import com.slop.orot.domain.chatbot.entity.ChatPurpose;
 import com.slop.orot.domain.chatbot.entity.ChatSession;
+import com.slop.orot.domain.chatbot.support.ChatSource;
 import com.slop.orot.domain.chatbot.support.ChatbotDocument;
 import com.slop.orot.domain.chatbot.support.ChatbotDocumentType;
 import com.slop.orot.domain.chatbot.support.ChatbotPromptBuilder;
@@ -56,26 +58,30 @@ class ChatbotServiceTest {
     private ChatbotAiClient aiClient;
     @Mock
     private EntityManagerFactory entityManagerFactory;
+    @Mock private ChatbotIntentService intentService;
 
     private ChatbotService chatbotService;
 
     @BeforeEach
     void setUp() {
         chatbotService = service(1);
+        org.mockito.Mockito.lenient().when(chatHistoryService.getPurpose(any(), any())).thenReturn(ChatPurpose.PROBLEM);
+        org.mockito.Mockito.lenient().when(intentService.resolve(any(), any(), anyString()))
+                .thenReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.ANSWER));
     }
 
     @Test
     @DisplayName("AI가 고른 번호의 글만 근거로 돌려주고, 겹치거나 없는 번호는 버린다")
     void pickSources() {
-        given(searchService.search("질문")).willReturn(List.of(GUIDE, PROBLEM));
+        given(searchService.search("질문", ChatPurpose.PROBLEM)).willReturn(List.of(GUIDE, PROBLEM));
         given(aiClient.answer(anyString(), any(), eq("질문")))
                 .willReturn(new ChatbotAiClient.Result(" 답변 ", Arrays.asList(2, 2, null, 0, 3)));
-        given(chatHistoryService.saveAnswer(MEMBER_ID, null, "질문", "답변")).willReturn(savedAnswer());
+        given(chatHistoryService.saveAnswer(MEMBER_ID, null, "질문", "답변", List.of(ChatSource.from(PROBLEM)), null, ChatPurpose.PROBLEM)).willReturn(savedAnswer());
 
         ChatAnswerResponse response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(null, " 질문 "));
 
         assertThat(response).isEqualTo(new ChatAnswerResponse(SESSION_ID, 20L, "답변",
-                List.of(new ChatAnswerResponse.Source(ChatbotDocumentType.PROBLEM, "주문 API 지연", 7L))));
+                List.of(new ChatAnswerResponse.Source(ChatbotDocumentType.PROBLEM, "주문 API 지연", 7L)), ChatPurpose.PROBLEM));
     }
 
     @Test
@@ -83,10 +89,10 @@ class ChatbotServiceTest {
     void followUpQuestion() {
         given(chatHistoryService.getRecentMessages(eq(MEMBER_ID), eq(SESSION_ID), anyInt())).willReturn(List.of(
                 message(ChatRole.USER, "포인트가 뭐예요?"), message(ChatRole.ASSISTANT, "보상이에요.")));
-        given(searchService.search("포인트가 뭐예요?\n어디에 써요?")).willReturn(List.of());
+        given(searchService.search("포인트가 뭐예요?\n어디에 써요?", ChatPurpose.PROBLEM)).willReturn(List.of());
         given(aiClient.answer(anyString(), argThat(history -> history.size() == 2), eq("어디에 써요?")))
                 .willReturn(new ChatbotAiClient.Result("마을에 써요.", null));
-        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "어디에 써요?", "마을에 써요."))
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "어디에 써요?", "마을에 써요.", List.of(), null, ChatPurpose.PROBLEM))
                 .willReturn(savedAnswer());
 
         assertThat(chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "어디에 써요?")).sources())
@@ -96,7 +102,7 @@ class ChatbotServiceTest {
     @Test
     @DisplayName("답변에 실패하면 저장하지 않고, 다음 질문은 다시 받을 수 있다")
     void failureSavesNothing() {
-        given(searchService.search("질문")).willReturn(List.of());
+        given(searchService.search("질문", ChatPurpose.PROBLEM)).willReturn(List.of());
         given(aiClient.answer(anyString(), any(), anyString())).willThrow(new LlmException("오류"));
 
         // 자리가 하나뿐이라, 반납하지 않으면 두 번째는 CHATBOT_BUSY가 된다
@@ -105,7 +111,7 @@ class ChatbotServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .extracting("errorCode").isEqualTo(ErrorCode.CHATBOT_ANSWER_FAILED);
         }
-        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any());
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -128,12 +134,37 @@ class ChatbotServiceTest {
     }
 
     private ChatbotService service(int maxConcurrent) {
-        return new ChatbotService(chatHistoryService, searchService, new ChatbotPromptBuilder(), aiClient,
+        return new ChatbotService(chatHistoryService, searchService, new ChatbotPromptBuilder(), aiClient, intentService,
                 entityManagerFactory, maxConcurrent);
+    }
+
+    @Test
+    void requestsTitleOnlyWhenThirdAnswerIsDueAndSavesItWithSources() {
+        given(chatHistoryService.needsTitleOnNextAnswer(MEMBER_ID, SESSION_ID)).willReturn(true);
+        given(searchService.search("질문", ChatPurpose.PROBLEM)).willReturn(List.of());
+        given(aiClient.answer(argThat(prompt -> prompt.contains("대화 제목 생성")), any(), eq("질문")))
+                .willReturn(new ChatbotAiClient.Result("답변", List.of(), "제출과 평가 안내"));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "질문", "답변", List.of(), "제출과 평가 안내", ChatPurpose.PROBLEM))
+                .willReturn(savedAnswer());
+        chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "질문"));
+        verify(chatHistoryService).saveAnswer(MEMBER_ID, SESSION_ID, "질문", "답변", List.of(), "제출과 평가 안내", ChatPurpose.PROBLEM);
     }
 
     private static ChatMessageResponse message(ChatRole role, String content) {
         return new ChatMessageResponse(1L, role, content, LocalDateTime.now());
+    }
+
+    @Test
+    void newFieldSelectionOverridesPreviousFieldInSearchQuery() {
+        given(chatHistoryService.getRecentMessages(eq(MEMBER_ID), eq(SESSION_ID), anyInt())).willReturn(List.of(
+                message(ChatRole.USER, "백엔드"), message(ChatRole.ASSISTANT, "백엔드 문제를 추천해요")));
+        given(searchService.search("프론트엔드", ChatPurpose.PROBLEM)).willReturn(List.of());
+        given(aiClient.answer(anyString(), any(), eq("프론트엔드")))
+                .willReturn(new ChatbotAiClient.Result("지금 모집 중인 문제는 없어요.", List.of()));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "프론트엔드", "지금 모집 중인 문제는 없어요.", List.of(), null, ChatPurpose.PROBLEM))
+                .willReturn(savedAnswer());
+        chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "프론트엔드"));
+        verify(searchService).search("프론트엔드", ChatPurpose.PROBLEM);
     }
 
     private static ChatMessage savedAnswer() {
@@ -142,5 +173,72 @@ class ChatbotServiceTest {
         ChatMessage message = ChatMessage.builder().chatSession(session).role(ChatRole.ASSISTANT).content("답변").build();
         ReflectionTestUtils.setField(message, "chatMessageId", 20L);
         return message;
+    }
+
+    @Test
+    void rejectsOutOfScopeBeforeSearchAndDoesNotSaveOrChangePurpose() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("아무 말")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.OUT_OF_SCOPE));
+        given(intentService.outOfScope(ChatPurpose.PROBLEM)).willReturn("원하는 문제 분야를 알려 주세요.");
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "아무 말"));
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.PROBLEM);
+        assertThat(response.sources()).isEmpty();
+        assertThat(response.messageId()).isNull();
+        verifyNoInteractions(searchService, aiClient);
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void explicitPurposeSwitchUsesNewPurposePromptAndDocuments() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("포인트는 어떻게 받아요?")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.GUIDE, ChatbotAiClient.Decision.ANSWER));
+        given(searchService.search("포인트는 어떻게 받아요?", ChatPurpose.GUIDE)).willReturn(List.of(GUIDE));
+        given(aiClient.answer(argThat(prompt -> prompt.contains("서비스 소개·이용 안내(GUIDE)")), any(), anyString()))
+                .willReturn(new ChatbotAiClient.Result("포인트 안내", List.of(1)));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "포인트는 어떻게 받아요?", "포인트 안내",
+                List.of(ChatSource.from(GUIDE)), null, ChatPurpose.GUIDE)).willReturn(savedAnswer());
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "포인트는 어떻게 받아요?"));
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.GUIDE);
+        assertThat(response.sources()).allSatisfy(source -> assertThat(source.type()).isEqualTo(ChatbotDocumentType.GUIDE));
+    }
+
+    @Test
+    void clarificationIsSavedWithoutCountingAsNormalAnswer() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("애매한 요청")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.CLARIFY));
+        given(intentService.clarification("애매한 요청", ChatPurpose.PROBLEM)).willReturn("어떤 도움이 필요하세요?");
+        given(chatHistoryService.saveClarification(MEMBER_ID, SESSION_ID, "애매한 요청", "어떤 도움이 필요하세요?", ChatPurpose.PROBLEM))
+                .willReturn(savedAnswer());
+        chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "애매한 요청"));
+        verifyNoInteractions(searchService, aiClient);
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void switchingToProblemsCarriesFieldFromConversationInResolvedSearchQuery() {
+        given(chatHistoryService.getPurpose(MEMBER_ID, SESSION_ID)).willReturn(ChatPurpose.FIELD);
+        given(intentService.resolve(eq(ChatPurpose.FIELD), any(), eq("그 분야 문제 찾아 줘")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.ANSWER, "프론트엔드"));
+        given(searchService.search("프론트엔드", ChatPurpose.PROBLEM)).willReturn(List.of(PROBLEM));
+        given(aiClient.answer(anyString(), any(), eq("그 분야 문제 찾아 줘")))
+                .willReturn(new ChatbotAiClient.Result("추천해요", List.of(1)));
+        given(chatHistoryService.saveAnswer(MEMBER_ID, SESSION_ID, "그 분야 문제 찾아 줘", "추천해요",
+                List.of(ChatSource.from(PROBLEM)), null, ChatPurpose.PROBLEM)).willReturn(savedAnswer());
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "그 분야 문제 찾아 줘"));
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.PROBLEM);
+        verify(searchService).search("프론트엔드", ChatPurpose.PROBLEM);
+    }
+
+    @Test
+    void thanksDoesNotTriggerAnotherSearchOrConditionQuestion() {
+        given(intentService.resolve(eq(ChatPurpose.PROBLEM), any(), eq("고마워")))
+                .willReturn(new ChatbotAiClient.Route(ChatPurpose.PROBLEM, ChatbotAiClient.Decision.ACKNOWLEDGE));
+        given(intentService.acknowledge()).willReturn("언제든 이어서 도와드릴게요.");
+        var response = chatbotService.answer(MEMBER_ID, new ChatMessageSendRequest(SESSION_ID, "고마워"));
+        assertThat(response.content()).isEqualTo("언제든 이어서 도와드릴게요.");
+        assertThat(response.purpose()).isEqualTo(ChatPurpose.PROBLEM);
+        assertThat(response.messageId()).isNull();
+        verifyNoInteractions(searchService, aiClient);
+        verify(chatHistoryService, never()).saveAnswer(any(), any(), any(), any(), any(), any(), any());
     }
 }

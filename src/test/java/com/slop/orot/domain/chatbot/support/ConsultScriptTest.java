@@ -11,6 +11,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ConsultScriptTest {
 
+    @Test
+    void recognizesOnlyStandaloneFieldSelections() {
+        for (String field : List.of("백엔드", "프론트엔드", "데이터", "AI", "DevOps", "보안")) {
+            assertThat(ConsultScript.selectedField(" " + field + " ")).contains(field);
+        }
+        assertThat(ConsultScript.selectedField("devops")).contains("DevOps");
+        assertThat(ConsultScript.selectedField("프론트엔드가 어떤 분야인지 설명해 주세요")).isEmpty();
+        assertThat(ConsultScript.selectedField("포인트를 알려 주세요")).isEmpty();
+    }
+
     @ParameterizedTest
     @DisplayName("많이 고른 분야를 먼저, 수가 같으면 나중에 고른 분야를 먼저 추천한다")
     @CsvSource({

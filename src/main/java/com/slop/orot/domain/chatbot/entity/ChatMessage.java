@@ -5,10 +5,14 @@ import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import com.slop.orot.domain.chatbot.support.ChatSource;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Getter
 @Entity
@@ -32,14 +36,19 @@ public class ChatMessage {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
+    private List<ChatSource> sources = List.of();
+
     @CreatedDate
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
     @Builder
-    private ChatMessage(ChatSession chatSession, ChatRole role, String content) {
+    private ChatMessage(ChatSession chatSession, ChatRole role, String content, List<ChatSource> sources) {
         this.chatSession = chatSession;
         this.role = role;
         this.content = content;
+        this.sources = sources == null ? List.of() : List.copyOf(sources);
     }
 }
